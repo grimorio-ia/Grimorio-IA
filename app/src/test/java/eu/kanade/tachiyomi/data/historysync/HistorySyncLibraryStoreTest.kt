@@ -132,7 +132,10 @@ class HistorySyncLibraryStoreTest {
         assertEquals(1, first.applied)
         assertTrue(database.chapterQueries.getChapterById(1).awaitAsOne().user_read)
         assertEquals(4, database.chapterQueries.getChapterById(1).awaitAsOne().user_last_page_read)
-        assertEquals(2_000L, database.historyQueries.getHistoryByMangaId(1).awaitAsList().single().read_at?.toEpochMilliseconds())
+        assertEquals(
+            2_000L,
+            database.historyQueries.getHistoryByMangaId(1).awaitAsList().single().read_at?.toEpochMilliseconds(),
+        )
         val firstLibrary = requireNotNull(first.document.librarySnapshot)
         assertEquals(1_000L, firstLibrary.modifiedAt)
         assertEquals(maximum, database.historySyncQueries.getMeta().awaitAsOne().logical_clock)
@@ -155,7 +158,11 @@ class HistorySyncLibraryStoreTest {
         manga(1, favorite = true)
         manga(2, favorite = false)
         val first = store.reconcile().document
-        driver.execute(null, "UPDATE manga SET user_favorite_at = CASE WHEN id = 2 THEN 123000 ELSE NULL END", 0).await()
+        driver.execute(
+            null,
+            "UPDATE manga SET user_favorite_at = CASE WHEN id = 2 THEN 123000 ELSE NULL END",
+            0,
+        ).await()
         val second = store.reconcile().document
         driver.execute(null, "UPDATE manga SET remote_title = 'Changed title' WHERE id = 2", 0).await()
         val third = store.reconcile().document
@@ -283,7 +290,8 @@ class HistorySyncLibraryStoreTest {
         driver.execute(
             null,
             """
-            INSERT INTO manga(id,source_id,remote_url,remote_title,remote_status,remote_update_strategy,remote_memo,\n                user_favorite_at,user_notes,user_reader_flags,user_chapter_flags,state_initialized,state_chapter_fetch_interval)
+            INSERT INTO manga(id,source_id,remote_url,remote_title,remote_status,remote_update_strategy,remote_memo,
+                user_favorite_at,user_notes,user_reader_flags,user_chapter_flags,state_initialized,state_chapter_fetch_interval)
             VALUES($id,$source,'/manga/$id','Title $id',0,0,'{}',${if (favorite) "123000" else "NULL"},'',0,0,1,0)
             """.trimIndent(),
             0,

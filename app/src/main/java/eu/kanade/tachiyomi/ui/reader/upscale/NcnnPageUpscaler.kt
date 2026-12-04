@@ -184,7 +184,9 @@ internal class NcnnPageUpscaler(
 
         process.outputStream.bufferedWriter().use { writer ->
             writer.appendLine("cd ${runtime.directory.absolutePath.shellEscape()}")
-            writer.appendLine("export LD_LIBRARY_PATH=${checkNotNull(runtime.binary.parentFile).absolutePath.shellEscape()}")
+            writer.appendLine(
+                "export LD_LIBRARY_PATH=${checkNotNull(runtime.binary.parentFile).absolutePath.shellEscape()}",
+            )
             writer.appendLine("export TMPDIR=${runtime.directory.absolutePath.shellEscape()}")
             writer.appendLine("export OMP_NUM_THREADS=1")
             writer.appendLine("export OMP_THREAD_LIMIT=1")

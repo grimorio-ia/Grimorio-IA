@@ -60,7 +60,8 @@ class HistoryRepositoryImpl(
     override suspend fun resetHistory(historyId: Long) {
         try {
             database.transaction {
-                val chapterIds = listOfNotNull(database.historySyncQueries.getHistoryChapterById(historyId).awaitAsOneOrNull())
+                val chapterIds =
+                    listOfNotNull(database.historySyncQueries.getHistoryChapterById(historyId).awaitAsOneOrNull())
                 database.historyQueries.resetHistoryById(historyId)
                 recordSyncHistory(chapterIds, null)
             }
@@ -115,7 +116,11 @@ class HistoryRepositoryImpl(
     }
 
     private suspend fun recordSyncHistory(chapters: List<Long>, readAt: Long?) {
-        if (chapters.isEmpty() || database.historySyncQueries.getMeta().awaitAsOneOrNull()?.active_account.isNullOrEmpty()) return
+        if (chapters.isEmpty() ||
+            database.historySyncQueries.getMeta().awaitAsOneOrNull()?.active_account.isNullOrEmpty()
+        ) {
+            return
+        }
         database.historySyncQueries.bumpClock(System.currentTimeMillis())
         chapters.forEach { chapterId ->
             database.historySyncQueries.recordChange(

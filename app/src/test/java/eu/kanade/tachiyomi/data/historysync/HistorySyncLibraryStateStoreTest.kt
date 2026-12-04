@@ -58,7 +58,8 @@ class HistorySyncLibraryStateStoreTest {
         driver.execute(
             null,
             """
-            INSERT INTO manga(id,source_id,remote_url,remote_title,remote_status,remote_update_strategy,remote_memo,\n                user_favorite_at,user_notes,user_reader_flags,user_chapter_flags,state_initialized,state_chapter_fetch_interval)
+            INSERT INTO manga(id,source_id,remote_url,remote_title,remote_status,remote_update_strategy,remote_memo,
+                user_favorite_at,user_notes,user_reader_flags,user_chapter_flags,state_initialized,state_chapter_fetch_interval)
             VALUES($id,$source,'/manga/$id','Title $id',0,0,'{}',${if (favorite) "123000" else "NULL"},'',0,0,1,0)
             """.trimIndent(),
             0,
@@ -66,7 +67,11 @@ class HistorySyncLibraryStateStoreTest {
     }
 
     private suspend fun favorite(value: Boolean, id: Long = 1) {
-        driver.execute(null, "UPDATE manga SET user_favorite_at = ${if (value) "123000" else "NULL"} WHERE id = $id", 0).await()
+        driver.execute(
+            null,
+            "UPDATE manga SET user_favorite_at = ${if (value) "123000" else "NULL"} WHERE id = $id",
+            0,
+        ).await()
     }
 
     private fun remote(id: Long = 1, included: Boolean = true, time: Long = 5_000_000_000_000): HistorySyncDocument {
@@ -286,7 +291,12 @@ class HistorySyncLibraryStateStoreTest {
         }
         store.materializeLibrary()
         store.materializeLibrary()
-        assertEquals(listOf("/manga/2"), database.historySyncLibraryQueries.getLocalMangas().awaitAsList().map { it.remote_url })
+        assertEquals(
+            listOf("/manga/2"),
+            database.historySyncLibraryQueries.getLocalMangas().awaitAsList().map {
+                it.remote_url
+            },
+        )
         assertTrue(store.libraryIssues().any { it.source == "mangabuff" && it.retryAt > 10_000 })
     }
 
@@ -356,7 +366,12 @@ class HistorySyncLibraryStateStoreTest {
             SMangaUpdate(firstArg<SManga>().copy().apply { title = "Fetched" }, emptyList())
         }
         assertEquals(0, store.materializeLibrary())
-        assertEquals(listOf("/manga/9"), database.historySyncLibraryQueries.getLocalMangas().awaitAsList().map { it.remote_url })
+        assertEquals(
+            listOf("/manga/9"),
+            database.historySyncLibraryQueries.getLocalMangas().awaitAsList().map {
+                it.remote_url
+            },
+        )
         assertEquals(1, database.historySyncLibraryQueries.getPending().awaitAsList().size)
     }
 

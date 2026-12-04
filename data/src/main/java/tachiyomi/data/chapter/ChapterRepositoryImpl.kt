@@ -93,7 +93,8 @@ class ChapterRepositoryImpl(
     private suspend fun partialUpdate(vararg chapterUpdates: ChapterUpdate) {
         database.transaction {
             chapterUpdates.forEach { chapterUpdate ->
-                val syncActive = database.historySyncQueries.getMeta().awaitAsOneOrNull()?.active_account?.isNotEmpty() == true
+                val syncActive =
+                    database.historySyncQueries.getMeta().awaitAsOneOrNull()?.active_account?.isNotEmpty() == true
                 val previous = if (syncActive && (chapterUpdate.read != null || chapterUpdate.lastPageRead != null)) {
                     database.chapterQueries.getChapterById(chapterUpdate.id).awaitAsOneOrNull()
                 } else {

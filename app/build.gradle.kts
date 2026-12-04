@@ -1,7 +1,7 @@
-import groovy.json.JsonSlurper
 import com.android.build.api.variant.ApplicationVariant
 import com.android.build.api.variant.BuildConfigField
 import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+import groovy.json.JsonSlurper
 import mihon.gradle.Config
 import mihon.gradle.getCurrentTime
 import mihon.gradle.getLatestCommitCount
@@ -31,7 +31,6 @@ if (Config.includeTelemetry) {
 }
 
 val keystorePropertiesFile = layout.settingsDirectory.file("keystore.properties").asFile
-
 
 val googleDriveOAuth = JsonSlurper().parse(layout.settingsDirectory.file("google-drive-oauth.json").asFile) as Map<*, *>
 fun googleDriveConfig(key: String): String = (googleDriveOAuth[key] as? String).orEmpty().also {

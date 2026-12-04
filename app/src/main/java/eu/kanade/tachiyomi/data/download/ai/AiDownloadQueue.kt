@@ -11,12 +11,12 @@ import java.util.UUID
 class AiDownloadQueue internal constructor(private val context: Context) {
     private val store = context.getSharedPreferences("ai_download_queue", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
-    private val _tasks = MutableStateFlow(
+    private val mutableTasks = MutableStateFlow(
         store.getString("tasks", null)?.let { json.decodeFromString<List<AiDownloadTask>>(it) }.orEmpty().map { task ->
             if (task.state == AiTaskState.COMPLETE) task else task.copy(settings = task.settings.forDownload())
         },
     )
-    internal val tasks = _tasks.asStateFlow()
+    internal val tasks = mutableTasks.asStateFlow()
     internal val progress = MutableStateFlow<AiProgress?>(null)
 
     internal fun enqueue(manga: Manga, chapters: List<Chapter>, settings: AiDownloadSettings) {
@@ -61,7 +61,12 @@ class AiDownloadQueue internal constructor(private val context: Context) {
         if (state == AiTaskState.QUEUED) AiDownloadWorker.schedule(context)
     }
 
-    internal fun finish(task: AiDownloadTask, state: AiTaskState, error: String? = null, originalAvailable: Boolean? = null) {
+    internal fun finish(
+        task: AiDownloadTask,
+        state: AiTaskState,
+        error: String? = null,
+        originalAvailable: Boolean? = null,
+    ) {
         update { tasks ->
             tasks.map {
                 if (it ==
@@ -99,10 +104,10 @@ class AiDownloadQueue internal constructor(private val context: Context) {
 
     @Synchronized
     private fun update(transform: (List<AiDownloadTask>) -> List<AiDownloadTask>) {
-        val updated = transform(_tasks.value)
-        if (updated != _tasks.value) {
+        val updated = transform(mutableTasks.value)
+        if (updated != mutableTasks.value) {
             check(store.edit().putString("tasks", json.encodeToString(updated)).commit()) { "Unable to save AI queue" }
-            _tasks.value = updated
+            mutableTasks.value = updated
         }
     }
 }

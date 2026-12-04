@@ -208,7 +208,10 @@ class HistorySyncLocalStore(
                     if (chapter.lastRead?.takeIf { it > 0 } != lastRead) {
                         // Replacing the date preserves existing time_read; do
                         // not call native upsert, which adds session duration.
-                        database.historySyncQueries.applyHistory(lastRead = lastRead?.let(Instant::fromEpochMilliseconds), chapterId = chapter.id)
+                        database.historySyncQueries.applyHistory(
+                            lastRead = lastRead?.let(Instant::fromEpochMilliseconds),
+                            chapterId = chapter.id,
+                        )
                     }
                     applied += 1
                 }

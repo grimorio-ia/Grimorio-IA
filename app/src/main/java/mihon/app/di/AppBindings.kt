@@ -60,7 +60,11 @@ object AppBindings {
         context: Context,
         readerPreferences: ReaderPreferences,
         networkHelper: NetworkHelper,
-    ): ReaderPageUpscaler = ReaderPageUpscaler(context.applicationContext as Application, readerPreferences, networkHelper)
+    ): ReaderPageUpscaler = ReaderPageUpscaler(
+        context.applicationContext as Application,
+        readerPreferences,
+        networkHelper,
+    )
 
     @Provides
     @SingleIn(AppScope::class)

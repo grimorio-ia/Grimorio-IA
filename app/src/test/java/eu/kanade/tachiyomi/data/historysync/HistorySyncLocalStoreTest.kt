@@ -35,7 +35,10 @@ class HistorySyncLocalStoreTest {
     private val sourceReady = MutableStateFlow(true)
     private val sourceManager = mockk<SourceManager>().also { manager ->
         coEvery { manager.get(any<Long>()) } returns null
-        coEvery { manager.getAll() } coAnswers { sourceReady.first { it }; emptyList() }
+        coEvery { manager.getAll() } coAnswers {
+            sourceReady.first { it }
+            emptyList()
+        }
     }
     private val store = HistorySyncLocalStore(database, sourceManager)
     private val remoteDevice = "ffffffff-ffff-4fff-8fff-ffffffffffff"
@@ -45,7 +48,8 @@ class HistorySyncLocalStoreTest {
         driver.execute(
             null,
             """
-            INSERT INTO manga(id,source_id,remote_url,remote_title,remote_status,remote_update_strategy,remote_memo,\n                user_favorite_at,user_notes,user_reader_flags,user_chapter_flags,state_initialized,state_chapter_fetch_interval)
+            INSERT INTO manga(id,source_id,remote_url,remote_title,remote_status,remote_update_strategy,remote_memo,
+                user_favorite_at,user_notes,user_reader_flags,user_chapter_flags,state_initialized,state_chapter_fetch_interval)
             VALUES(1,123,'/manga/1','Example',0,0,'{}',0,'',0,0,1,0)
             """.trimIndent(),
             0,
@@ -55,7 +59,7 @@ class HistorySyncLocalStoreTest {
             """
             INSERT INTO chapter(id,manga_id,remote_url,remote_name,user_read,user_bookmark,user_last_page_read,
                 remote_chapter_number,remote_order,state_date_fetch,remote_date_upload,remote_memo)
-            VALUES(1,1,'/chapter/1','Chapter 1',${if (read,'{}') 1 else 0},0,$page,1,0,0,0)
+            VALUES(1,1,'/chapter/1','Chapter 1',${if (read) 1 else 0},0,$page,1,0,0,0,'{}')
             """.trimIndent(),
             0,
         ).await()
@@ -94,11 +98,11 @@ class HistorySyncLocalStoreTest {
             database.transaction {
                 repository.update(
                     ChapterUpdate(1) {
-                read = true
-                lastPageRead = 3
-                syncProgressPage = 4
-                syncTotalPages = 10
-            },
+                        read = true
+                        lastPageRead = 3
+                        syncProgressPage = 4
+                        syncTotalPages = 10
+                    },
                 )
                 error("rollback fixture")
             }
@@ -106,12 +110,14 @@ class HistorySyncLocalStoreTest {
         }
         assertFalse(database.chapterQueries.getChapterById(1).awaitAsOne().user_read)
         assertEquals(0L, database.historySyncQueries.getPendingCount().awaitAsOne())
-        repository.update(ChapterUpdate(1) {
+        repository.update(
+            ChapterUpdate(1) {
                 read = true
                 lastPageRead = 3
                 syncProgressPage = 4
                 syncTotalPages = 10
-            })
+            },
+        )
         val pending = database.historySyncQueries.getPending().awaitAsList().single()
         assertEquals(4L, pending.progress_page)
         assertEquals(true, pending.completion_read)
@@ -127,15 +133,20 @@ class HistorySyncLocalStoreTest {
         assertEquals(7, chapter.user_last_page_read)
         assertEquals(1234L, database.historyQueries.getReadDuration().awaitAsOne())
         assertEquals(0L, database.historySyncQueries.getPendingCount().awaitAsOne())
-        assertEquals(2000L, database.historyQueries.getHistoryByMangaId(1).awaitAsList().single().read_at?.toEpochMilliseconds())
+        assertEquals(
+            2000L,
+            database.historyQueries.getHistoryByMangaId(1).awaitAsList().single().read_at?.toEpochMilliseconds(),
+        )
         // A stale reader's ordinary page write never carries cached false.
         ChapterRepositoryImpl(
             database,
-        ).update(ChapterUpdate(1) {
+        ).update(
+            ChapterUpdate(1) {
                 lastPageRead = 2
                 syncProgressPage = 3
                 syncTotalPages = 10
-            })
+            },
+        )
         assertEquals(null, database.historySyncQueries.getPending().awaitAsList().single().completion_read)
         val merged = store.reconcile().document.records.single()
         assertTrue(merged.completion.read)
@@ -154,11 +165,13 @@ class HistorySyncLocalStoreTest {
     fun `explicit unread survives restart and history deletion does not change read duration`() = runBlocking {
         prepare(read = true, page = 5, date = 1000)
         store.reconcile()
-        ChapterRepositoryImpl(database).update(ChapterUpdate(1) {
+        ChapterRepositoryImpl(database).update(
+            ChapterUpdate(1) {
                 read = false
                 lastPageRead = 0
                 syncProgressPage = 0
-            })
+            },
+        )
         HistoryRepositoryImpl(database).resetHistoryByMangaId(1)
         val second = HistorySyncLocalStore(database, sourceManager)
         second.initialize()
@@ -174,10 +187,12 @@ class HistorySyncLocalStoreTest {
     @Test
     fun `corrupt incoming batch preserves native values and unprocessed outbox`() = runBlocking {
         prepare()
-        ChapterRepositoryImpl(database).update(ChapterUpdate(1) {
+        ChapterRepositoryImpl(database).update(
+            ChapterUpdate(1) {
                 lastPageRead = 1
                 syncProgressPage = 2
-            })
+            },
+        )
         val broken = remote().copy(version = 2)
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { store.reconcile(listOf(remote(), broken), apply = true) }
@@ -224,7 +239,9 @@ class HistorySyncLocalStoreTest {
     fun `live history refreshes preserve duration until native pause accounts the session once`() = runBlocking {
         prepare()
         val repository = HistoryRepositoryImpl(database)
-        repeat(3) { index -> repository.upsertHistory(HistoryUpdate(1, Instant.fromEpochMilliseconds(2000L + index), 0)) }
+        repeat(3) { index ->
+            repository.upsertHistory(HistoryUpdate(1, Instant.fromEpochMilliseconds(2000L + index), 0))
+        }
         assertEquals(1234L, database.historyQueries.getReadDuration().awaitAsOne())
         assertEquals(2002L, store.reconcile().document.records.single().history.lastReadAt)
         repository.upsertHistory(HistoryUpdate(1, Instant.fromEpochMilliseconds(3000), 22))
@@ -268,10 +285,12 @@ class HistorySyncLocalStoreTest {
         val foreignIdentity = HistorySyncIdentity("other-site", "/other-manga", "/other-chapter")
         val foreignRecord = remote().records.single().copy(id = foreignIdentity.recordId(), identity = foreignIdentity)
         val first = store.reconcile(listOf(remote().copy(records = listOf(foreignRecord)))).document
-        ChapterRepositoryImpl(database).update(ChapterUpdate(1) {
+        ChapterRepositoryImpl(database).update(
+            ChapterUpdate(1) {
                 lastPageRead = 2
                 syncProgressPage = 3
-            })
+            },
+        )
         assertEquals(1L, database.historySyncQueries.getPendingCount().awaitAsOne())
         store.selectAccount("second-account")
         assertEquals(0L, database.historySyncQueries.getPendingCount().awaitAsOne())
@@ -290,10 +309,14 @@ class HistorySyncLocalStoreTest {
         prepare()
         store.selectAccount("")
         val repository = ChapterRepositoryImpl(database)
-        repeat(20) { repository.update(ChapterUpdate(1) {
-                lastPageRead = it
-                syncProgressPage = it + 1L
-            }) }
+        repeat(20) {
+            repository.update(
+                ChapterUpdate(1) {
+                    lastPageRead = it
+                    syncProgressPage = it + 1L
+                },
+            )
+        }
         assertEquals(0L, database.historySyncQueries.getPendingCount().awaitAsOne())
         store.selectAccount("first-account")
         assertEquals(20L, store.reconcile().document.records.single().progress.page)
@@ -303,10 +326,12 @@ class HistorySyncLocalStoreTest {
     fun `account aliases can merge different enrollments from the same installation`() = runBlocking {
         prepare(page = 1, date = 1000)
         val first = store.reconcile().document
-        ChapterRepositoryImpl(database).update(ChapterUpdate(1) {
+        ChapterRepositoryImpl(database).update(
+            ChapterUpdate(1) {
                 lastPageRead = 4
                 syncProgressPage = 5
-            })
+            },
+        )
         val pending = database.historySyncQueries.getPending().awaitAsList().single()
         store.selectAccount("same-folder-alias")
         val second = store.reconcile().document
@@ -346,7 +371,10 @@ class HistorySyncLocalStoreTest {
         assertEquals("https://a.zazaza.me/title/vol1/2", result.metadata.chapterUrl)
         assertEquals(clock, database.historySyncQueries.getMeta().awaitAsOne().logical_clock)
         assertEquals(0L, database.historySyncQueries.getPendingCount().awaitAsOne())
-        assertEquals(500L, database.historyQueries.getHistoryByMangaId(1).awaitAsList().single().read_at?.toEpochMilliseconds())
+        assertEquals(
+            500L,
+            database.historyQueries.getHistoryByMangaId(1).awaitAsList().single().read_at?.toEpochMilliseconds(),
+        )
         assertEquals(1234L, database.historyQueries.getReadDuration().awaitAsOne())
     }
 
@@ -360,11 +388,13 @@ class HistorySyncLocalStoreTest {
         store.selectAccount("other-account")
         database.historySyncQueries.putRecord(old.id, HistorySyncProtocol.json.encodeToString(old))
         store.selectAccount("fixture-account")
-        ChapterRepositoryImpl(database).update(ChapterUpdate(1) {
+        ChapterRepositoryImpl(database).update(
+            ChapterUpdate(1) {
                 read = false
                 lastPageRead = 0
                 syncProgressPage = 0
-            })
+            },
+        )
         HistoryRepositoryImpl(database).resetHistoryByMangaId(1)
         val pending = database.historySyncQueries.getPending().awaitAsList()
         val result = store.reconcile(listOf(legacy), apply = true)
@@ -389,11 +419,13 @@ class HistorySyncLocalStoreTest {
         prepareGroupLe()
         val old = groupLeRemote("d=fixture_token&d=ambiguous").records.single()
         database.historySyncQueries.putRecord(old.id, HistorySyncProtocol.json.encodeToString(old))
-        ChapterRepositoryImpl(database).update(ChapterUpdate(1) {
+        ChapterRepositoryImpl(database).update(
+            ChapterUpdate(1) {
                 read = false
                 lastPageRead = 0
                 syncProgressPage = 0
-            })
+            },
+        )
         val pending = database.historySyncQueries.getPending().awaitAsList()
         assertThrows(IllegalArgumentException::class.java) { runBlocking { store.reconcile(apply = true) } }
         assertEquals(listOf(old.id), database.historySyncQueries.getRecords().awaitAsList().map { it.id })
@@ -461,19 +493,23 @@ class HistorySyncLocalStoreTest {
         prepare()
         sourceReady.value = false
         val repository = ChapterRepositoryImpl(database)
-        repository.update(ChapterUpdate(1) {
+        repository.update(
+            ChapterUpdate(1) {
                 lastPageRead = 1
                 syncProgressPage = 2
-            })
+            },
+        )
         val attempt = async(start = CoroutineStart.UNDISPATCHED) { store.reconcile() }
         assertFalse(attempt.isCompleted)
         assertEquals(1L, database.historySyncQueries.getPendingCount().awaitAsOne())
         assertTrue(database.historySyncQueries.getRecords().awaitAsList().isEmpty())
         // A native write can still commit while source initialization is pending.
-        repository.update(ChapterUpdate(1) {
+        repository.update(
+            ChapterUpdate(1) {
                 lastPageRead = 2
                 syncProgressPage = 3
-            })
+            },
+        )
         assertEquals(2L, database.historySyncQueries.getPendingCount().awaitAsOne())
         sourceReady.value = true
         assertEquals(3L, attempt.await().document.records.single().progress.page)
