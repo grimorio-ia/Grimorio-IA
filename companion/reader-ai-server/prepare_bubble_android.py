@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import faulthandler
 from io import BytesIO
 import json
 from pathlib import Path
@@ -17,7 +18,6 @@ def convert(output: Path) -> None:
     # TensorFlow must be imported before ONNX (both use Abseil in their native runtime).
     import tensorflow as tf
     import numpy as np
-    import onnxruntime as ort
     from PIL import Image
     from rfdetr.export._tflite.exporter import TFLiteConfig, TFLiteExporter
 
@@ -29,7 +29,9 @@ def convert(output: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="grimorio-bubble-") as staging:
         stage = Path(staging)
+        print('Verifying the source checkpoint and attribution')
         prepare(stage)
+        print('Exporting RF-DETR to TFLite FP16')
         exporter = TFLiteExporter(TFLiteConfig(output_dir=stage / "export", quantization="fp16"))
         fp16 = exporter.convert_onnx(stage / MODEL_NAME)
         if not fp16.name.endswith("_fp16.tflite"):
@@ -42,6 +44,9 @@ def convert(output: Path) -> None:
             )
         nhwc = ((pixels / 255 - np.asarray(MEAN, np.float32)) / np.asarray(STD, np.float32))[None]
         nchw = np.ascontiguousarray(nhwc.transpose(0, 3, 1, 2))
+
+        print('Comparing TFLite and ONNX detections')
+        import onnxruntime as ort
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
@@ -120,4 +125,8 @@ def verify_regions(baseline: list, converted: list) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    convert(parser.parse_args().output)
+    faulthandler.dump_traceback_later(180, repeat=True)
+    try:
+        convert(parser.parse_args().output)
+    finally:
+        faulthandler.cancel_dump_traceback_later()
