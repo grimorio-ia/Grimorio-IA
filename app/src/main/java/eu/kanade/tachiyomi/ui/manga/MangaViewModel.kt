@@ -590,7 +590,8 @@ class MangaViewModel(
         val chapters = aiSelection.value
         aiSelection.value = emptyList()
         toggleAllSelection(false)
-        viewModelScope.launch(Dispatchers.IO) { aiDownloadQueue.enqueue(manga, chapters, settings) }
+        // Persist the request even if the chapter screen is closed immediately.
+        appScope.launch(Dispatchers.IO) { aiDownloadQueue.enqueue(manga, chapters, settings) }
     }
 
     fun getDownloadProgress(chapterId: Long): Int {
