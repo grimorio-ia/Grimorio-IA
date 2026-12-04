@@ -1,6 +1,11 @@
 name: Build & Test
 on:
   workflow_dispatch:
+    inputs:
+      model_only:
+        description: Validate the Android Bubble Zoom export without building an APK
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '**'
@@ -16,7 +21,7 @@ on:
       - port/ai-features
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.model_only && 'model' || 'build' }}
   cancel-in-progress: true
 
 permissions:
@@ -36,27 +41,33 @@ jobs:
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
 
       - name: Set up JDK
+        if: ${{ !inputs.model_only }}
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           java-version-file: .github/.java-version
           distribution: temurin
 
       - name: Set up Gradle
+        if: ${{ !inputs.model_only }}
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Verify history sync SQLite behavior
+        if: ${{ !inputs.model_only }}
         run: python3 scripts/check-history-sync-sql.py
 
       - name: Run unit tests
+        if: ${{ !inputs.model_only }}
         id: unit_tests
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew testDebugUnitTest --info
 
       - name: Check code format
+        if: ${{ !inputs.model_only }}
         run: ./gradlew spotlessCheck
 
       - name: Verify SQLDelight migrations
+        if: ${{ !inputs.model_only }}
         run: ./gradlew verifySqlDelightMigration
 
       - name: Upload test report
@@ -67,6 +78,7 @@ jobs:
           path: app/build/reports/tests/testDebugUnitTest
 
       - name: Prepare Android signing key
+        if: ${{ !inputs.model_only }}
         env:
           KEYSTORE: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE }}
         run: |
@@ -94,6 +106,7 @@ jobs:
           cp app/src/main/assets/bubble_zoom/BUILD_INFO.json build/android-validation/bubble-model.json
 
       - name: Build app
+        if: ${{ !inputs.model_only }}
         env:
           MIHON_GITHUB_RELEASE: 'true'
           storeFile: ${{ env.GRIMORIO_SIGNING_FILE }}
@@ -103,6 +116,7 @@ jobs:
         run: ./gradlew assembleRelease
 
       - name: Verify packaged ARM64 GPU backend and signature
+        if: ${{ !inputs.model_only }}
         run: |
           set -euo pipefail
           apk="app/build/outputs/apk/release/app-arm64-v8a-release.apk"
@@ -128,12 +142,14 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload APK
+        if: ${{ !inputs.model_only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arm64-v8a-${{ github.sha }}
           path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
 
       - name: Upload mapping
+        if: ${{ !inputs.model_only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mapping-${{ github.sha }}

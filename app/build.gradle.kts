@@ -315,7 +315,12 @@ dependencies {
         exclude(module = "image-decoder")
     }
     implementation(libs.image.decoder)
-    implementation("com.google.ai.edge.litert:litert-gpu:1.4.2")
+    implementation("com.google.ai.edge.litert:litert-gpu:1.4.2") {
+        isTransitive = false
+    }
+    implementation("com.google.ai.edge.litert:litert-gpu-api:1.4.2") {
+        isTransitive = false
+    }
 
     // UI libraries
     implementation(libs.material)
