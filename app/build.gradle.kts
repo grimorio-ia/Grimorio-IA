@@ -47,7 +47,7 @@ android {
         buildConfigField("String", "GOOGLE_DRIVE_PROJECT_ID", "\"${googleDriveConfig("projectId")}\"")
         buildConfigField("String", "GOOGLE_DRIVE_ANDROID_CLIENT_ID", "\"${googleDriveConfig("androidClientId")}\"")
 
-        versionCode = 39
+        versionCode = 40
         versionName = "0.21.3"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
