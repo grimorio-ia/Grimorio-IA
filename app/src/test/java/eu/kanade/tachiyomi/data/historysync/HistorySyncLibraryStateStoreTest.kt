@@ -251,8 +251,8 @@ class HistorySyncLibraryStateStoreTest {
         assertEquals(1, store.materializeLibrary())
         val native = database.historySyncLibraryQueries.getLocalMangas().awaitAsList().single()
         assertTrue(native.favorite)
-        assertEquals("/manga/1", native.url)
-        assertEquals("Fetched title", native.title)
+        assertEquals("/manga/1", native.remote_url)
+        assertEquals("Fetched title", native.remote_title)
         assertTrue(database.historySyncLibraryQueries.getPending().awaitAsList().isEmpty())
         assertTrue(store.reconcile().document.records.isEmpty())
         coVerify(exactly = 1) { provider.getMangaUpdate(any(), any(), true, true) }

@@ -65,7 +65,7 @@ class HistorySyncLocalStoreTest {
             """.trimIndent(),
             0,
         ).await()
-        database.historyQueries.upsert(1, Instant.fromEpochMilliseconds(date), 1234)
+        database.historyQueries.upsert(readAt = Instant.fromEpochMilliseconds(date), chapterId = 1, readDuration = 1234)
         store.initialize()
         store.selectAccount("fixture-account")
     }
