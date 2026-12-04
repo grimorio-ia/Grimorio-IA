@@ -455,7 +455,7 @@ class HistorySyncLocalStoreTest {
         driver.execute(null, "UPDATE manga SET remote_url = '/title' WHERE id = 1", 0).await()
         driver.execute(
             null,
-            "UPDATE chapters SET url = '/title/vol1/2?d=fixture_token&mtr=true' WHERE _id = 1",
+            "UPDATE chapter SET remote_url = '/title/vol1/2?d=fixture_token&mtr=true' WHERE id = 1",
             0,
         ).await()
         val source = mockk<HttpSource>()
