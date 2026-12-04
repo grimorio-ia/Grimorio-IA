@@ -365,7 +365,19 @@ class Downloader(
         val wasEmpty = queueState.value.isEmpty()
         val chaptersToQueue = withContext(Dispatchers.IO) {
             val downloadedChapterIds = provider.findDownloadedChapterIds(chapters, manga, source)
-            val queuedChapterIds = queueState.value.mapTo(HashSet()) { it.chapter.id }
+            val queued = queueState.value.associateBy { it.chapter.id }
+            if (bubbleBackend != null) {
+                chapters.distinctBy { it.id }.forEach { chapter ->
+                    val existing = queued[chapter.id]
+                    if (chapter.id in downloadedChapterIds || existing?.status == Download.State.DOWNLOADED) {
+                        enqueueBubblePreparation(chapter.id, bubbleBackend)
+                    } else if (existing != null) {
+                        existing.bubbleBackend = bubbleBackend
+                        store.updateBubbleBackend(existing)
+                    }
+                }
+            }
+            val queuedChapterIds = queued.keys
             chapters
                 // Filter out those already downloaded.
                 .filter { it.id !in downloadedChapterIds }
@@ -527,14 +539,16 @@ class Downloader(
     }
 
     private fun completeDownload(download: Download) {
-        download.bubbleBackend?.let { backend ->
-            runCatching {
-                BubblePreparationWorker.enqueue(context, download.chapter.id, enhanced = false, backend = backend)
-            }.onFailure { error ->
-                logcat(LogPriority.WARN, error) { "Could not enqueue Bubble Zoom preparation" }
-            }
-        }
         download.status = Download.State.DOWNLOADED
+        download.bubbleBackend?.let { enqueueBubblePreparation(download.chapter.id, it) }
+    }
+
+    private fun enqueueBubblePreparation(chapterId: Long, backend: BubbleBackend) {
+        runCatching {
+            BubblePreparationWorker.enqueue(context, chapterId, enhanced = false, backend = backend)
+        }.onFailure { error ->
+            logcat(LogPriority.WARN, error) { "Could not enqueue Bubble Zoom preparation" }
+        }
     }
 
     /**

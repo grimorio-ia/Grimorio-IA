@@ -82,6 +82,7 @@ import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Success
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBox
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleOfflineStore
+import eu.kanade.tachiyomi.ui.reader.bubble.BubblePreparationWorker
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleZoomAnalyzer
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleZoomState
 import eu.kanade.tachiyomi.ui.reader.bubble.PreparedBubbleChapter
@@ -102,6 +103,7 @@ import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -306,12 +308,17 @@ class ReaderActivity : BaseActivity() {
         val loadedChapter = bubbleZoom.page?.chapter
         val revision = loadedChapter?.bubbleDownloadRevision
         LaunchedEffect(loadedChapter, revision) {
-            preparedBubbles = if (loadedChapter != null && revision != null) {
-                withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    BubbleOfflineStore(application).read(loadedChapter.chapter.id, loadedChapter.isAiEnhanced, revision)
+            if (loadedChapter == null || revision == null) {
+                preparedBubbles = null
+                return@LaunchedEffect
+            }
+            val chapterId = loadedChapter.chapter.id
+            val enhanced = loadedChapter.isAiEnhanced
+            val store = BubbleOfflineStore(application)
+            BubblePreparationWorker.info(application, chapterId, enhanced).collectLatest {
+                preparedBubbles = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    store.read(chapterId, enhanced, revision)
                 }
-            } else {
-                null
             }
         }
         val prepared = preparedBubbles?.takeIf { it.revision == revision }

@@ -258,6 +258,10 @@ internal class EreaderExportScreen(
                             Text(stringResource(MR.strings.reader_export_import))
                         }
                     } else {
+                        Text(
+                            stringResource(MR.strings.reader_export_edition),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ChapterExportSource.entries.forEach { source ->
                                 FilterChip(

@@ -49,6 +49,14 @@ class DownloadStore(
         }
     }
 
+    internal fun updateBubbleBackend(download: Download) {
+        val key = getKey(download)
+        val current = preferences.getString(key, null)?.let(::deserialize) ?: return
+        preferences.edit {
+            putString(key, json.encodeToString(current.copy(bubbleBackend = download.bubbleBackend?.name)))
+        }
+    }
+
     /**
      * Removes a download from the store.
      *

@@ -109,12 +109,17 @@ class BubblePreparationWorker(context: Context, parameters: WorkerParameters) : 
         private const val BACKEND = "backend"
         private val workerLock = Mutex()
 
+        private fun workName(chapterId: Long, enhanced: Boolean) = "bubble-$chapterId-$enhanced"
+
+        fun info(context: Context, chapterId: Long, enhanced: Boolean) =
+            WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(workName(chapterId, enhanced))
+
         fun enqueue(context: Context, chapterId: Long, enhanced: Boolean, backend: BubbleBackend) {
             val input = workDataOf(CHAPTER to chapterId, ENHANCED to enhanced, BACKEND to backend.name)
             val request = OneTimeWorkRequestBuilder<BubblePreparationWorker>().setInputData(input).build()
             WorkManager.getInstance(
                 context,
-            ).enqueueUniqueWork("bubble-$chapterId-$enhanced", ExistingWorkPolicy.KEEP, request)
+            ).enqueueUniqueWork(workName(chapterId, enhanced), ExistingWorkPolicy.KEEP, request)
         }
     }
 }
