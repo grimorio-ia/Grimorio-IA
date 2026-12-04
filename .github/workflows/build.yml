@@ -77,6 +77,22 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > "$store_file"
           printf 'GRIMORIO_SIGNING_FILE=%s\n' "$store_file" >> "$GITHUB_ENV"
 
+      - name: Set up Python for RF-DETR conversion
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare and verify the Android Bubble Zoom model
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.9.1' 'torchvision==0.24.1'
+          python -m pip install 'rfdetr[tflite]==1.13.0' 'onnxruntime==1.24.4'
+          python companion/reader-ai-server/prepare_bubble_android.py app/src/main/assets/bubble_zoom
+          mkdir -p build/android-validation
+          cp app/src/main/assets/bubble_zoom/BUILD_INFO.json build/android-validation/bubble-model.json
+
       - name: Build app
         env:
           MIHON_GITHUB_RELEASE: 'true'
@@ -91,6 +107,7 @@ jobs:
           set -euo pipefail
           apk="app/build/outputs/apk/release/app-arm64-v8a-release.apk"
           python3 scripts/check-arm64-upscaler.py "$apk"
+          python3 scripts/check-bubble-zoom-apk.py "$apk"
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           mkdir -p build/android-validation
           "$build_tools/apksigner" verify --verbose --print-certs "$apk" > build/android-validation/signature.txt

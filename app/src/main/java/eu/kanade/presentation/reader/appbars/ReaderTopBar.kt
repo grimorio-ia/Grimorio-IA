@@ -31,6 +31,7 @@ fun ReaderTopBar(
     onOpenInBrowser: (() -> Unit)?,
     onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onBubbleZoom: (() -> Unit)? = null,
 ) {
     AppBar(
         modifier = modifier,
@@ -74,6 +75,14 @@ fun ReaderTopBar(
                             onClick = onToggleBookmarked,
                         ),
                     )
+                    onBubbleZoom?.let {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(MR.strings.reader_bubble_zoom),
+                                onClick = it,
+                            ),
+                        )
+                    }
                     onOpenInWebView?.let {
                         add(
                             AppBar.OverflowAction(

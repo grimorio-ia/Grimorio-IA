@@ -1,0 +1,216 @@
+package eu.kanade.tachiyomi.ui.reader.bubble
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.await
+import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.upscale.RemoteAiServerDiscovery
+import eu.kanade.tachiyomi.ui.reader.upscale.readerLocalGpuLock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
+
+internal enum class BubbleBackend { LOCAL_GPU, COMPANION }
+
+internal class BubbleZoomAnalyzer(
+    private val app: Application,
+    private val preferences: ReaderPreferences,
+    network: NetworkHelper,
+) {
+    private val discovery = RemoteAiServerDiscovery(app, preferences, network)
+    private val client = network.client.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .callTimeout(25, TimeUnit.SECONDS)
+        .build()
+    private val detectionsByPage = LruCache<Pair<ReaderPage, BubbleBackend>, List<BubbleDetection>>(12)
+    private val pageLock = Mutex()
+
+    fun hasLocalModel(): Boolean = LocalBubbleDetector.isAvailable(app)
+
+    suspend fun loadPage(page: ReaderPage): Bitmap = withContext(Dispatchers.IO) {
+        val file = File.createTempFile("bubble-page-", ".image", app.cacheDir)
+        try {
+            page.openStream().buffered().use { input ->
+                file.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var size = 0L
+                    while (true) {
+                        ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        size += count
+                        if (size > MAX_PAGE_BYTES) throw IOException("Page exceeds the Bubble Zoom size limit")
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Could not read page image")
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(file.path, options) ?: throw IOException("Could not decode page image")
+        } finally {
+            file.delete()
+        }
+    }
+
+    suspend fun analyze(page: ReaderPage, bitmap: Bitmap, backend: BubbleBackend): List<BubbleDetection> =
+        pageLock.withLock {
+            val key = page to backend
+            detectionsByPage.get(key)?.let { return@withLock it }
+            val detections = when (backend) {
+                BubbleBackend.LOCAL_GPU -> withContext(Dispatchers.Default) {
+                    readerLocalGpuLock.withLock {
+                        LocalBubbleDetector.open(app).use { detector ->
+                            analyzeTiles(bitmap) { detector.detect(it) }
+                        }
+                    }
+                }
+                BubbleBackend.COMPANION -> withContext(Dispatchers.IO) {
+                    val endpoint = discovery.resolveBaseUrl() ?: throw IOException("Companion was not found")
+                    val url = "${endpoint.baseUrl}/api/bubble-zoom".toHttpUrlOrNull()
+                        ?: throw IOException("Invalid Companion address")
+                    val token = preferences.remoteAiToken.get().trim()
+                    analyzeTiles(bitmap) { image ->
+                        val upload = encodeForCompanion(image)
+                        val request = Request.Builder().url(url)
+                            .post(upload.toRequestBody("image/jpeg".toMediaType()))
+                            .apply { if (token.isNotEmpty()) header("X-Reader-AI-Token", token) }
+                            .build()
+                        client.newCall(request).await().use { response ->
+                            if (!response.isSuccessful) throw IOException("Companion HTTP ${response.code}")
+                            val body = response.body
+                            val source = body.source()
+                            if (source.request(MAX_RESPONSE_BYTES + 1)) {
+                                throw IOException("Companion response too large")
+                            }
+                            parseResponse(JSONObject(source.readUtf8()))
+                        }
+                    }
+                }
+            }
+            detectionsByPage.put(key, detections)
+            detections
+        }
+
+    private suspend fun analyzeTiles(
+        bitmap: Bitmap,
+        detect: suspend (Bitmap) -> List<BubbleDetection>,
+    ): List<BubbleDetection> {
+        val tiles = tileBounds(bitmap.width, bitmap.height)
+        return buildList {
+            for ((top, bottom) in tiles) {
+                currentCoroutineContext().ensureActive()
+                val image = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, bottom - top)
+                try {
+                    val heightFraction = (bottom - top).toFloat() / bitmap.height
+                    val topFraction = top.toFloat() / bitmap.height
+                    for (detection in detect(image)) {
+                        val box = detection.box
+                        BubbleBox.read(
+                            box.left,
+                            topFraction + box.top * heightFraction,
+                            box.right,
+                            topFraction + box.bottom * heightFraction,
+                        )?.let { add(detection.copy(box = it)) }
+                    }
+                } finally {
+                    if (image !== bitmap) image.recycle()
+                }
+            }
+        }
+    }
+
+    private fun encodeForCompanion(image: Bitmap): ByteArray {
+        val factor = minOf(1f, 1536f / maxOf(image.width, image.height))
+        val upload = Bitmap.createScaledBitmap(
+            image,
+            (image.width * factor).toInt().coerceAtLeast(1),
+            (image.height * factor).toInt().coerceAtLeast(1),
+            true,
+        )
+        return try {
+            ByteArrayOutputStream().use { output ->
+                check(upload.compress(Bitmap.CompressFormat.JPEG, 95, output)) { "Could not encode page" }
+                output.toByteArray()
+            }
+        } finally {
+            if (upload !== image) upload.recycle()
+        }
+    }
+
+    private fun sampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        while (
+            (width.toLong() / sample) * (height.toLong() / sample) > 7_000_000L ||
+            maxOf(width, height) / sample > 8192
+        ) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    companion object {
+        private const val MAX_PAGE_BYTES = 48L * 1024 * 1024
+        private const val MAX_RESPONSE_BYTES = 64L * 1024
+
+        internal fun tileBounds(width: Int, height: Int): List<Pair<Int, Int>> {
+            if (height.toLong() <= width.toLong() * 2) return listOf(0 to height)
+            val count = ceil(height / (width * 1.45)).toInt().coerceIn(2, 8)
+            val step = height.toDouble() / count
+            val overlap = (step * .12).toInt()
+            return List(count) { index ->
+                val top = ((index * step).toInt() - overlap).coerceAtLeast(0)
+                val bottom = (((index + 1) * step).toInt() + overlap).coerceAtMost(height)
+                top to bottom
+            }
+        }
+
+        internal fun parseResponse(payload: JSONObject): List<BubbleDetection> {
+            require(payload.getInt("version") == 1)
+            val regions = payload.getJSONArray("regions")
+            require(regions.length() <= 120)
+            return buildList {
+                for (index in 0 until regions.length()) {
+                    val entry = regions.getJSONObject(index)
+                    val kind = when (entry.getString("kind")) {
+                        "panel" -> BubbleKind.PANEL
+                        "text" -> BubbleKind.TEXT
+                        else -> continue
+                    }
+                    val score = entry.getDouble("score").toFloat()
+                    if (!score.isFinite() || score !in 0f..1f) continue
+                    val box = entry.getJSONArray("box")
+                    val region = BubbleBox.read(
+                        box.getDouble(0).toFloat(),
+                        box.getDouble(1).toFloat(),
+                        box.getDouble(2).toFloat(),
+                        box.getDouble(3).toFloat(),
+                    ) ?: continue
+                    add(BubbleDetection(kind, region, score))
+                }
+            }
+        }
+    }
+}

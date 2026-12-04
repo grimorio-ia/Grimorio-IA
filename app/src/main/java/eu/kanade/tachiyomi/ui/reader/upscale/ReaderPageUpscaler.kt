@@ -44,6 +44,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.coroutineContext
 
+internal val readerLocalGpuLock = Mutex()
+
 class ReaderPageUpscaler(
     private val app: Application,
     private val readerPreferences: ReaderPreferences,
@@ -67,7 +69,6 @@ class ReaderPageUpscaler(
     private val pageProgress = ConcurrentHashMap<String, MutableStateFlow<UpscaleProgress>>()
     private val anime4xPageUpscaler = Anime4xPageUpscaler(app, readerPreferences)
     private val ncnnPageUpscaler = NcnnPageUpscaler(app)
-    private val localGpuLock = Mutex()
     private val remoteSettingsLock = Any()
     private var remoteSettings = remoteSettingsKey()
 
@@ -103,7 +104,7 @@ class ReaderPageUpscaler(
         source: BufferedSource,
         output: AiOutput,
         destination: File,
-    ) = localGpuLock.withLock {
+    ) = readerLocalGpuLock.withLock {
         val saved = ncnnPageUpscaler.upscaleToFile(source, output, destination)
         coroutineContext.ensureActive()
         check(saved) { ncnnPageUpscaler.consumeLastErrorMessage() ?: "Local GPU did not produce an image" }
@@ -178,7 +179,7 @@ class ReaderPageUpscaler(
                 when (backendMode) {
                     ReaderPreferences.AiBackendMode.GPU -> {
                         updateProgress(cacheFile, UpscaleStage.UPSCALING, 0, indeterminate = true)
-                        localGpuLock.withLock { ncnnPageUpscaler.upscaleSource(originalSource()) }
+                        readerLocalGpuLock.withLock { ncnnPageUpscaler.upscaleSource(originalSource()) }
                     }
                     ReaderPreferences.AiBackendMode.CPU,
                     ReaderPreferences.AiBackendMode.NPU,

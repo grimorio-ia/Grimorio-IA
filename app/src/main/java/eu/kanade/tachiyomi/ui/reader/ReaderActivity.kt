@@ -48,6 +48,7 @@ import com.google.android.material.transition.platform.MaterialContainerTransfor
 import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.presentation.reader.BubbleZoomDialog
 import eu.kanade.presentation.reader.DisplayRefreshHost
 import eu.kanade.presentation.reader.OrientationSelectDialog
 import eu.kanade.presentation.reader.ReaderContentOverlay
@@ -62,12 +63,14 @@ import eu.kanade.tachiyomi.data.coil.ImageDecoder
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.databinding.ReaderActivityBinding
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.AddToLibraryFirst
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Error
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Success
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleZoomAnalyzer
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -121,6 +124,10 @@ class ReaderActivity : BaseActivity() {
     @Inject private lateinit var readerPreferences: ReaderPreferences
 
     @Inject private lateinit var preferences: BasePreferences
+
+    @Inject private lateinit var networkHelper: NetworkHelper
+
+    private val bubbleAnalyzer by lazy { BubbleZoomAnalyzer(application, readerPreferences, networkHelper) }
 
     lateinit var binding: ReaderActivityBinding
 
@@ -339,6 +346,21 @@ class ReaderActivity : BaseActivity() {
                     onSave = viewModel::saveImage,
                 )
             }
+            is ReaderViewModel.Dialog.BubbleZoom -> {
+                val page = dialog.page
+                val pages = page.chapter.pages.orEmpty()
+                val pageIndex = pages.indexOf(page)
+                BubbleZoomDialog(
+                    page = page,
+                    analyzer = bubbleAnalyzer,
+                    rightToLeft = state.viewer is R2LPagerViewer,
+                    onDismiss = onDismissRequest,
+                    onPreviousPage = pages.getOrNull(pageIndex - 1)?.let(::bubblePageNavigation),
+                    onNextPage = pages.getOrNull(pageIndex + 1)
+                        ?.takeIf { pageIndex >= 0 }
+                        ?.let(::bubblePageNavigation),
+                )
+            }
             null -> {}
         }
     }
@@ -355,6 +377,7 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        if (viewModel.state.value.dialog is ReaderViewModel.Dialog.BubbleZoom) viewModel.closeDialog()
         viewModel.setLocalAiReaderVisible(false)
         viewModel.saveHistory()
         super.onPause()
@@ -485,6 +508,9 @@ class ReaderActivity : BaseActivity() {
                 .takeUnless { state.currentChapter?.isAiEnhanced == true },
             bookmarked = state.bookmarked,
             onToggleBookmarked = viewModel::toggleChapterBookmark,
+            onBubbleZoom = state.currentChapter?.pages?.getOrNull(state.currentPage - 1)?.let { page ->
+                { viewModel.openBubbleZoom(page) }
+            },
             onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
             onOpenInBrowser = ::openChapterInBrowser.takeIf { isHttpSource },
             onShare = ::shareChapter.takeIf { isHttpSource },
@@ -819,10 +845,12 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
-    /**
-     * Moves the viewer to the given page [index]. It does nothing if the viewer is null or the
-     * page is not found.
-     */
+    private fun bubblePageNavigation(page: ReaderPage): () -> Unit = {
+        viewModel.state.value.viewer?.moveToPage(page)
+        viewModel.openBubbleZoom(page)
+    }
+
+    /** Moves the viewer to the given page [index] when the page is available. */
     private fun moveToPageIndex(index: Int) {
         val viewer = viewModel.state.value.viewer ?: return
         val currentChapter = viewModel.state.value.currentChapter ?: return

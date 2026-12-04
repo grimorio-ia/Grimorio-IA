@@ -68,7 +68,7 @@ internal class EreaderExportScreen(
         var edition by remember { mutableStateOf(initialSource) }
         var imported by remember { mutableStateOf(emptyList<Uri>()) }
         var book by remember { mutableStateOf<ExportBook?>(null) }
-        var profileId by remember { mutableStateOf(prefs.getString("profile", "BIGME_B6_COLOR").orEmpty()) }
+        var profileId by remember { mutableStateOf(prefs.getString("profile", null)) }
         var format by remember { mutableStateOf(ExportFormat.AUTO) }
         var keepColor by remember { mutableStateOf(true) }
         var crop by remember { mutableStateOf(false) }
@@ -93,11 +93,12 @@ internal class EreaderExportScreen(
             onDispose { shown?.recycle() }
         }
 
-        val profile = runCatching { NooirDeviceProfiles.forId(profileId) }
-            .getOrElse { NooirDeviceProfiles.forId("BIGME_B6_COLOR") }
-        val resolved = runCatching { format.resolved(profile.id) }.getOrNull()
+        val profile = remember(profileId) {
+            profileId?.let { id -> runCatching { NooirDeviceProfiles.forId(id) }.getOrNull() }
+        }
+        val resolved = profile?.let { runCatching { format.resolved(it.id) }.getOrNull() }
         val archiveFormats = setOf(ExportFormat.CBZ, ExportFormat.EPUB, ExportFormat.EPUB2)
-        val canUseColor = !profile.grayscaleOnly && resolved in archiveFormats
+        val canUseColor = profile?.grayscaleOnly == false && resolved in archiveFormats
         val options = MangaConversionOptions(
             layout = if (webtoon) "WEBTOON" else "AUTO",
             cropWhiteMargins = crop,
@@ -214,8 +215,9 @@ internal class EreaderExportScreen(
                 }
                 item {
                     TextButton(onClick = { picker = true }, enabled = job == null) {
-                        Text(profile.name)
+                        Text(profile?.name ?: stringResource(MR.strings.reader_export_device))
                     }
+                    profile ?: return@item
                     Text(stringResource(MR.strings.reader_export_dimensions, profile.width, profile.height))
                     val colorWidth = profile.colorWidth
                     val colorHeight = profile.colorHeight
@@ -232,6 +234,10 @@ internal class EreaderExportScreen(
                             choose(if (checked) NooirDeviceProfiles.crossPointId(hardware) else hardware)
                         }
                     }
+                }
+                if (profile == null) {
+                    if (failure) item { Text(uiError) }
+                    return@LazyColumn
                 }
                 item {
                     Text(stringResource(MR.strings.ai_format))
@@ -439,8 +445,8 @@ internal class EreaderExportScreen(
             )
         }
         if (custom) {
-            var width by remember { mutableStateOf(profile.width.toString()) }
-            var height by remember { mutableStateOf(profile.height.toString()) }
+            var width by remember { mutableStateOf(profile?.width?.toString().orEmpty()) }
+            var height by remember { mutableStateOf(profile?.height?.toString().orEmpty()) }
             val id = runCatching {
                 NooirDeviceProfiles.custom(checkNotNull(width.toIntOrNull()), checkNotNull(height.toIntOrNull()))
             }.getOrNull()

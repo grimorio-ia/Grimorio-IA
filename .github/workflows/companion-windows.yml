@@ -35,13 +35,22 @@ jobs:
       - name: Test Companion including fast output quality
         shell: pwsh
         run: |
-          python -m pip install pillow
+          python -m pip install pillow 'onnxruntime-directml==1.24.4'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bubbleModelDir = Join-Path $env:RUNNER_TEMP 'grimorio-bubble-model'
+          python prepare_bubble_model.py $bubbleModelDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:GRIMORIO_BUBBLE_MODEL = Join-Path $bubbleModelDir 'manga-panel-rfdetr-med-576.onnx'
+          "GRIMORIO_BUBBLE_MODEL_DIR=$bubbleModelDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           python -m unittest discover -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build standalone Windows EXE
         shell: cmd
         run: build_windows_exe.bat
+      - name: Verify packaged Bubble Zoom inference
+        shell: pwsh
+        run: python verify_packaged_bubble_zoom.py dist/MihonAiCompanion.exe
+
       - name: Verify the modern native runtime inside the packaged EXE
         shell: pwsh
         run: |

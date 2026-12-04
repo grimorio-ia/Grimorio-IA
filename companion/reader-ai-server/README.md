@@ -222,6 +222,25 @@ set MIHONAI_RUNTIME_DIR=C:\path\to\runtime
 build_windows_exe.bat
 ```
 
+## Bubble Zoom
+
+In the reader menu, open **Bubble Zoom** and choose **PC (Companion)** to analyze
+the current page using the Companion configured in Reader → AI. The request
+sends a JPEG of that page to the chosen Companion and gets dialogue and panel
+coordinates back. The app uses those coordinates to follow the book's reading
+direction. The **Phone GPU** option analyzes the page offline with the TFLite
+model prepared in the Android build.
+
+Windows builds include the exact Apache-2.0 RF-DETR Medium checkpoint from
+[forkger](https://huggingface.co/forkger/manga-panel-rfdetr), with its license
+and notice bundled in the executable. The model was trained on Manga109-s.
+DirectML uses supported Windows GPUs. ONNX Runtime can use CPU for unsupported
+operations or devices.
+
+For a Python checkout, install `pillow` and `onnxruntime-directml==1.24.4` on
+Windows (or `onnxruntime==1.24.4` on a CPU host), then run
+`python prepare_bubble_model.py bubble-model` in this directory.
+
 ## Config
 
 Example config:

@@ -42,6 +42,9 @@ from urllib.request import urlopen
 
 from PIL import Image
 
+from bubble_zoom import MAX_BODY_BYTES as BUBBLE_MAX_BODY_BYTES
+from bubble_zoom import BubbleDetector, BubbleImageError, BubbleUnavailableError
+
 try:
     from companion_build_info import RELEASE_TAG as EMBEDDED_RELEASE_TAG
 except Exception:
@@ -443,6 +446,9 @@ class ReaderAiServer(ThreadingHTTPServer):
         self._active_processes: dict[str, set[Any]] = {}
         self._active_processes_lock = threading.Lock()
         self._subprocess_slot = threading.Semaphore(1)
+        self.bubble_detector = BubbleDetector(
+            _bundled_root() / "bubble-model" / "manga-panel-rfdetr-med-576.onnx",
+        )
         self._gpu_fault_lock = threading.Lock()
         self._gpu_fault: str | None = None
         self._closing_event = threading.Event()
@@ -2095,6 +2101,9 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/enable-internet":
             self._handle_enable_internet_request()
             return
+        if parsed.path == "/api/bubble-zoom":
+            self._handle_bubble_zoom_request()
+            return
         if parsed.path == "/api/upscale":
             self._handle_single_upscale_request()
             return
@@ -2108,6 +2117,59 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
             self._handle_abort_client_request()
             return
         self._send_text(HTTPStatus.NOT_FOUND, "Not found")
+
+    def _handle_bubble_zoom_request(self) -> None:
+        # Error responses may leave bytes unread on the connection.
+        self.close_connection = True
+        if not self._authorize():
+            self._reject_unauthorized()
+            return
+        content_length = self.headers.get("Content-Length")
+        if content_length is None:
+            self._send_text(HTTPStatus.LENGTH_REQUIRED, "Content-Length is required")
+            return
+        try:
+            size = int(content_length)
+        except ValueError:
+            self._send_text(HTTPStatus.BAD_REQUEST, "Invalid Content-Length")
+            return
+        if size <= 0:
+            self._send_text(HTTPStatus.BAD_REQUEST, "Empty page image")
+            return
+        if size > min(BUBBLE_MAX_BODY_BYTES, self.server.config.max_request_megabytes * 1024 * 1024):
+            self._send_text(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Page image is too large")
+            return
+        if self.headers.get_content_type() not in {"image/jpeg", "image/png"}:
+            self._send_text(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Expected JPEG or PNG")
+            return
+        self.connection.settimeout(15)
+        try:
+            body = self.rfile.read(size)
+        except (TimeoutError, ConnectionError):
+            return
+        if len(body) != size:
+            self._send_text(HTTPStatus.BAD_REQUEST, "Incomplete page image")
+            return
+        if not self.server._subprocess_slot.acquire(timeout=1):
+            self._send_text(HTTPStatus.SERVICE_UNAVAILABLE, "Companion is processing another page")
+            return
+        try:
+            try:
+                self.server.ensure_gpu_available()
+                analysis = self.server.bubble_detector.detect(body)
+            except BubbleImageError as exc:
+                self._send_text(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            except (BubbleUnavailableError, GPUUnavailableError) as exc:
+                self._send_text(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
+                return
+            except Exception as exc:
+                _emit_log_line(f"Bubble zoom failed: {type(exc).__name__}: {exc}")
+                self._send_text(HTTPStatus.SERVICE_UNAVAILABLE, "Companion could not analyze the page")
+                return
+        finally:
+            self.server._subprocess_slot.release()
+        self._send_json(HTTPStatus.OK, analysis)
 
     def _handle_enable_internet_request(self) -> None:
         if not self._is_local_request():

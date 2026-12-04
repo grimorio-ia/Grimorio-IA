@@ -1272,7 +1272,7 @@
     <string name="reader_export_insert_full">Include whole page before cuts</string>
     <string name="reader_export_progress">Chapter %1$d of %2$d</string>
     <string name="reader_export_create">Generate file</string>
-    <string name="reader_export_device">Choose e-reader</string>
+    <string name="reader_export_device">Select model</string>
     <string name="reader_export_custom">Custom resolution</string>
     <string name="reader_export_height">Height in pixels</string>
     <string name="reader_export_format_auto">Automatic</string>
@@ -1281,4 +1281,23 @@
     <string name="reader_export_preview">Preview first page</string>
     <string name="reader_export_includes_ai">Uses pages already enhanced with AI.</string>
     <string name="download_enable_notifications">Enable download notifications</string>
+    <string name="reader_bubble_zoom">Bubble Zoom</string>
+    <string name="reader_bubble_close">Close</string>
+    <string name="reader_bubble_local_gpu">Phone GPU</string>
+    <string name="reader_bubble_companion">PC (Companion)</string>
+    <string name="reader_bubble_page_error">Unable to open this page.</string>
+    <string name="reader_bubble_loading_page">Opening page…</string>
+    <string name="reader_bubble_analyzing">Finding dialogue…</string>
+    <string name="reader_bubble_gpu_error">Unable to analyze this page using the phone GPU.</string>
+    <string name="reader_bubble_companion_error">Unable to analyze this page. Check that the updated Companion is connected.</string>
+    <string name="reader_bubble_choose">Choose where to analyze this page. The PC option sends the image to your Companion.</string>
+    <string name="reader_bubble_model_unavailable">The local analysis model is unavailable in this build.</string>
+    <string name="reader_bubble_empty">No dialogue detected. Tap the page to zoom manually.</string>
+    <string name="reader_bubble_retry">Try again</string>
+    <string name="reader_bubble_previous">Previous bubble</string>
+    <string name="reader_bubble_next">Next bubble</string>
+    <string name="reader_bubble_show_page">Full page</string>
+    <string name="reader_bubble_previous_page">Previous page</string>
+    <string name="reader_bubble_next_page">Next page</string>
+    <string name="reader_bubble_page_image">Page in Bubble Zoom</string>
 </resources>
