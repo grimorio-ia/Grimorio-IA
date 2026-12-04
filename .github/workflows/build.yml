@@ -112,13 +112,14 @@ jobs:
 
       - name: Build app
         if: ${{ !inputs.model_only }}
+        timeout-minutes: 25
         env:
           MIHON_GITHUB_RELEASE: 'true'
           storeFile: ${{ env.GRIMORIO_SIGNING_FILE }}
           storePassword: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE_PASSWORD }}
           keyAlias: ${{ secrets.GRIMORIO_ANDROID_KEY_ALIAS }}
           keyPassword: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE_PASSWORD }}
-        run: ./gradlew assembleRelease
+        run: ./gradlew :app:assembleRelease --no-daemon --no-isolated-projects --no-configuration-cache --info --stacktrace
 
       - name: Verify packaged ARM64 GPU backend and signature
         if: ${{ !inputs.model_only }}
