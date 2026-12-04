@@ -49,6 +49,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
+import eu.kanade.tachiyomi.ui.reader.upscale.localAiPrefetchWindow
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.util.chapter.filterDownloaded
 import eu.kanade.tachiyomi.util.chapter.removeDuplicates
@@ -1015,7 +1016,7 @@ class ReaderViewModel(
     fun setLocalAiReaderVisible(visible: Boolean) {
         localAiReaderVisible = visible
         if (!visible) {
-            resetLocalAiPrefetch()
+            localAiPrefetchJob?.cancel()
         } else if (usesLocalAiPrefetch()) {
             scheduleLocalAiFromCurrentPosition()
         }
@@ -1060,24 +1061,15 @@ class ReaderViewModel(
                 resetLocalAiPrefetch()
                 return@launch
             }
-            val position = currentIndex.coerceIn(pages.indices)
-            val previous = localAiPrefetchBlock
-            if (previous != null && previous.chapterId == chapterId && previous.mode == mode) {
-                if (mode.blockSize == null || position in previous.anchor until previous.end ||
-                    (position == previous.end && previous.end == pages.lastIndex)
-                ) {
-                    return@launch
-                }
-            }
-
-            val end = mode.blockSize?.let { (position + it).coerceAtMost(pages.lastIndex) } ?: pages.lastIndex
-            localAiPrefetchBlock = LocalAiPrefetchBlock(chapterId, mode, position, end)
+            val previous = localAiPrefetchBlock?.takeIf { it.chapterId == chapterId && it.mode == mode }
+            val window = localAiPrefetchWindow(currentIndex, pages.lastIndex, mode.blockSize, previous?.pages)
+            if (window == previous?.pages && localAiPrefetchJob?.isCancelled == false) return@launch
+            localAiPrefetchBlock = LocalAiPrefetchBlock(chapterId, mode, window)
             val previousJob = localAiPrefetchJob
             previousJob?.cancel()
             localAiPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
                 previousJob?.join()
-                val first = if (mode.blockSize == null) position else position + 1
-                for (index in first..end) {
+                for (index in window) {
                     readerPageUpscaler.prefetchLocalPage(pages[index])
                 }
                 if (mode == ReaderPreferences.LocalAiPrefetchMode.CONTINUOUS) {
@@ -1112,8 +1104,7 @@ class ReaderViewModel(
     private data class LocalAiPrefetchBlock(
         val chapterId: Long,
         val mode: ReaderPreferences.LocalAiPrefetchMode,
-        val anchor: Int,
-        val end: Int,
+        val pages: IntRange,
     )
 
     private fun updateUpscaleRetention(
@@ -1276,13 +1267,7 @@ class ReaderViewModel(
     }
 
     private fun scheduleUpscaleForVisiblePages(visiblePages: List<ReaderPage>) {
-        if (usesLocalAiPrefetch()) {
-            val chapter = state.value.currentChapter ?: return
-            visiblePages.firstOrNull { it.chapter === chapter }?.let { page ->
-                scheduleLocalAiPrefetch(chapter, page.index)
-            }
-            return
-        }
+        if (usesLocalAiPrefetch()) return
         visiblePages
             .groupBy { it.chapter.chapter.id ?: Long.MIN_VALUE }
             .values
