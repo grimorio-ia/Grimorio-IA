@@ -767,7 +767,8 @@ class ReaderViewModel(
                 val chapter = readerChapter.chapter
                 updateChapter.await(
                     ChapterUpdate(chapter.id) {
-                        read = chapter.read
+                        // The open reader may have an older completion flag than the synchronized database.
+                        read = true.takeIf { onComplete }
                         lastPageRead = chapter.lastPageRead
                         syncProgressPage = chapter.lastPageRead.toLong() + 1
                         syncTotalPages = readerChapter.pages?.size?.toLong()
