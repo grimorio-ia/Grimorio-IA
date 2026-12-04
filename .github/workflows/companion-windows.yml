@@ -6,7 +6,7 @@ on:
       release_tag:
         description: Version embedded in the standalone Companion (does not publish a release)
         required: true
-        default: v0.1.40
+        default: grimorio-ia-preview.1
         type: string
 
 permissions:
@@ -29,8 +29,8 @@ jobs:
       - name: Validate version
         shell: pwsh
         run: |
-          if ($env:MIHON_AI_RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
-            throw 'Expected a vX.Y.Z Companion version'
+          if ($env:MIHON_AI_RELEASE_TAG -cnotmatch '^(v[0-9]+\.[0-9]+\.[0-9]+|grimorio-ia-preview\.[0-9]+)$') {
+            throw 'Expected a vX.Y.Z or grimorio-ia-preview.N Companion version'
           }
       - name: Test Companion including fast output quality
         shell: pwsh
