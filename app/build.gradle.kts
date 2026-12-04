@@ -220,7 +220,7 @@ dependencies {
     baselineProfile(projects.baselineProfile)
     implementation("com.google.ai.edge.litert:litert:1.4.2")
     implementation("com.google.android.gms:play-services-auth:22.0.0")
-    testImplementation("app.cash.sqldelight:sqlite-driver:${libs.versions.sqldelight.get()}")
+    testImplementation(libs.sqldelight.sqliteDriver)
     testImplementation("net.sf.kxml:kxml2:2.3.0")
 
     implementation(projects.i18n)

@@ -36,8 +36,6 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -48,22 +46,24 @@ import kotlin.math.abs
 internal class AiChapterDownloader(
     private val app: Application,
     private val queue: AiDownloadQueue,
-    private val provider: DownloadProvider = Injekt.get(),
-    private val cache: DownloadCache = Injekt.get(),
-    private val downloadManager: DownloadManager = Injekt.get(),
-    private val sourceManager: SourceManager = Injekt.get(),
-    private val readerPreferences: ReaderPreferences = Injekt.get(),
-    private val readerUpscaler: ReaderPageUpscaler = Injekt.get(),
-    private val network: NetworkHelper = Injekt.get(),
-    private val chapterCache: ChapterCache = Injekt.get(),
+    private val getManga: GetManga,
+    private val getChapter: GetChapter,
+    private val provider: DownloadProvider,
+    private val cache: DownloadCache,
+    private val downloadManager: DownloadManager,
+    private val sourceManager: SourceManager,
+    private val readerPreferences: ReaderPreferences,
+    private val readerUpscaler: ReaderPageUpscaler,
+    private val network: NetworkHelper,
+    private val chapterCache: ChapterCache,
 ) {
     private val workRoot = File(app.noBackupFilesDir, "ai-download-work")
     private val pageCache = File(app.cacheDir, "ai-download-pages")
 
     suspend fun download(task: AiDownloadTask): Boolean {
         check(task.settings.remote || task.settings.scale == LOCAL_GPU_SCALE) { "Unsupported local GPU scale" }
-        val manga = requireNotNull(Injekt.get<GetManga>().await(task.mangaId))
-        val chapter = requireNotNull(Injekt.get<GetChapter>().await(task.chapterId))
+        val manga = requireNotNull(getManga.await(task.mangaId))
+        val chapter = requireNotNull(getChapter.await(task.chapterId))
         check(chapter.mangaId == manga.id)
         val source = sourceManager.getOrStub(manga.source)
         val original = provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, source)

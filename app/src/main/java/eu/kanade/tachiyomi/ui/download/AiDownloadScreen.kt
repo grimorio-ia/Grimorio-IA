@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.download
 
+import mihon.icons.materialsymbols.MaterialSymbols
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,8 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -271,7 +270,7 @@ private fun TaskMenu(task: AiDownloadTask, setState: (AiTaskState) -> Unit, move
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
-            Icon(Icons.Outlined.MoreVert, stringResource(MR.strings.ai_task_actions))
+            Icon(MaterialSymbols.Rounded.MoreVert, stringResource(MR.strings.ai_task_actions))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             val actions = when (task.state) {

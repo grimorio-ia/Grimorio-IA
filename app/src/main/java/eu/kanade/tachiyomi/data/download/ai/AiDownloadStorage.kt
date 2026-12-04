@@ -25,7 +25,9 @@ internal suspend fun DownloadProvider.aiChapterDirectory(
         return getMangaDir(manga.title, source).getOrThrow()
             .createDirectory(AI_DOWNLOAD_DIRECTORY)?.createDirectory(chapterName)
     }
-    return findMangaDir(manga.title, source)?.findFile(AI_DOWNLOAD_DIRECTORY)?.findFile(chapterName)
+    val downloads = findMangaDir(manga.title, source)?.findFile(AI_DOWNLOAD_DIRECTORY) ?: return null
+    return getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
+        .firstNotNullOfOrNull(downloads::findFile)
 }
 
 internal suspend fun DownloadProvider.findAiArchive(
@@ -35,7 +37,10 @@ internal suspend fun DownloadProvider.findAiArchive(
     chapterUrl: String,
     source: Source,
 ): UniFile? {
-    val name = getChapterDirName(chapterName, chapterScanlator, chapterUrl)
-    val directory = findMangaDir(mangaTitle, source)?.findFile(AI_DOWNLOAD_DIRECTORY)?.findFile(name)
-    return directory?.aiArchives()?.firstOrNull()
+    val downloads = findMangaDir(mangaTitle, source)?.findFile(AI_DOWNLOAD_DIRECTORY) ?: return null
+    return getValidChapterDirNames(chapterName, chapterScanlator, chapterUrl)
+        .asSequence()
+        .mapNotNull(downloads::findFile)
+        .flatMap { it.aiArchives().asSequence() }
+        .maxByOrNull { it.name.orEmpty() }
 }

@@ -24,14 +24,14 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import mihon.app.di.appGraph
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import java.util.concurrent.TimeUnit
 
 class AiDownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    private val queue: AiDownloadQueue = Injekt.get()
+    private val graph = context.appGraph
+    private val queue = graph.aiDownloadQueue
 
     override suspend fun getForegroundInfo(): ForegroundInfo = ForegroundInfo(
         Notifications.ID_AI_DOWNLOAD_PROGRESS,
@@ -40,7 +40,20 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
     )
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val downloader = AiChapterDownloader(applicationContext as Application, queue)
+        val downloader = AiChapterDownloader(
+            app = applicationContext as Application,
+            queue = queue,
+            getManga = graph.getManga,
+            getChapter = graph.getChapter,
+            provider = graph.downloadProvider,
+            cache = graph.downloadCache,
+            downloadManager = graph.downloadManager,
+            sourceManager = graph.sourceManager,
+            readerPreferences = graph.readerPreferences,
+            readerUpscaler = graph.readerPageUpscaler,
+            network = graph.networkHelper,
+            chapterCache = graph.chapterCache,
+        )
         if (queue.tasks.value.none { it.isRunnable }) {
             clean(downloader)
             return@withContext Result.success()

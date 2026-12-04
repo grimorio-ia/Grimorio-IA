@@ -1,3 +1,16 @@
+# Grimório IA
+
+Leitor Android com aprimoramento de imagem por IA, baseado no [Mihon v0.21.3](https://github.com/mihonapp/mihon/releases/tag/v0.21.3).
+Os recursos de IA foram adaptados do [Grimório IA anterior](https://github.com/MarildoScopell/Mihon-AI) e do [Mihon AI](https://github.com/Ranennder/Mihon-AI).
+
+- Ative **IA** no leitor para aprimorar as páginas com a GPU do aparelho ou com o **Remote PC**.
+- Use a varinha na lista de capítulos para baixar um CBZ aprimorado. Na GPU local, a escala é de 2×. O download oferece JPG e PNG e pode manter o original.
+- No modo **Remote PC**, abra o Companion no Windows e emparelhe o aplicativo Android. Os arquivos ficam na seção de releases com acesso ao repositório.
+
+[Pré-releases privadas](https://github.com/MarildoScopell/Grimorio-IA/releases) · [Companion para Windows](./companion/reader-ai-server/README.md) · [Licença](./LICENSE)
+
+## Projeto base
+
 <div align="center">
 
 <a href="https://mihon.app">

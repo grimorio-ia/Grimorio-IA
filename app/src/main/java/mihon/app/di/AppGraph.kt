@@ -55,6 +55,8 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.ResetCategoryFlags
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.chapter.interactor.GetChapter
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.interactor.ResetViewerFlags
 import tachiyomi.domain.source.service.SourceManager
@@ -104,6 +106,8 @@ interface AppGraph : ViewModelGraph {
 
     val downloadProvider: DownloadProvider
     val aiDownloadQueue: AiDownloadQueue
+    val getManga: GetManga
+    val getChapter: GetChapter
     val historySyncManager: HistorySyncManager
     val readerPageUpscaler: ReaderPageUpscaler
 
