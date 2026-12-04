@@ -284,6 +284,7 @@ class UpdatesViewModel(
                 ChapterDownloadAction.DELETE -> {
                     deleteChapters(items)
                 }
+                ChapterDownloadAction.AI, ChapterDownloadAction.SHARE_AI -> return@launch
             }
             toggleAllSelection(false)
         }

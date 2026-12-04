@@ -504,6 +504,12 @@ class LibraryViewModel(
             DownloadAction.NEXT_25_CHAPTERS -> downloadNextChapters(25)
             DownloadAction.UNREAD_CHAPTERS -> downloadNextChapters(null)
             DownloadAction.BOOKMARKED_CHAPTERS -> downloadBookmarkedChapters()
+            DownloadAction.AI_NEXT_CHAPTERS,
+            DownloadAction.AI_UNREAD_CHAPTERS,
+            DownloadAction.AI_ALL_CHAPTERS,
+            DownloadAction.AI_DOWNLOADED_CHAPTERS,
+            DownloadAction.AI_QUEUE,
+            -> return
         }
         clearSelection()
     }

@@ -115,18 +115,13 @@ internal class AiChapterDownloader(
                 AiCbz.validate(originalCbz, originalEntries, checkActive)
                 originalPending = stageArchive(originalCbz, mangaDir, task.id, checkActive)
             }
+            val originalNames = provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
             checkActive()
             val savedOriginal = queue.publishIfActive(task) {
                 publicationAttempted = true
                 check(enhancedPending.renameTo(archiveName)) { "Unable to publish the enhanced CBZ" }
                 check(directory.findFile(archiveName)?.isFile == true) { "The storage provider changed the CBZ name" }
-                val existing = provider.findChapterDir(
-                    chapter.name,
-                    chapter.scanlator,
-                    chapter.url,
-                    manga.title,
-                    source,
-                )
+                val existing = originalNames.firstNotNullOfOrNull(mangaDir::findFile)
                 val published = originalPending?.takeIf { existing == null }?.renameTo("$originalName.cbz") == true
                 if (!task.settings.keepOriginal && existing != null && existing.uri == original?.uri &&
                     !existing.delete()
