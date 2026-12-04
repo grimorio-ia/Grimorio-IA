@@ -11,6 +11,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,6 +86,32 @@ class ReaderPageUpscalerTest {
         assertEquals(0, sourceReads)
         verify(exactly = 1) { remote.upscaleDirectPage(any(), any(), any(), any()) }
         verify(exactly = 0) { remote.upscaleSource(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `turning off reader AI cancels an active GPU prefetch and serves the original`() = runBlocking {
+        preferences.aiBackendMode.set(ReaderPreferences.AiBackendMode.GPU)
+        page.status = Page.State.Ready
+        val preparing = CompletableDeferred<Unit>()
+        val canceled = CompletableDeferred<Unit>()
+        page.prepareStream = {
+            preparing.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                canceled.complete(Unit)
+            }
+        }
+
+        upscaler.schedulePrefetch(page)
+        withTimeout(5_000) { preparing.await() }
+
+        preferences.upscalePagesX2.set(false)
+        upscaler.cancelReaderWork()
+
+        withTimeout(5_000) { canceled.await() }
+        assertEquals("original", upscaler.processPage(page, source = { Buffer().writeUtf8("original") }).readUtf8())
+        assertFalse(upscaler.hasCachedPage(page))
     }
 
     @Test
