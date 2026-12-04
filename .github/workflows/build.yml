@@ -84,7 +84,7 @@ jobs:
           storePassword: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE_PASSWORD }}
           keyAlias: ${{ secrets.GRIMORIO_ANDROID_KEY_ALIAS }}
           keyPassword: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE_PASSWORD }}
-        run: ./gradlew assembleRelease -Pdist=ci
+        run: ./gradlew assembleRelease
 
       - name: Verify packaged ARM64 GPU backend and signature
         run: |

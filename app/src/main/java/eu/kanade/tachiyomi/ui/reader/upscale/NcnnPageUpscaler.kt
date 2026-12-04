@@ -192,9 +192,8 @@ internal class NcnnPageUpscaler(
             writer.appendLine("export OMP_THREAD_LIMIT=1")
             writer.appendLine("export OMP_WAIT_POLICY=PASSIVE")
             writer.appendLine("export KMP_BLOCKTIME=0")
-            writer.appendLine("chmod 700 ${"./$BINARY_NAME".shellEscape()}")
             val command = buildList {
-                add("./$BINARY_NAME")
+                add(runtime.binary.absolutePath)
                 add("-i")
                 add(inputFile.absolutePath)
                 add("-o")
