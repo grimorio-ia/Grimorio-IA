@@ -92,7 +92,7 @@ class ReaderPageUpscaler(
         }
     }
 
-    fun isEnabled(): Boolean = readerPreferences.upscalePagesX2.get()
+    fun isEnabledFor(page: ReaderPage): Boolean = readerPreferences.upscalePagesX2.get() && !page.chapter.isAiEnhanced
 
     internal fun isLocalGpuSupported(): Boolean = ncnnPageUpscaler.isSupportedOnThisDevice() &&
         app.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
@@ -123,7 +123,7 @@ class ReaderPageUpscaler(
         var loadedSource: BufferedSource? = null
         suspend fun originalSource(): BufferedSource = loadedSource ?: source().also { loadedSource = it }
 
-        if (!isEnabled() || page.chapter.isAiEnhanced) {
+        if (!isEnabledFor(page)) {
             return originalSource()
         }
 
@@ -263,7 +263,7 @@ class ReaderPageUpscaler(
         page: ReaderPage,
         remoteConfig: ReaderPreferences.RemoteAiConfig = currentRemoteConfig(),
     ) {
-        if (!isEnabled() || page.chapter.isAiEnhanced) {
+        if (!isEnabledFor(page)) {
             return
         }
 
@@ -287,7 +287,7 @@ class ReaderPageUpscaler(
         priority: Int = Int.MAX_VALUE,
         lane: Int = REMOTE_PRIMARY_LANE,
     ) {
-        if (!isEnabled() || page.chapter.isAiEnhanced) {
+        if (!isEnabledFor(page)) {
             return
         }
 
@@ -331,9 +331,8 @@ class ReaderPageUpscaler(
         pages: List<ReaderPage>,
         mangaTitle: String? = null,
     ) {
-        if (!isEnabled() || !isRemoteWholeChapterModeSelected() || pages.isEmpty() ||
-            pages.first().chapter.isAiEnhanced
-        ) {
+        val firstPage = pages.firstOrNull() ?: return
+        if (!isEnabledFor(firstPage) || !isRemoteWholeChapterModeSelected()) {
             return
         }
 
@@ -344,7 +343,6 @@ class ReaderPageUpscaler(
             mangaTitle = mangaTitle,
         )
 
-        val firstPage = pages.first()
         val chapter = firstPage.chapter.chapter
         val chapterId = chapter.id ?: return
         val mangaId = chapter.mangaId ?: 0L
@@ -485,7 +483,7 @@ class ReaderPageUpscaler(
     }
 
     fun requestBlockingReload(page: ReaderPage) {
-        if (!isEnabled() || page.chapter.isAiEnhanced) {
+        if (!isEnabledFor(page)) {
             return
         }
 

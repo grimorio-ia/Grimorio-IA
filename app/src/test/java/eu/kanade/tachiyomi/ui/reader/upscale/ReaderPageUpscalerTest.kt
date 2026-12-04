@@ -115,6 +115,28 @@ class ReaderPageUpscalerTest {
     }
 
     @Test
+    fun `enhanced offline pages bypass live AI while regular pages can still use it`() = runBlocking {
+        val archivedPage = ReaderPage(0).apply {
+            chapter = ReaderChapter(Chapter.create().copy(id = 3L, mangaId = 2L)).apply {
+                isAiEnhanced = true
+            }
+            stream = { "enhanced archive page".byteInputStream() }
+            status = Page.State.Ready
+        }
+
+        assertTrue(upscaler.hasCachedPage(archivedPage))
+        assertFalse(upscaler.isEnabledFor(archivedPage))
+        assertEquals("enhanced archive page", upscaler.processPage(archivedPage, forceReload = true).readUtf8())
+        verify(exactly = 0) { remote.upscaleDirectPage(any(), any(), any(), any()) }
+        verify(exactly = 0) { remote.upscaleSource(any(), any(), any(), any()) }
+
+        assertTrue(preferences.upscalePagesX2.get())
+        assertTrue(upscaler.isEnabledFor(page))
+        every { remote.upscaleDirectPage(any(), any(), any(), any()) } returns "upscaled".toByteArray()
+        assertEquals("upscaled", upscaler.processPage(page).readUtf8())
+    }
+
+    @Test
     fun `failed direct request loads the original only for upload fallback`() = runBlocking {
         every { remote.upscaleDirectPage(any(), any(), any(), any()) } returns null
         every { remote.upscaleSource(any(), any(), any(), any()) } answers {

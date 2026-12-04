@@ -478,7 +478,8 @@ class ReaderActivity : BaseActivity() {
             navigateUp = onBackPressedDispatcher::onBackPressed,
             onClickTopAppBar = ::openMangaScreen,
             aiEnabled = upscaleEnabled,
-            onToggleAi = { setUpscaleEnabledFromSettings(!upscaleEnabled) },
+            onToggleAi = { setUpscaleEnabledFromSettings(!upscaleEnabled) }
+                .takeUnless { state.currentChapter?.isAiEnhanced == true },
             bookmarked = state.bookmarked,
             onToggleBookmarked = viewModel::toggleChapterBookmark,
             onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
