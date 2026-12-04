@@ -3,10 +3,6 @@
     <item
         android:width="104dp"
         android:height="104dp"
-        android:gravity="center">
-        <bitmap
-            android:filter="true"
-            android:gravity="fill"
-            android:src="@drawable/grimorio_splash_mascot" />
-    </item>
+        android:drawable="@drawable/grimorio_splash_vector"
+        android:gravity="center" />
 </layer-list>
