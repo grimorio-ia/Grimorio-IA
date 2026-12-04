@@ -1104,7 +1104,7 @@ class ReaderViewModel(
     private data class LocalAiPrefetchBlock(
         val chapterId: Long,
         val mode: ReaderPreferences.LocalAiPrefetchMode,
-        val pages: IntRange,
+        val pages: kotlin.ranges.IntRange,
     )
 
     private fun updateUpscaleRetention(
