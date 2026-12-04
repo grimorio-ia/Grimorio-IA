@@ -1,0 +1,18 @@
+{
+  "host": "0.0.0.0",
+  "port": 8765,
+  "token": "",
+  "mode": "subprocess",
+  "binary": "runtime/realesrgan-ncnn-vulkan.exe",
+  "model_dir": "runtime/models",
+  "output_format": "jpg",
+  "scale": 2,
+  "tile_size": 128,
+  "gpu_id": "auto",
+  "prefer_discrete_gpu": true,
+  "vulkan_driver_filter": "",
+  "jobs": "1:1:1",
+  "timeout_seconds": 180,
+  "max_workers": 2,
+  "max_request_megabytes": 32
+}
