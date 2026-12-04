@@ -336,20 +336,7 @@ class PagerPageHolder(
         }
         aiProgressJob = scope.launch {
             pageUpscaler.progress(page).collectLatest { progress ->
-                val label = context.stringResource(
-                    when (progress.stage) {
-                        ReaderPageUpscaler.UpscaleStage.WAITING -> MR.strings.reader_ai_progress_waiting
-                        ReaderPageUpscaler.UpscaleStage.PREPARING -> MR.strings.reader_ai_progress_preparing
-                        ReaderPageUpscaler.UpscaleStage.UPLOADING_TO_PC -> MR.strings.reader_ai_progress_uploading_pc
-                        ReaderPageUpscaler.UpscaleStage.DOWNLOADING_TO_PC ->
-                            MR.strings.reader_ai_progress_downloading_pc
-                        ReaderPageUpscaler.UpscaleStage.UPSCALING -> MR.strings.reader_ai_progress_upscaling
-                        ReaderPageUpscaler.UpscaleStage.DOWNLOADING_TO_PHONE ->
-                            MR.strings.reader_ai_progress_downloading_phone
-                        ReaderPageUpscaler.UpscaleStage.READY -> MR.strings.reader_ai_progress_ready
-                        ReaderPageUpscaler.UpscaleStage.FAILED -> MR.strings.reader_ai_progress_failed
-                    },
-                )
+                val label = context.stringResource(progress.stage.label)
                 progressContainer?.isVisible = true
                 progressIndicator?.setAiProgress(
                     status = label,

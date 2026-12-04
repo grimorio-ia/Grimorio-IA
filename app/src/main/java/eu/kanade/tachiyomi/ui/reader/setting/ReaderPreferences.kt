@@ -95,7 +95,10 @@ class ReaderPreferences(
     val webtoonSidePadding: Preference<Int> = preferenceStore.getInt("webtoon_side_padding", WEBTOON_PADDING_MIN)
 
     val upscalePagesX2: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_ai_x4", false)
+    val aiButtonSetupComplete: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_ai_button_setup", false)
     val bubbleZoomHintSeen: Preference<Boolean> = preferenceStore.getBoolean("reader_bubble_zoom_hint_seen", false)
+    val bubbleZoomLevel: Preference<BubbleZoomLevel> =
+        preferenceStore.getEnum("pref_reader_bubble_zoom_level", BubbleZoomLevel.STANDARD)
     val aiBackendMode: Preference<AiBackendMode> = preferenceStore.getEnum("pref_reader_ai_backend", AiBackendMode.GPU)
     val remoteAiBaseUrl: Preference<String> = preferenceStore.getString("pref_reader_ai_remote_url", "")
     val remoteAiToken: Preference<String> = preferenceStore.getString("pref_reader_ai_remote_token", "")
@@ -342,6 +345,18 @@ class ReaderPreferences(
             descriptionRes = MR.strings.reader_ai_remote_chapter_mode_parallel_summary,
             requestValue = "parallel",
         ),
+    }
+
+    enum class BubbleZoomLevel(
+        val titleRes: StringResource,
+        val magnification: Float,
+        val minWidthFraction: Float,
+        val maxWidthFraction: Float,
+        val maxHeightFraction: Float,
+    ) {
+        LOW(MR.strings.reader_bubble_zoom_low, 1.3f, .30f, .56f, .34f),
+        STANDARD(MR.strings.reader_bubble_zoom_standard, 1.8f, .42f, .70f, .45f),
+        HIGH(MR.strings.reader_bubble_zoom_high, 2.5f, .54f, .88f, .58f),
     }
 
     enum class LocalAiPrefetchMode(val titleRes: StringResource, val blockSize: Int? = null) {

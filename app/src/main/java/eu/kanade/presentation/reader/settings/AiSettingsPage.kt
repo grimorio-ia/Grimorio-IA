@@ -32,6 +32,8 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
     val remoteAiChapterMode by viewModel.preferences.remoteAiChapterMode().collectAsState()
     val remoteAiDirectDownload by viewModel.preferences.remoteAiDirectDownload.collectAsState()
     val remoteAiInternetAccess by viewModel.preferences.remoteAiInternetAccess.collectAsState()
+    val localAiPrefetchMode by viewModel.preferences.localAiPrefetchMode.collectAsState()
+    val bubbleZoomLevel by viewModel.preferences.bubbleZoomLevel.collectAsState()
     val internetStatus = rememberRemoteAiInternetStatus(viewModel.preferences)
     val aiBackendMode = ReaderPreferences.normalizeAiBackendMode(rawAiBackendMode)
     val remoteAiStatus = remoteAiServerStatusText(
@@ -49,13 +51,23 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
         onClick = { viewModel.setUpscaleEnabled(!upscaleEnabled) },
     )
 
+    SettingsChipRow(MR.strings.reader_bubble_zoom_level) {
+        ReaderPreferences.BubbleZoomLevel.entries.forEach { level ->
+            FilterChip(
+                selected = bubbleZoomLevel == level,
+                onClick = { viewModel.preferences.bubbleZoomLevel.set(level) },
+                label = { Text(stringResource(level.titleRes)) },
+            )
+        }
+    }
+
     AiBackendSelector(
         selectedMode = aiBackendMode,
         onModeSelected = viewModel::setAiBackendMode,
     )
 
     if (aiBackendMode == ReaderPreferences.AiBackendMode.GPU) {
-        LocalAiPrefetchSettings(viewModel)
+        LocalAiPrefetchSelector(localAiPrefetchMode, viewModel::setLocalAiPrefetchMode)
     }
 
     if (aiBackendMode == ReaderPreferences.AiBackendMode.REMOTE) {
@@ -72,15 +84,7 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
             preferences = viewModel.preferences,
             onWidthChanged = viewModel::setRemoteAiTargetWidth,
         )
-        SettingsChipRow(MR.strings.pref_reader_ai_remote_batch_mode) {
-            ReaderPreferences.RemoteAiBatchMode.entries.forEach { batchMode ->
-                FilterChip(
-                    selected = remoteAiBatchMode == batchMode,
-                    onClick = { viewModel.setRemoteAiBatchMode(batchMode) },
-                    label = { Text(stringResource(batchMode.titleRes)) },
-                )
-            }
-        }
+        RemoteAiBatchSelector(remoteAiBatchMode, viewModel::setRemoteAiBatchMode)
         if (remoteAiBatchMode.shouldStreamWholeChapter) {
             AiChapterModeSelector(
                 selectedMode = remoteAiChapterMode,
@@ -113,8 +117,10 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
 }
 
 @Composable
-private fun LocalAiPrefetchSettings(viewModel: ReaderSettingsViewModel) {
-    val selected by viewModel.preferences.localAiPrefetchMode.collectAsState()
+internal fun LocalAiPrefetchSelector(
+    selected: ReaderPreferences.LocalAiPrefetchMode,
+    onModeSelected: (ReaderPreferences.LocalAiPrefetchMode) -> Unit,
+) {
     var confirmContinuous by rememberSaveable { mutableStateOf(false) }
     SettingsChipRow(MR.strings.reader_ai_local_prefetch) {
         ReaderPreferences.LocalAiPrefetchMode.entries.forEach { mode ->
@@ -124,7 +130,7 @@ private fun LocalAiPrefetchSettings(viewModel: ReaderSettingsViewModel) {
                     if (selected != mode && mode == ReaderPreferences.LocalAiPrefetchMode.CONTINUOUS) {
                         confirmContinuous = true
                     } else {
-                        viewModel.setLocalAiPrefetchMode(mode)
+                        onModeSelected(mode)
                     }
                 },
                 label = { Text(stringResource(mode.titleRes)) },
@@ -140,7 +146,7 @@ private fun LocalAiPrefetchSettings(viewModel: ReaderSettingsViewModel) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmContinuous = false
-                    viewModel.setLocalAiPrefetchMode(ReaderPreferences.LocalAiPrefetchMode.CONTINUOUS)
+                    onModeSelected(ReaderPreferences.LocalAiPrefetchMode.CONTINUOUS)
                 }) { Text(stringResource(MR.strings.action_ok)) }
             },
             dismissButton = {
@@ -149,5 +155,21 @@ private fun LocalAiPrefetchSettings(viewModel: ReaderSettingsViewModel) {
                 }
             },
         )
+    }
+}
+
+@Composable
+internal fun RemoteAiBatchSelector(
+    selected: ReaderPreferences.RemoteAiBatchMode,
+    onModeSelected: (ReaderPreferences.RemoteAiBatchMode) -> Unit,
+) {
+    SettingsChipRow(MR.strings.pref_reader_ai_remote_batch_mode) {
+        ReaderPreferences.RemoteAiBatchMode.entries.forEach { mode ->
+            FilterChip(
+                selected = selected == mode,
+                onClick = { onModeSelected(mode) },
+                label = { Text(stringResource(mode.titleRes)) },
+            )
+        }
     }
 }

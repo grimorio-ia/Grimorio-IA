@@ -32,6 +32,7 @@ import eu.kanade.tachiyomi.ui.reader.bubble.BubbleZoomAnalyzer
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleZoomState
 import eu.kanade.tachiyomi.ui.reader.bubble.makeBubbleCutout
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -50,6 +51,7 @@ internal fun ReaderBubbleZoom(
     analyzer: BubbleZoomAnalyzer,
     rightToLeft: Boolean,
     moving: Boolean,
+    zoomLevel: ReaderPreferences.BubbleZoomLevel,
     transform: (ReaderPage) -> ((BufferedSource) -> BufferedSource)?,
     anchor: (ReaderPage, BubbleBox) -> PointF?,
 ) {
@@ -101,11 +103,11 @@ internal fun ReaderBubbleZoom(
         Canvas(Modifier.fillMaxSize()) {
             val inset = 16.dp.toPx()
             if (size.width <= inset * 2 || size.height <= inset * 2) return@Canvas
-            val preferredWidth = (frame.bounds.width * size.width * 1.8f)
-                .coerceIn(size.width * .42f, size.width * .70f)
+            val preferredWidth = (frame.bounds.width * size.width * zoomLevel.magnification)
+                .coerceIn(size.width * zoomLevel.minWidthFraction, size.width * zoomLevel.maxWidthFraction)
             val scale = minOf(
                 preferredWidth / image.width,
-                size.height * .45f / image.height,
+                size.height * zoomLevel.maxHeightFraction / image.height,
                 (size.width - inset * 2) / image.width,
                 (size.height - inset * 2) / image.height,
             )

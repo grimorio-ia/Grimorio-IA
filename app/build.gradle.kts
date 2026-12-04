@@ -47,7 +47,7 @@ android {
         buildConfigField("String", "GOOGLE_DRIVE_PROJECT_ID", "\"${googleDriveConfig("projectId")}\"")
         buildConfigField("String", "GOOGLE_DRIVE_ANDROID_CLIENT_ID", "\"${googleDriveConfig("androidClientId")}\"")
 
-        versionCode = 42
+        versionCode = 43
         versionName = "0.21.3"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
@@ -135,10 +135,15 @@ android {
 
     splits {
         abi {
+            val arm64Only = providers.gradleProperty("grimorioArm64Only").isPresent
             isEnable = true
-            isUniversalApk = true
+            isUniversalApk = !arm64Only
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            if (arm64Only) {
+                include("arm64-v8a")
+            } else {
+                include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            }
         }
     }
 

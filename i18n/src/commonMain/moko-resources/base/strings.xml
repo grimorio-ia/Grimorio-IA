@@ -1097,6 +1097,7 @@
     <string name="about_based_on_mihon">Based on Mihon</string>
     <string name="label_donate">Donate</string>
     <string name="action_ai">AI</string>
+    <string name="reader_ai_setup_activate">Enable AI</string>
     <string name="pref_library_update_retry_rate_limit">Retry rate-limited library updates</string>
     <string name="pref_library_update_retry_rate_limit_summary">For HTTP 429 errors, wait 5–15 seconds and retry once, then retry remaining affected entries again after the library update</string>
     <string name="ext_install_error_title">Extension installation failed</string>
@@ -1159,6 +1160,7 @@
     <string name="reader_ai_progress_uploading_pc">Sending image to PC</string>
     <string name="reader_ai_progress_downloading_pc">PC is downloading the image</string>
     <string name="reader_ai_progress_upscaling">Upscaling on PC</string>
+    <string name="reader_ai_progress_upscaling_device">Upscaling on this device</string>
     <string name="reader_ai_progress_downloading_phone">Sending enhanced image to phone</string>
     <string name="reader_ai_progress_ready">Enhanced image is ready</string>
     <string name="reader_ai_progress_failed">AI processing failed</string>
@@ -1282,6 +1284,10 @@
     <string name="reader_export_includes_ai">Uses pages already enhanced with AI.</string>
     <string name="download_enable_notifications">Enable download notifications</string>
     <string name="reader_bubble_zoom">Bubble Zoom</string>
+    <string name="reader_bubble_zoom_level">Bubble zoom level</string>
+    <string name="reader_bubble_zoom_low">Low</string>
+    <string name="reader_bubble_zoom_standard">Standard</string>
+    <string name="reader_bubble_zoom_high">High</string>
     <string name="reader_bubble_switch_gpu">Bubble Zoom on phone</string>
     <string name="reader_bubble_switch_pc">Bubble Zoom on PC (Companion)</string>
     <string name="reader_bubble_first_use">Tap the right side to advance. Tap the center for reader controls.</string>

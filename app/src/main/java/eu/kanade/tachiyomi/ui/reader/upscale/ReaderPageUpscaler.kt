@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.upscale
 
 import android.app.Application
 import android.content.pm.PackageManager
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.tachiyomi.data.download.ai.AiOutput
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.model.Page
@@ -35,6 +36,7 @@ import logcat.LogPriority
 import okio.Buffer
 import okio.BufferedSource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.i18n.MR
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -178,14 +180,14 @@ class ReaderPageUpscaler(
             val processedBytes = runCatching {
                 when (backendMode) {
                     ReaderPreferences.AiBackendMode.GPU -> {
-                        updateProgress(cacheFile, UpscaleStage.UPSCALING, 0, indeterminate = true)
+                        updateProgress(cacheFile, UpscaleStage.UPSCALING_ON_DEVICE, 0, indeterminate = true)
                         readerLocalGpuLock.withLock { ncnnPageUpscaler.upscaleSource(originalSource()) }
                     }
                     ReaderPreferences.AiBackendMode.CPU,
                     ReaderPreferences.AiBackendMode.NPU,
                     ->
                         run {
-                            updateProgress(cacheFile, UpscaleStage.UPSCALING, 0, indeterminate = true)
+                            updateProgress(cacheFile, UpscaleStage.UPSCALING_ON_DEVICE, 0, indeterminate = true)
                             anime4xPageUpscaler.upscaleSource(originalSource())
                         }
                     ReaderPreferences.AiBackendMode.REMOTE -> {
@@ -194,7 +196,7 @@ class ReaderPageUpscaler(
                             val mappedStage = when (stage) {
                                 RemotePageUpscaler.ProgressStage.UPLOADING_TO_PC -> UpscaleStage.UPLOADING_TO_PC
                                 RemotePageUpscaler.ProgressStage.DOWNLOADING_TO_PC -> UpscaleStage.DOWNLOADING_TO_PC
-                                RemotePageUpscaler.ProgressStage.UPSCALING -> UpscaleStage.UPSCALING
+                                RemotePageUpscaler.ProgressStage.UPSCALING -> UpscaleStage.UPSCALING_ON_PC
                                 RemotePageUpscaler.ProgressStage.DOWNLOADING_TO_PHONE ->
                                     UpscaleStage.DOWNLOADING_TO_PHONE
                             }
@@ -202,7 +204,7 @@ class ReaderPageUpscaler(
                                 cacheFile,
                                 mappedStage,
                                 percent,
-                                indeterminate = mappedStage == UpscaleStage.UPSCALING,
+                                indeterminate = mappedStage == UpscaleStage.UPSCALING_ON_PC,
                             )
                         }
                         val directRequest = if (readerPreferences.remoteAiDirectDownload.get()) {
@@ -924,7 +926,7 @@ class ReaderPageUpscaler(
         } ?: return null
         coroutineContext.ensureActive()
         submittedTargets.forEach {
-            updateProgress(it, UpscaleStage.UPSCALING, 0, indeterminate = true)
+            updateProgress(it, UpscaleStage.UPSCALING_ON_PC, 0, indeterminate = true)
         }
         return StartedChapterBatch(submittedTargets, chapterJob, directChapterJob != null)
     }
@@ -957,7 +959,7 @@ class ReaderPageUpscaler(
                         val stage = when (stageName) {
                             "downloading_to_pc" -> UpscaleStage.DOWNLOADING_TO_PC
                             "downloading_to_phone" -> UpscaleStage.DOWNLOADING_TO_PHONE
-                            else -> UpscaleStage.UPSCALING
+                            else -> UpscaleStage.UPSCALING_ON_PC
                         }
                         updateProgress(
                             target,
@@ -1043,7 +1045,7 @@ class ReaderPageUpscaler(
                     is RemotePageUpscaler.ChapterPageFetchResult.Pending -> {
                         val stage = when (fetchResult.stage) {
                             "downloading_to_pc" -> UpscaleStage.DOWNLOADING_TO_PC
-                            else -> UpscaleStage.UPSCALING
+                            else -> UpscaleStage.UPSCALING_ON_PC
                         }
                         updateProgress(
                             target,
@@ -1269,15 +1271,16 @@ class ReaderPageUpscaler(
         val indeterminate: Boolean = false,
     )
 
-    enum class UpscaleStage {
-        WAITING,
-        PREPARING,
-        UPLOADING_TO_PC,
-        DOWNLOADING_TO_PC,
-        UPSCALING,
-        DOWNLOADING_TO_PHONE,
-        READY,
-        FAILED,
+    enum class UpscaleStage(val label: StringResource) {
+        WAITING(MR.strings.reader_ai_progress_waiting),
+        PREPARING(MR.strings.reader_ai_progress_preparing),
+        UPLOADING_TO_PC(MR.strings.reader_ai_progress_uploading_pc),
+        DOWNLOADING_TO_PC(MR.strings.reader_ai_progress_downloading_pc),
+        UPSCALING_ON_PC(MR.strings.reader_ai_progress_upscaling),
+        UPSCALING_ON_DEVICE(MR.strings.reader_ai_progress_upscaling_device),
+        DOWNLOADING_TO_PHONE(MR.strings.reader_ai_progress_downloading_phone),
+        READY(MR.strings.reader_ai_progress_ready),
+        FAILED(MR.strings.reader_ai_progress_failed),
     }
 
     class WholeChapterPagePendingException : IllegalStateException(

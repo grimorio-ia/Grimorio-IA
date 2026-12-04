@@ -66,6 +66,7 @@ import eu.kanade.presentation.reader.ReaderPageIndicator
 import eu.kanade.presentation.reader.ReadingModeSelectDialog
 import eu.kanade.presentation.reader.appbars.ReaderAppBars
 import eu.kanade.presentation.reader.components.ChapterNavigatorType
+import eu.kanade.presentation.reader.settings.ReaderAiSetupDialog
 import eu.kanade.presentation.reader.settings.ReaderSettingsDialog
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.coil.ImageDecoder
@@ -327,11 +328,13 @@ class ReaderActivity : BaseActivity() {
 
             val viewer = state.viewer
             if (bubbleZoom.backend != null && bubbleReaderVisible && viewer != null) {
+                val zoomLevel by readerPreferences.bubbleZoomLevel.collectAsState()
                 ReaderBubbleZoom(
                     state = bubbleZoom,
                     analyzer = bubbleAnalyzer,
                     rightToLeft = viewer is R2LPagerViewer,
                     moving = bubblePageMoving,
+                    zoomLevel = zoomLevel,
                     transform = viewer::bubbleZoomTransform,
                     anchor = { page, box -> bubbleZoomAnchor(viewer.bubbleZoomPageView(page), box) },
                 )
@@ -368,6 +371,16 @@ class ReaderActivity : BaseActivity() {
                     onShowMenus = { setMenuVisibility(true) },
                     onHideMenus = { setMenuVisibility(false) },
                     viewModel = settingsviewModel,
+                )
+            }
+            ReaderViewModel.Dialog.AiSetup -> {
+                ReaderAiSetupDialog(
+                    preferences = readerPreferences,
+                    onDismiss = onDismissRequest,
+                    onActivate = {
+                        onDismissRequest()
+                        setUpscaleEnabledFromSettings(true)
+                    },
                 )
             }
             is ReaderViewModel.Dialog.ReadingModeSelect -> {
@@ -551,7 +564,7 @@ class ReaderActivity : BaseActivity() {
             navigateUp = onBackPressedDispatcher::onBackPressed,
             onClickTopAppBar = ::openMangaScreen,
             aiEnabled = upscaleEnabled,
-            onToggleAi = { setUpscaleEnabledFromSettings(!upscaleEnabled) }
+            onToggleAi = ::onAiButtonClicked
                 .takeUnless { state.currentChapter?.isAiEnhanced == true },
             bookmarked = state.bookmarked,
             onToggleBookmarked = viewModel::toggleChapterBookmark,
@@ -615,6 +628,16 @@ class ReaderActivity : BaseActivity() {
             },
             onClickSettings = viewModel::openSettingsDialog,
         )
+    }
+
+    private fun onAiButtonClicked() {
+        if (readerPreferences.upscalePagesX2.get()) {
+            setUpscaleEnabledFromSettings(false)
+        } else if (readerPreferences.aiButtonSetupComplete.get()) {
+            setUpscaleEnabledFromSettings(true)
+        } else {
+            viewModel.openAiSetupDialog()
+        }
     }
 
     private fun setUpscaleEnabledFromSettings(enabled: Boolean) {

@@ -970,6 +970,7 @@
     <string name="notification_update_error">%1$d atualização(ões) falhou(aram)</string>
     <string name="label_donate">Doar</string>
     <string name="action_ai">IA</string>
+    <string name="reader_ai_setup_activate">Ativar IA</string>
     <string name="pref_reader_upscale_x2">Ampliação com IA</string>
     <string name="pref_reader_upscale_x2_summary">Mostrar um botão de ampliação com IA sempre visível no leitor</string>
     <string name="pref_reader_ai_backend">Processamento de IA</string>
@@ -1019,6 +1020,7 @@
     <string name="reader_ai_progress_uploading_pc">Enviando imagem ao PC</string>
     <string name="reader_ai_progress_downloading_pc">PC baixando a imagem</string>
     <string name="reader_ai_progress_upscaling">Ampliando a imagem no PC</string>
+    <string name="reader_ai_progress_upscaling_device">Ampliando a imagem neste dispositivo</string>
     <string name="reader_ai_progress_downloading_phone">Enviando a imagem aprimorada ao aparelho</string>
     <string name="reader_ai_progress_ready">Imagem aprimorada pronta</string>
     <string name="reader_ai_progress_failed">Falha no processamento com IA</string>
@@ -1111,6 +1113,10 @@
     <string name="reader_export_includes_ai">Usa páginas já aprimoradas com IA.</string>
     <string name="download_enable_notifications">Ativar notificações de download</string>
     <string name="reader_bubble_zoom">Zoom nos balões</string>
+    <string name="reader_bubble_zoom_level">Nível do zoom nos balões</string>
+    <string name="reader_bubble_zoom_low">Baixo</string>
+    <string name="reader_bubble_zoom_standard">Padrão</string>
+    <string name="reader_bubble_zoom_high">Alto</string>
     <string name="reader_bubble_switch_gpu">Zoom nos balões no celular</string>
     <string name="reader_bubble_switch_pc">Zoom nos balões no PC (Companion)</string>
     <string name="reader_bubble_first_use">Toque à direita para avançar. Toque no centro para abrir os controles.</string>
