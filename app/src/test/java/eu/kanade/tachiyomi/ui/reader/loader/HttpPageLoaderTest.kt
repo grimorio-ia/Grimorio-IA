@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import eu.kanade.tachiyomi.data.cache.ChapterCache
-import eu.kanade.tachiyomi.data.database.models.ChapterImpl
+import tachiyomi.domain.chapter.model.Chapter
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -45,12 +45,7 @@ class HttpPageLoaderTest {
             remoteAiDirectDownload.set(true)
         }
         val chapter = ReaderChapter(
-            ChapterImpl().apply {
-                id = 1L
-                manga_id = 2L
-                name = "Chapter"
-                url = "/chapter"
-            },
+            Chapter.create().copy(id = 1L, mangaId = 2L, name = "Chapter", url = "/chapter"),
         )
         val imageUrl = "https://source.example/page.jpg"
         val imageFile = File(cacheDir, "original.jpg").apply { writeText("original") }
@@ -65,7 +60,7 @@ class HttpPageLoaderTest {
             yield()
             mockk(relaxed = true)
         }
-        loader = HttpPageLoader(chapter, source, cache, preferences)
+        loader = HttpPageLoader(chapter, source, cache, this, { false }, preferences)
         page = loader.getPages().single().also { it.chapter = chapter }
         chapter.state = ReaderChapter.State.Loaded(listOf(page))
         chapter.pageLoader = loader

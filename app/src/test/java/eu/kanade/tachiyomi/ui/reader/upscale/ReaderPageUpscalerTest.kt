@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.upscale
 
 import android.app.Application
-import eu.kanade.tachiyomi.data.database.models.ChapterImpl
+import tachiyomi.domain.chapter.model.Chapter
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
@@ -65,12 +65,7 @@ class ReaderPageUpscalerTest {
         )
         page = ReaderPage(0).apply {
             chapter = ReaderChapter(
-                ChapterImpl().apply {
-                    id = 1L
-                    manga_id = 2L
-                    name = "Chapter"
-                    url = "/chapter"
-                },
+                Chapter.create().copy(id = 1L, mangaId = 2L, name = "Chapter", url = "/chapter"),
             )
             remoteImageRequest = { Request.Builder().url("https://source.example/page.jpg").build() }
             stream = {

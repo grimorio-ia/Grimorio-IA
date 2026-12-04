@@ -66,7 +66,6 @@ import logcat.LogPriority
 import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.migration.dialog.MigrateMangaDialog
 import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -145,7 +144,7 @@ class MangaScreen(
                     if (action == ChapterDownloadAction.SHARE_AI) {
                         val chapter = items.single().chapter
                         scope.launch {
-                            val uri = withIOContext {
+                            val uri = withContext(Dispatchers.IO) {
                                 Injekt.get<DownloadProvider>().findAiArchive(
                                     successState.manga.title,
                                     chapter.name,
