@@ -115,7 +115,7 @@ internal class LocalBubbleDetector private constructor(
                 val halfHeight = boxes[offset + 3] / 2
                 val box = BubbleBox.read(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight) ?: continue
                 addDetection(BubbleKind.PANEL, box, logits[query * 5 + 1], .45f)
-                addDetection(BubbleKind.TEXT, box, logits[query * 5 + 2], .40f)
+                addDetection(BubbleKind.TEXT, box, logits[query * 5 + 2], BubbleRecovery.CANDIDATE_THRESHOLD)
             }
         }.sortedByDescending { it.score }.take(120)
 

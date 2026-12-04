@@ -10,14 +10,58 @@ import kotlin.math.roundToInt
 
 internal data class BubbleCutout(val bitmap: Bitmap, val bounds: BubbleBox)
 
+internal fun hasBubbleOutline(page: Bitmap, text: BubbleBox): Boolean =
+    sampleBubbleMask(page, text, horizontalPadding = 1.3f, verticalPadding = 1.65f) != null
+
 internal fun makeBubbleCutout(page: Bitmap, text: BubbleBox): BubbleCutout {
+    val sampled = sampleBubbleMask(page, text, horizontalPadding = .65f, verticalPadding = .85f)
+    if (sampled == null) {
+        val bounds = text.padded()
+        val rect = pixelBounds(page, bounds)
+        return BubbleCutout(Bitmap.createBitmap(page, rect.left, rect.top, rect.width(), rect.height()), bounds)
+    }
+    val (mask, search, width, height) = sampled
+    val sx = width.toFloat() / search.width()
+    val sy = height.toFloat() / search.height()
+    val rect = Rect(
+        search.left + floor(mask.bounds.left / sx).toInt(),
+        search.top + floor(mask.bounds.top / sy).toInt(),
+        (search.left + ceil(mask.bounds.right / sx).toInt()).coerceAtMost(search.right),
+        (search.top + ceil(mask.bounds.bottom / sy).toInt()).coerceAtMost(search.bottom),
+    )
+    val pixels = IntArray(rect.width() * rect.height())
+    page.getPixels(pixels, 0, rect.width(), rect.left, rect.top, rect.width(), rect.height())
+    for (y in 0 until rect.height()) {
+        val maskY = ((rect.top + y - search.top) * sy).toInt().coerceIn(0, height - 1)
+        for (x in 0 until rect.width()) {
+            val maskX = ((rect.left + x - search.left) * sx).toInt().coerceIn(0, width - 1)
+            if (!mask.included[maskY * width + maskX]) pixels[y * rect.width() + x] = 0
+        }
+    }
+    return BubbleCutout(
+        Bitmap.createBitmap(pixels, rect.width(), rect.height(), Bitmap.Config.ARGB_8888),
+        BubbleBox(
+            rect.left.toFloat() / page.width,
+            rect.top.toFloat() / page.height,
+            rect.right.toFloat() / page.width,
+            rect.bottom.toFloat() / page.height,
+        ),
+    )
+}
+
+private fun sampleBubbleMask(
+    page: Bitmap,
+    text: BubbleBox,
+    horizontalPadding: Float,
+    verticalPadding: Float,
+): BubbleMaskSample? {
     val search = pixelBounds(
         page,
         BubbleBox(
-            (text.left - text.width * .65f).coerceAtLeast(0f),
-            (text.top - text.height * .85f).coerceAtLeast(0f),
-            (text.right + text.width * .65f).coerceAtMost(1f),
-            (text.bottom + text.height * .85f).coerceAtMost(1f),
+            (text.left - text.width * horizontalPadding).coerceAtLeast(0f),
+            (text.top - text.height * verticalPadding).coerceAtLeast(0f),
+            (text.right + text.width * horizontalPadding).coerceAtMost(1f),
+            (text.bottom + text.height * verticalPadding).coerceAtMost(1f),
         ),
     )
     val crop = Bitmap.createBitmap(page, search.left, search.top, search.width(), search.height())
@@ -51,37 +95,10 @@ internal fun makeBubbleCutout(page: Bitmap, text: BubbleBox): BubbleCutout {
         if (sample !== crop && sample !== page) sample.recycle()
         if (crop !== page) crop.recycle()
     }
-    if (mask == null) {
-        val bounds = text.padded()
-        val rect = pixelBounds(page, bounds)
-        return BubbleCutout(Bitmap.createBitmap(page, rect.left, rect.top, rect.width(), rect.height()), bounds)
-    }
-
-    val rect = Rect(
-        search.left + floor(mask.bounds.left / sx).toInt(),
-        search.top + floor(mask.bounds.top / sy).toInt(),
-        (search.left + ceil(mask.bounds.right / sx).toInt()).coerceAtMost(search.right),
-        (search.top + ceil(mask.bounds.bottom / sy).toInt()).coerceAtMost(search.bottom),
-    )
-    val pixels = IntArray(rect.width() * rect.height())
-    page.getPixels(pixels, 0, rect.width(), rect.left, rect.top, rect.width(), rect.height())
-    for (y in 0 until rect.height()) {
-        val maskY = ((rect.top + y - search.top) * sy).toInt().coerceIn(0, height - 1)
-        for (x in 0 until rect.width()) {
-            val maskX = ((rect.left + x - search.left) * sx).toInt().coerceIn(0, width - 1)
-            if (!mask.included[maskY * width + maskX]) pixels[y * rect.width() + x] = 0
-        }
-    }
-    return BubbleCutout(
-        Bitmap.createBitmap(pixels, rect.width(), rect.height(), Bitmap.Config.ARGB_8888),
-        BubbleBox(
-            rect.left.toFloat() / page.width,
-            rect.top.toFloat() / page.height,
-            rect.right.toFloat() / page.width,
-            rect.bottom.toFloat() / page.height,
-        ),
-    )
+    return mask?.let { BubbleMaskSample(it, search, width, height) }
 }
+
+private data class BubbleMaskSample(val mask: BubbleMask, val search: Rect, val width: Int, val height: Int)
 
 private fun pixelBounds(bitmap: Bitmap, box: BubbleBox): Rect {
     val left = floor(box.left * bitmap.width).toInt().coerceIn(0, bitmap.width - 1)

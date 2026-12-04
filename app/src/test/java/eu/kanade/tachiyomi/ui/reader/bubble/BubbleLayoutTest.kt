@@ -48,6 +48,18 @@ class BubbleLayoutTest {
         assertEquals(listOf(left, right), BubbleLayout.readingOrder(detections, false))
     }
 
+    @Test
+    fun dropsACombinedDetectionWhenBothTextRegionsAreDetectedIndividually() {
+        val top = BubbleBox(.30f, .08f, .44f, .14f)
+        val middle = BubbleBox(.24f, .18f, .44f, .28f)
+        val bottom = BubbleBox(.60f, .55f, .82f, .64f)
+        val combined = BubbleBox(.23f, .07f, .45f, .29f)
+
+        val detections = listOf(text(top), text(bottom), text(middle), text(combined).copy(score = .95f))
+
+        assertEquals(listOf(top, middle, bottom), BubbleLayout.readingOrder(detections, true))
+    }
+
     private fun text(box: BubbleBox) = BubbleDetection(BubbleKind.TEXT, box, .9f)
 
     private fun panel(left: Float, top: Float, right: Float, bottom: Float) =

@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.upscale.RemoteAiServerDiscovery
 import eu.kanade.tachiyomi.ui.reader.upscale.readerLocalGpuLock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
@@ -33,6 +34,7 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 internal enum class BubbleBackend { LOCAL_GPU, COMPANION }
 
@@ -121,18 +123,20 @@ internal class BubbleZoomAnalyzer(
             val key = page to backend
             if (cacheResult) detectionsByPage.get(key)?.let { return@withLock it }
             val detections = when (backend) {
-                BubbleBackend.LOCAL_GPU -> withContext(localDispatcher) {
-                    readerLocalGpuLock.withLock {
-                        val detector = localDetector ?: LocalBubbleDetector.open(app).also { localDetector = it }
-                        analyzeTiles(bitmap) { detector.detect(it) }
+                BubbleBackend.LOCAL_GPU -> analyzePage(bitmap) { image ->
+                    withContext(localDispatcher) {
+                        readerLocalGpuLock.withLock {
+                            val detector = localDetector ?: LocalBubbleDetector.open(app).also { localDetector = it }
+                            detector.detect(image)
+                        }
                     }
                 }
                 BubbleBackend.COMPANION -> withContext(Dispatchers.IO) {
                     val endpoint = discovery.resolveBaseUrl() ?: throw IOException("Companion was not found")
-                    val url = "${endpoint.baseUrl}/api/bubble-zoom".toHttpUrlOrNull()
+                    val url = "${endpoint.baseUrl}/api/bubble-zoom?include_candidates=1".toHttpUrlOrNull()
                         ?: throw IOException("Invalid Companion address")
                     val token = preferences.remoteAiToken.get().trim()
-                    analyzeTiles(bitmap) { image ->
+                    analyzePage(bitmap) { image ->
                         val upload = encodeForCompanion(image)
                         val request = Request.Builder().url(url)
                             .post(upload.toRequestBody("image/jpeg".toMediaType()))
@@ -154,31 +158,54 @@ internal class BubbleZoomAnalyzer(
             detections
         }
 
-    private suspend fun analyzeTiles(
+    private suspend fun analyzePage(
         bitmap: Bitmap,
         detect: suspend (Bitmap) -> List<BubbleDetection>,
     ): List<BubbleDetection> {
-        val tiles = tileBounds(bitmap.width, bitmap.height)
-        return buildList {
-            for ((top, bottom) in tiles) {
-                currentCoroutineContext().ensureActive()
-                val image = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, bottom - top)
-                try {
-                    val heightFraction = (bottom - top).toFloat() / bitmap.height
-                    val topFraction = top.toFloat() / bitmap.height
-                    for (detection in detect(image)) {
-                        val box = detection.box
-                        BubbleBox.read(
-                            box.left,
-                            topFraction + box.top * heightFraction,
-                            box.right,
-                            topFraction + box.bottom * heightFraction,
-                        )?.let { add(detection.copy(box = it)) }
-                    }
-                } finally {
-                    if (image !== bitmap) image.recycle()
-                }
+        val primary = buildList {
+            for ((top, bottom) in tileBounds(bitmap.width, bitmap.height)) {
+                val bounds = BubbleBox(0f, top.toFloat() / bitmap.height, 1f, bottom.toFloat() / bitmap.height)
+                addAll(scan(bitmap, bounds, detect))
             }
+        }
+        val recovery = withContext(Dispatchers.Default) {
+            BubbleRecovery.plan(primary, bitmap.width.toFloat() / bitmap.height) { hasBubbleOutline(bitmap, it) }
+        } ?: return BubbleRecovery.accepted(primary)
+
+        val secondary = try {
+            scan(bitmap, recovery.window, detect)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            logcat(LogPriority.WARN, error) { "Unable to confirm Bubble Zoom candidates" }
+            return BubbleRecovery.accepted(primary)
+        }
+        return BubbleRecovery.merge(primary, recovery, secondary)
+    }
+
+    private suspend fun scan(
+        bitmap: Bitmap,
+        bounds: BubbleBox,
+        detect: suspend (Bitmap) -> List<BubbleDetection>,
+    ): List<BubbleDetection> {
+        currentCoroutineContext().ensureActive()
+        val left = (bounds.left * bitmap.width).roundToInt().coerceIn(0, bitmap.width - 1)
+        val top = (bounds.top * bitmap.height).roundToInt().coerceIn(0, bitmap.height - 1)
+        val right = (bounds.right * bitmap.width).roundToInt().coerceIn(left + 1, bitmap.width)
+        val bottom = (bounds.bottom * bitmap.height).roundToInt().coerceIn(top + 1, bitmap.height)
+        val image = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+        return try {
+            val x = left.toFloat() / bitmap.width
+            val y = top.toFloat() / bitmap.height
+            val sx = image.width.toFloat() / bitmap.width
+            val sy = image.height.toFloat() / bitmap.height
+            detect(image).mapNotNull { detection ->
+                val box = detection.box
+                BubbleBox.read(x + box.left * sx, y + box.top * sy, x + box.right * sx, y + box.bottom * sy)
+                    ?.let { detection.copy(box = it) }
+            }
+        } finally {
+            if (image !== bitmap) image.recycle()
         }
     }
 

@@ -15,7 +15,8 @@ MAX_BODY_BYTES = 8 * 1024 * 1024
 MAX_REGIONS = 120
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
-CLASSES = ((1, "panel", 0.45), (2, "text", 0.40))
+TEXT_THRESHOLD = 0.40
+CANDIDATE_THRESHOLD = 0.25
 
 
 class BubbleImageError(ValueError):
@@ -57,7 +58,7 @@ class BubbleDetector:
         self.session = session
         self.numpy = numpy
 
-    def detect(self, body: bytes) -> dict[str, Any]:
+    def detect(self, body: bytes, *, include_candidates: bool = False) -> dict[str, Any]:
         try:
             with Image.open(BytesIO(body)) as image:
                 if image.format not in ("JPEG", "PNG"):
@@ -81,14 +82,15 @@ class BubbleDetector:
         return {
             "version": 1,
             "provider": providers[0],
-            "regions": decode_regions(boxes[0], logits[0]),
+            "regions": decode_regions(boxes[0], logits[0], include_candidates=include_candidates),
         }
 
 
-def decode_regions(boxes: Any, logits: Any) -> list[dict[str, Any]]:
+def decode_regions(boxes: Any, logits: Any, *, include_candidates: bool = False) -> list[dict[str, Any]]:
     from math import exp, isfinite
 
     regions = []
+    classes = ((1, "panel", 0.45), (2, "text", CANDIDATE_THRESHOLD if include_candidates else TEXT_THRESHOLD))
     for box, scores in zip(boxes, logits):
         if len(box) != 4 or len(scores) <= 2 or not all(isfinite(value) for value in box):
             continue
@@ -102,7 +104,7 @@ def decode_regions(boxes: Any, logits: Any) -> list[dict[str, Any]]:
         )
         if right <= left or bottom <= top:
             continue
-        for index, label, minimum in CLASSES:
+        for index, label, minimum in classes:
             logit = float(scores[index])
             if not isfinite(logit):
                 continue

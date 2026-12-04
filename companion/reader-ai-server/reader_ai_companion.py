@@ -2102,7 +2102,7 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
             self._handle_enable_internet_request()
             return
         if parsed.path == "/api/bubble-zoom":
-            self._handle_bubble_zoom_request()
+            self._handle_bubble_zoom_request(include_candidates=parsed.query == "include_candidates=1")
             return
         if parsed.path == "/api/upscale":
             self._handle_single_upscale_request()
@@ -2118,7 +2118,7 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_text(HTTPStatus.NOT_FOUND, "Not found")
 
-    def _handle_bubble_zoom_request(self) -> None:
+    def _handle_bubble_zoom_request(self, *, include_candidates: bool) -> None:
         # Error responses may leave bytes unread on the connection.
         self.close_connection = True
         if not self._authorize():
@@ -2156,7 +2156,7 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
         try:
             try:
                 self.server.ensure_gpu_available()
-                analysis = self.server.bubble_detector.detect(body)
+                analysis = self.server.bubble_detector.detect(body, include_candidates=include_candidates)
             except BubbleImageError as exc:
                 self._send_text(HTTPStatus.BAD_REQUEST, str(exc))
                 return

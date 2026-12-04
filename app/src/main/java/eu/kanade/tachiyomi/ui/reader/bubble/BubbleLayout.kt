@@ -54,7 +54,8 @@ internal data class BubbleDetection(val kind: BubbleKind, val box: BubbleBox, va
 internal object BubbleLayout {
     fun readingOrder(detections: List<BubbleDetection>, rightToLeft: Boolean): List<BubbleBox> {
         val panels = deduplicate(detections, BubbleKind.PANEL, .75f)
-        val texts = deduplicate(detections, BubbleKind.TEXT, .63f)
+        val textBoxes = deduplicate(detections, BubbleKind.TEXT, .63f)
+        val texts = textBoxes.filterNot { containsSeparateLines(it, textBoxes) }
         val byPanel = texts.groupBy { text ->
             panels.filter { it.overlap(text) >= text.area * .65f }
                 .minByOrNull { it.area }
@@ -70,6 +71,16 @@ internal object BubbleLayout {
     fun hit(boxes: List<BubbleBox>, x: Float, y: Float): Int? = boxes.indices
         .filter { boxes[it].padded().contains(x, y) }
         .minByOrNull { abs(boxes[it].centerX - x) + abs(boxes[it].centerY - y) }
+
+    private fun containsSeparateLines(box: BubbleBox, candidates: List<BubbleBox>): Boolean {
+        val children = candidates.filter { it.area < box.area * .75f && box.overlap(it) >= it.area * .92f }
+        return children.any { first ->
+            children.any { second ->
+                first !== second && first.overlap(second) <= min(first.area, second.area) * .15f &&
+                    first.area + second.area >= box.area * .45f
+            }
+        }
+    }
 
     private fun deduplicate(detections: List<BubbleDetection>, kind: BubbleKind, threshold: Float): List<BubbleBox> {
         val kept = mutableListOf<BubbleBox>()

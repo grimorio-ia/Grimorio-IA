@@ -49,6 +49,15 @@ class BubbleOutputTests(unittest.TestCase):
         self.assertAlmostEqual(text["box"][2], .14)
         self.assertGreater(text["score"], .9)
 
+    def test_low_confidence_text_requires_opt_in(self):
+        boxes = [[.30, .60, .13, .08]]
+        logits = [[-12, -12, -.80, -12, -12]]
+
+        self.assertEqual(decode_regions(boxes, logits), [])
+        candidate, = decode_regions(boxes, logits, include_candidates=True)
+        self.assertEqual(candidate["kind"], "text")
+        self.assertAlmostEqual(candidate["score"], .3100, places=4)
+
     def test_invalid_image_is_reported_before_session_initialization(self):
         with TemporaryDirectory() as directory:
             detector = BubbleDetector(Path(directory) / "missing.onnx")
