@@ -1,6 +1,9 @@
 package eu.kanade.presentation.reader.appbars
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,6 +15,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Bookmark
+import mihon.icons.materialsymbols.rounded.ChatBubbleOutline
 import mihon.icons.materialsymbols.roundedfilled.Bookmark
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.TextButton
@@ -31,7 +35,10 @@ fun ReaderTopBar(
     onOpenInBrowser: (() -> Unit)?,
     onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    bubbleZoomEnabled: Boolean = false,
+    bubbleZoomUsesPc: Boolean = false,
     onBubbleZoom: (() -> Unit)? = null,
+    onChangeBubbleZoomEngine: (() -> Unit)? = null,
 ) {
     AppBar(
         modifier = modifier,
@@ -56,6 +63,21 @@ fun ReaderTopBar(
                     )
                 }
             }
+            if (onBubbleZoom != null) {
+                IconToggleButton(
+                    checked = bubbleZoomEnabled,
+                    onCheckedChange = { onBubbleZoom() },
+                    colors = IconButtonDefaults.iconToggleButtonColors(
+                        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = MaterialSymbols.Rounded.ChatBubbleOutline,
+                        contentDescription = stringResource(MR.strings.reader_bubble_zoom),
+                    )
+                }
+            }
             AppBarActions(
                 actions = buildList {
                     add(
@@ -75,10 +97,16 @@ fun ReaderTopBar(
                             onClick = onToggleBookmarked,
                         ),
                     )
-                    onBubbleZoom?.let {
+                    onChangeBubbleZoomEngine?.let {
                         add(
                             AppBar.OverflowAction(
-                                title = stringResource(MR.strings.reader_bubble_zoom),
+                                title = stringResource(
+                                    if (bubbleZoomUsesPc) {
+                                        MR.strings.reader_bubble_switch_gpu
+                                    } else {
+                                        MR.strings.reader_bubble_switch_pc
+                                    },
+                                ),
                                 onClick = it,
                             ),
                         )

@@ -1578,10 +1578,6 @@ class ReaderViewModel(
         mutableState.update { it.copy(dialog = Dialog.OrientationModeSelect) }
     }
 
-    internal fun openBubbleZoom(page: ReaderPage) {
-        mutableState.update { it.copy(dialog = Dialog.BubbleZoom(page)) }
-    }
-
     fun openPageDialog(page: ReaderPage) {
         mutableState.update { it.copy(dialog = Dialog.PageActions(page)) }
     }
@@ -1782,7 +1778,6 @@ class ReaderViewModel(
         data object ReadingModeSelect : Dialog
         data object OrientationModeSelect : Dialog
         data class PageActions(val page: ReaderPage) : Dialog
-        data class BubbleZoom(val page: ReaderPage) : Dialog
     }
 
     sealed interface Event {

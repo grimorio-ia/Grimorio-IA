@@ -96,6 +96,23 @@ open class ReaderPageImageView @JvmOverloads constructor(
         onViewClicked?.invoke()
     }
 
+    internal fun bubbleZoomCenter(x: Float, y: Float): PointF? {
+        val view = pageView?.takeIf { it.isShown && it.width > 0 && it.height > 0 } ?: return null
+        val center = when (view) {
+            is SubsamplingScaleImageView -> {
+                if (!view.isReady) return null
+                view.sourceToViewCoord(view.sWidth * x, view.sHeight * y) ?: return null
+            }
+            is PhotoView -> view.displayRect?.let { PointF(it.left + it.width() * x, it.top + it.height() * y) }
+                ?: return null
+            else -> PointF(view.width * x, view.height * y)
+        }
+        val origin = IntArray(2)
+        view.getLocationInWindow(origin)
+        center.offset(origin[0].toFloat(), origin[1].toFloat())
+        return center
+    }
+
     open fun onPageSelected(forward: Boolean) {
         with(pageView as? SubsamplingScaleImageView) {
             if (this == null) return

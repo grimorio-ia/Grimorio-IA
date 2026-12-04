@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.PointF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +19,7 @@ import android.view.View
 import android.view.View.LAYER_TYPE_HARDWARE
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
@@ -25,13 +27,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -48,9 +57,9 @@ import com.google.android.material.transition.platform.MaterialContainerTransfor
 import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.base.BasePreferences
-import eu.kanade.presentation.reader.BubbleZoomDialog
 import eu.kanade.presentation.reader.DisplayRefreshHost
 import eu.kanade.presentation.reader.OrientationSelectDialog
+import eu.kanade.presentation.reader.ReaderBubbleZoom
 import eu.kanade.presentation.reader.ReaderContentOverlay
 import eu.kanade.presentation.reader.ReaderPageActionsDialog
 import eu.kanade.presentation.reader.ReaderPageIndicator
@@ -70,7 +79,10 @@ import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.AddToLibraryFirst
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Error
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Success
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBox
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleZoomAnalyzer
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleZoomState
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -78,6 +90,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.R2LPagerViewer
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
@@ -129,6 +142,11 @@ class ReaderActivity : BaseActivity() {
 
     private val bubbleAnalyzerDelegate = lazy { BubbleZoomAnalyzer(application, readerPreferences, networkHelper) }
     private val bubbleAnalyzer by bubbleAnalyzerDelegate
+    private val bubbleZoom = BubbleZoomState()
+    private var lastBubbleBackend by mutableStateOf(BubbleBackend.LOCAL_GPU)
+    private var bubbleReaderVisible by mutableStateOf(true)
+    private var bubblePageMoving by mutableStateOf(false)
+    private var showBubbleHint by mutableStateOf(false)
 
     lateinit var binding: ReaderActivityBinding
 
@@ -176,6 +194,13 @@ class ReaderActivity : BaseActivity() {
         windowInsetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
         super.onCreate(savedInstanceState)
+
+        savedInstanceState?.getString("readerBubbleBackend")
+            ?.let { name -> BubbleBackend.entries.firstOrNull { it.name == name } }
+            ?.let {
+                lastBubbleBackend = it
+                bubbleZoom.selectBackend(it)
+            }
 
         binding = ReaderActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -276,6 +301,19 @@ class ReaderActivity : BaseActivity() {
             )
         }
 
+        val bubbleHintHost = remember { SnackbarHostState() }
+        val bubbleHint = stringResource(MR.strings.reader_bubble_first_use)
+        LaunchedEffect(showBubbleHint) {
+            if (showBubbleHint) {
+                bubbleHintHost.showSnackbar(bubbleHint, duration = SnackbarDuration.Long)
+                showBubbleHint = false
+            }
+        }
+        BackHandler(enabled = bubbleZoom.backend != null && state.dialog == null) {
+            setBubbleZoom(null)
+            showMenu()
+        }
+
         Box(modifier = Modifier.fillMaxSize()) {
             if (!state.menuVisible && showPageNumber) {
                 ReaderPageIndicator(
@@ -287,9 +325,24 @@ class ReaderActivity : BaseActivity() {
                 )
             }
 
+            val viewer = state.viewer
+            if (bubbleZoom.backend != null && bubbleReaderVisible && viewer != null) {
+                ReaderBubbleZoom(
+                    state = bubbleZoom,
+                    analyzer = bubbleAnalyzer,
+                    rightToLeft = viewer is R2LPagerViewer,
+                    moving = bubblePageMoving,
+                    transform = viewer::bubbleZoomTransform,
+                    anchor = { page, box -> bubbleZoomAnchor(viewer.bubbleZoomPageView(page), box) },
+                )
+            }
             ContentOverlay(state = state)
 
             AppBars(state = state)
+            SnackbarHost(
+                hostState = bubbleHintHost,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp),
+            )
         }
 
         val onDismissRequest = viewModel::closeDialog
@@ -347,21 +400,6 @@ class ReaderActivity : BaseActivity() {
                     onSave = viewModel::saveImage,
                 )
             }
-            is ReaderViewModel.Dialog.BubbleZoom -> {
-                val page = dialog.page
-                val pages = page.chapter.pages.orEmpty()
-                val pageIndex = pages.indexOf(page)
-                BubbleZoomDialog(
-                    page = page,
-                    analyzer = bubbleAnalyzer,
-                    rightToLeft = state.viewer is R2LPagerViewer,
-                    onDismiss = onDismissRequest,
-                    onPreviousPage = pages.getOrNull(pageIndex - 1)?.let(::bubblePageNavigation),
-                    onNextPage = pages.getOrNull(pageIndex + 1)
-                        ?.takeIf { pageIndex >= 0 }
-                        ?.let(::bubblePageNavigation),
-                )
-            }
             null -> {}
         }
     }
@@ -379,7 +417,8 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun onPause() {
-        if (viewModel.state.value.dialog is ReaderViewModel.Dialog.BubbleZoom) viewModel.closeDialog()
+        bubbleReaderVisible = false
+        if (bubbleAnalyzerDelegate.isInitialized()) bubbleAnalyzer.releaseLocalModel()
         viewModel.setLocalAiReaderVisible(false)
         viewModel.saveHistory()
         super.onPause()
@@ -391,9 +430,15 @@ class ReaderActivity : BaseActivity() {
      */
     override fun onResume() {
         super.onResume()
+        bubbleReaderVisible = true
         viewModel.setLocalAiReaderVisible(true)
         viewModel.restartReadTimer()
         setMenuVisibility(viewModel.state.value.menuVisible)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("readerBubbleBackend", bubbleZoom.backend?.name)
     }
 
     /**
@@ -510,9 +555,18 @@ class ReaderActivity : BaseActivity() {
                 .takeUnless { state.currentChapter?.isAiEnhanced == true },
             bookmarked = state.bookmarked,
             onToggleBookmarked = viewModel::toggleChapterBookmark,
-            onBubbleZoom = state.currentChapter?.pages?.getOrNull(state.currentPage - 1)?.let { page ->
-                { viewModel.openBubbleZoom(page) }
-            },
+            bubbleZoomEnabled = bubbleZoom.backend != null,
+            bubbleZoomUsesPc = lastBubbleBackend == BubbleBackend.COMPANION,
+            onBubbleZoom = { setBubbleZoom(if (bubbleZoom.backend == null) lastBubbleBackend else null) }
+                .takeIf { state.currentPage > 0 || bubbleZoom.backend != null },
+            onChangeBubbleZoomEngine = {
+                val next = if (lastBubbleBackend == BubbleBackend.LOCAL_GPU) {
+                    BubbleBackend.COMPANION
+                } else {
+                    BubbleBackend.LOCAL_GPU
+                }
+                setBubbleZoom(next)
+            }.takeIf { state.currentPage > 0 },
             onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
             onOpenInBrowser = ::openChapterInBrowser.takeIf { isHttpSource },
             onShare = ::shareChapter.takeIf { isHttpSource },
@@ -847,9 +901,51 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
-    private fun bubblePageNavigation(page: ReaderPage): () -> Unit = {
-        viewModel.state.value.viewer?.moveToPage(page)
-        viewModel.openBubbleZoom(page)
+    private fun setBubbleZoom(backend: BubbleBackend?) {
+        if (backend == BubbleBackend.LOCAL_GPU && !bubbleAnalyzer.hasLocalModel()) {
+            toast(MR.strings.reader_bubble_model_unavailable)
+            return
+        }
+        val previous = bubbleZoom.backend
+        bubbleZoom.selectBackend(backend)
+        if (previous == BubbleBackend.LOCAL_GPU && backend != previous) bubbleAnalyzer.releaseLocalModel()
+        if (backend == null) {
+            showBubbleHint = false
+            return
+        }
+        lastBubbleBackend = backend
+        hideMenu()
+        if (!readerPreferences.bubbleZoomHintSeen.get()) {
+            readerPreferences.bubbleZoomHintSeen.set(true)
+            showBubbleHint = true
+        }
+    }
+
+    internal fun onBubbleZoomTap(horizontalPosition: Float, nextPage: () -> Unit): Boolean {
+        if (bubbleZoom.backend == null) return false
+        if (horizontalPosition in 0.34f..0.66f) {
+            toggleMenu()
+            return true
+        }
+        if (horizontalPosition < .66f) return false
+        if (!bubbleZoom.advance()) nextPage()
+        return true
+    }
+
+    internal fun onBubbleZoomPageMoving(moving: Boolean) {
+        bubblePageMoving = moving
+    }
+
+    internal fun onBubbleZoomTransition() {
+        bubbleZoom.selectPage(null)
+    }
+
+    private fun bubbleZoomAnchor(view: ReaderPageImageView?, box: BubbleBox): PointF? {
+        val anchor = view?.bubbleZoomCenter(box.centerX, box.centerY) ?: return null
+        val origin = IntArray(2)
+        binding.composeOverlay.getLocationInWindow(origin)
+        anchor.offset(-origin[0].toFloat(), -origin[1].toFloat())
+        return anchor
     }
 
     /** Moves the viewer to the given page [index] when the page is available. */
@@ -887,11 +983,13 @@ class ReaderActivity : BaseActivity() {
      * bottom menu and delegates the change to the presenter.
      */
     fun onPageSelected(page: ReaderPage) {
+        bubbleZoom.selectPage(page)
         viewModel.onPageSelected(page)
     }
 
     fun onWebtoonScrollStateChanged(isScrolling: Boolean) {
         isScrollingThroughPages = isScrolling
+        onBubbleZoomPageMoving(isScrolling)
         viewModel.onWebtoonScrollStateChanged(isScrolling)
     }
 

@@ -91,6 +91,7 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
 
         override fun onPageScrollStateChanged(state: Int) {
             isIdle = state == ViewPager.SCROLL_STATE_IDLE
+            activity.onBubbleZoomPageMoving(!isIdle)
         }
     }
 
@@ -102,9 +103,10 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         pager.id = R.id.reader_pager
         pager.adapter = adapter
         pager.addOnPageChangeListener(pagerListener)
-        pager.tapListener = { event ->
+        pager.tapListener = tap@{ event ->
             val viewPosition = IntArray(2)
             pager.getLocationOnScreen(viewPosition)
+            if (activity.onBubbleZoomTap((event.rawX - viewPosition[0]) / pager.width, ::nextBubbleZoomPage)) return@tap
             val viewPositionRelativeToWindow = IntArray(2)
             pager.getLocationInWindow(viewPositionRelativeToWindow)
             val pos = PointF(
@@ -170,6 +172,18 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         pager.children
             .filterIsInstance(PagerPageHolder::class.java)
             .firstOrNull { it.item == page }
+
+    override fun bubbleZoomPageView(page: ReaderPage) = getPageHolder(page)
+
+    override fun bubbleZoomTransform(page: ReaderPage) = getPageHolder(page)
+        ?.takeIf { config.dualPageSplit || config.dualPageRotateToFit }
+        ?.let { it::processForBubbleZoom }
+
+    private fun nextBubbleZoomPage() {
+        val offset = if (this is R2LPagerViewer) -1 else 1
+        val index = pager.currentItem + offset
+        if (index in 0 until adapter.count) pager.setCurrentItem(index, config.usePageTransitions)
+    }
 
     /**
      * Called when a new page (either a [ReaderPage] or [ChapterTransition]) is marked as active
@@ -249,6 +263,7 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
      * preload of the destination chapter of the transition.
      */
     private fun onTransitionSelected(transition: ChapterTransition) {
+        activity.onBubbleZoomTransition()
         logcat { "onTransitionSelected: $transition" }
         val toChapter = transition.to
         if (toChapter != null) {

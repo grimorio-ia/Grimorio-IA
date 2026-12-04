@@ -1111,22 +1111,13 @@
     <string name="reader_export_includes_ai">Usa páginas já aprimoradas com IA.</string>
     <string name="download_enable_notifications">Ativar notificações de download</string>
     <string name="reader_bubble_zoom">Zoom nos balões</string>
-    <string name="reader_bubble_close">Fechar</string>
-    <string name="reader_bubble_local_gpu">GPU do celular</string>
-    <string name="reader_bubble_companion">PC (Companion)</string>
+    <string name="reader_bubble_switch_gpu">Zoom nos balões no celular</string>
+    <string name="reader_bubble_switch_pc">Zoom nos balões no PC (Companion)</string>
+    <string name="reader_bubble_first_use">Toque à direita para avançar. Toque no centro para abrir os controles.</string>
     <string name="reader_bubble_page_error">Não foi possível abrir esta página.</string>
     <string name="reader_bubble_loading_page">Abrindo a página…</string>
     <string name="reader_bubble_analyzing">Localizando as falas…</string>
     <string name="reader_bubble_gpu_error">Não foi possível analisar esta página na GPU do celular.</string>
     <string name="reader_bubble_companion_error">Não foi possível analisar esta página. Confira se o Companion atualizado está conectado.</string>
-    <string name="reader_bubble_choose">Escolha onde analisar a página. A opção PC envia a imagem para o seu Companion.</string>
     <string name="reader_bubble_model_unavailable">O modelo de análise local está indisponível nesta versão.</string>
-    <string name="reader_bubble_empty">Nenhuma fala detectada. Toque na página para ampliar manualmente.</string>
-    <string name="reader_bubble_retry">Tentar novamente</string>
-    <string name="reader_bubble_previous">Anterior</string>
-    <string name="reader_bubble_next">Próximo</string>
-    <string name="reader_bubble_show_page">Página inteira</string>
-    <string name="reader_bubble_previous_page">Página anterior</string>
-    <string name="reader_bubble_next_page">Próxima página</string>
-    <string name="reader_bubble_page_image">Página no zoom de balões</string>
 </resources>

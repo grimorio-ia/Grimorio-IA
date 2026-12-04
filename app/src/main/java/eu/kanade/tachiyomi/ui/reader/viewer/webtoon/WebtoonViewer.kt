@@ -117,9 +117,16 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
                 activity.onWebtoonScrollStateChanged(false)
             }
         }
-        recycler.tapListener = { event ->
+        recycler.tapListener = tap@{ event ->
             val viewPosition = IntArray(2)
             recycler.getLocationOnScreen(viewPosition)
+            if (activity.onBubbleZoomTap(
+                    (event.rawX - viewPosition[0]) / recycler.width,
+                    ::nextBubbleZoomPage,
+                )
+            ) {
+                return@tap
+            }
             val viewPositionRelativeToWindow = IntArray(2)
             recycler.getLocationInWindow(viewPositionRelativeToWindow)
             val pos = PointF(
@@ -236,6 +243,7 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
      * preload of the destination chapter of the transition.
      */
     private fun onTransitionSelected(transition: ChapterTransition) {
+        activity.onBubbleZoomTransition()
         logcat { "onTransitionSelected: $transition" }
         val toChapter = transition.to
         if (toChapter != null) {
@@ -272,6 +280,26 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
             }
         } else {
             logcat { "Page $page not found in adapter" }
+        }
+    }
+
+    private fun bubbleZoomHolder(page: ReaderPage): WebtoonPageHolder? {
+        val position = adapter.items.indexOf(page)
+        if (position < 0) return null
+        return recycler.findViewHolderForAdapterPosition(position) as? WebtoonPageHolder
+    }
+
+    override fun bubbleZoomPageView(page: ReaderPage) = bubbleZoomHolder(page)?.frame
+
+    override fun bubbleZoomTransform(page: ReaderPage) = bubbleZoomHolder(page)
+        ?.takeIf { config.dualPageSplit || config.dualPageRotateToFit }
+        ?.let { it::process }
+
+    private fun nextBubbleZoomPage() {
+        val item = currentPage ?: return
+        val position = adapter.items.indexOf(item)
+        if (position >= 0 && position + 1 < adapter.itemCount) {
+            layoutManager.scrollToPositionWithOffset(position + 1, 0)
         }
     }
 

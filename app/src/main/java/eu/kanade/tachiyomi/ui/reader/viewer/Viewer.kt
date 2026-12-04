@@ -5,6 +5,7 @@ import android.view.MotionEvent
 import android.view.View
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
+import okio.BufferedSource
 
 /**
  * Interface for implementing a viewer.
@@ -30,6 +31,10 @@ interface Viewer {
      * Tells this viewer to move to the given [page].
      */
     fun moveToPage(page: ReaderPage)
+
+    fun bubbleZoomPageView(page: ReaderPage): ReaderPageImageView? = null
+
+    fun bubbleZoomTransform(page: ReaderPage): ((BufferedSource) -> BufferedSource)? = null
 
     /**
      * Reloads the visible page so image-affecting settings take effect immediately.

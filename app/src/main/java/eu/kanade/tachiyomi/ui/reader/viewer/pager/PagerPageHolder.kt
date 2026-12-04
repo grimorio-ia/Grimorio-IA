@@ -375,7 +375,9 @@ class PagerPageHolder(
             ?.start()
     }
 
-    private fun process(page: ReaderPage, imageSource: BufferedSource): BufferedSource {
+    internal fun processForBubbleZoom(imageSource: BufferedSource): BufferedSource = process(page, imageSource, false)
+
+    private fun process(page: ReaderPage, imageSource: BufferedSource, addSplitPage: Boolean = true): BufferedSource {
         if (viewer.config.dualPageRotateToFit) {
             return rotateDualPage(imageSource)
         }
@@ -393,7 +395,7 @@ class PagerPageHolder(
             return imageSource
         }
 
-        onPageSplit(page)
+        if (addSplitPage) onPageSplit(page)
 
         return splitInHalf(imageSource)
     }

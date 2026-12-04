@@ -22,6 +22,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSource
+import okio.buffer
+import okio.source
 import org.json.JSONObject
 import tachiyomi.core.common.util.system.logcat
 import java.io.ByteArrayOutputStream
@@ -73,20 +76,25 @@ internal class BubbleZoomAnalyzer(
         localDispatcher.close()
     }
 
-    suspend fun loadPage(page: ReaderPage): Bitmap = withContext(Dispatchers.IO) {
+    suspend fun loadPage(
+        page: ReaderPage,
+        transform: ((BufferedSource) -> BufferedSource)?,
+    ): Bitmap = withContext(Dispatchers.IO) {
         val file = File.createTempFile("bubble-page-", ".image", app.cacheDir)
         try {
-            page.openStream().buffered().use { input ->
-                file.outputStream().buffered().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var size = 0L
-                    while (true) {
-                        ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        size += count
-                        if (size > MAX_PAGE_BYTES) throw IOException("Page exceeds the Bubble Zoom size limit")
-                        output.write(buffer, 0, count)
+            page.openStream().source().buffer().use { source ->
+                (transform?.invoke(source) ?: source).use { input ->
+                    file.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var size = 0L
+                        while (true) {
+                            ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            size += count
+                            if (size > MAX_PAGE_BYTES) throw IOException("Page exceeds the Bubble Zoom size limit")
+                            output.write(buffer, 0, count)
+                        }
                     }
                 }
             }
@@ -103,10 +111,15 @@ internal class BubbleZoomAnalyzer(
         }
     }
 
-    suspend fun analyze(page: ReaderPage, bitmap: Bitmap, backend: BubbleBackend): List<BubbleDetection> =
+    suspend fun analyze(
+        page: ReaderPage,
+        bitmap: Bitmap,
+        backend: BubbleBackend,
+        cacheResult: Boolean,
+    ): List<BubbleDetection> =
         pageLock.withLock {
             val key = page to backend
-            detectionsByPage.get(key)?.let { return@withLock it }
+            if (cacheResult) detectionsByPage.get(key)?.let { return@withLock it }
             val detections = when (backend) {
                 BubbleBackend.LOCAL_GPU -> withContext(localDispatcher) {
                     readerLocalGpuLock.withLock {
@@ -137,7 +150,7 @@ internal class BubbleZoomAnalyzer(
                     }
                 }
             }
-            detectionsByPage.put(key, detections)
+            if (cacheResult) detectionsByPage.put(key, detections)
             detections
         }
 
