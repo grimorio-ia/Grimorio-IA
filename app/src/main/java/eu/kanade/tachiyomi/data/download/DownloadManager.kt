@@ -5,6 +5,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.data.download.ai.AiDownloadQueue
+import eu.kanade.tachiyomi.data.download.ai.aiChapterDirectories
 import eu.kanade.tachiyomi.data.download.ai.aiChapterDirectory
 import eu.kanade.tachiyomi.data.download.ai.findAiArchive
 import eu.kanade.tachiyomi.data.download.model.Download
@@ -284,7 +285,12 @@ class DownloadManager(
 
             val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
             chapterDirs.forEach { it.delete() }
-            if (deleteAi) filteredChapters.forEach { provider.aiChapterDirectory(manga, it, source)?.delete() }
+            if (deleteAi) {
+                filteredChapters.forEach { chapter ->
+                    provider.aiChapterDirectories(manga.title, chapter.name, chapter.scanlator, chapter.url, source)
+                        .forEach { it.delete() }
+                }
+            }
             cache.removeChapters(filteredChapters, manga)
             if (deleteAi) cache.invalidateCache()
 

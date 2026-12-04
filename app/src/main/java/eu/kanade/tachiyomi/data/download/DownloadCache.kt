@@ -198,8 +198,10 @@ class DownloadCache(
     fun isChapterAiDownloaded(chapter: Chapter, manga: Manga): Boolean {
         renewCache()
         val mangaDir = rootDownloadsDir.sourceDirs[manga.source]?.mangaDirs?.get(provider.getMangaDirName(manga.title))
-        return provider.getChapterDirName(chapter.name, chapter.scanlator, chapter.url) in
-            mangaDir?.aiChapterDirs.orEmpty()
+        val aiDirectories = mangaDir?.aiChapterDirs.orEmpty()
+        return aiDirectories.isNotEmpty() &&
+            provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
+                .any { it in aiDirectories }
     }
 
     /**
