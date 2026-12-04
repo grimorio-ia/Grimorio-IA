@@ -202,7 +202,14 @@ object NooirDeviceProfiles {
         bigme("BIGME_INKNOTE_COLOR_PLUS", "inkNote Color+", 1860, 2480, 930, 1240),
         bigme("BIGME_INKNOTE_COLOR_LITE", "inkNote Color+ Lite", 1860, 2480, 930, 1240),
         bigme("BIGME_INKNOTEX_COLOR", "inkNote X Color", 1860, 2480, 930, 1240),
+        bigme("BIGME_S6_COLOR_PLUS_LITE", "S6 Color+ Lite (Kaleido 3)", 1404, 1872, 702, 936),
         bigme("BIGME_B10_COLOR", "B10 Color", 1860, 2480, 930, 1240),
+        // The model tables in Bigme's B1051 user manual identify each screen by SKU and memory.
+        bigme("BIGME_B1051", "B1051 P&B (300 ppi)", 1860, 2480),
+        bigme("BIGME_B1051_LITE", "B1051 Lite P&B (227 ppi)", 1404, 1872),
+        bigme("BIGME_B1051C", "B1051C", 1860, 2480, 930, 1240),
+        bigme("BIGME_B1051C_LITE", "B1051C Lite", 1860, 2480, 930, 1240),
+        bigme("BIGME_B1051C_PRO", "B1051C Pro", 1860, 2480, 930, 1240),
     )
 
     // Keep stock and existing IDs unchanged. Only explicitly supported models

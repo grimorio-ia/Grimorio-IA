@@ -130,7 +130,7 @@ internal suspend fun shareDownloadedChapter(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        logcat(LogPriority.ERROR, e)
+        context.logcat(LogPriority.ERROR, e)
         context.toast(context.stringResource(MR.strings.reader_export_failed))
     }
 }

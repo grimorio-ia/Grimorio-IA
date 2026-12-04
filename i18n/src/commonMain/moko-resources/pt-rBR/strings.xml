@@ -1109,4 +1109,5 @@
     <string name="reader_export_format_epub3">EPUB 3</string>
     <string name="reader_export_preview">Prévia da primeira página</string>
     <string name="reader_export_includes_ai">Usa páginas já aprimoradas com IA.</string>
+    <string name="download_enable_notifications">Ativar notificações de download</string>
 </resources>

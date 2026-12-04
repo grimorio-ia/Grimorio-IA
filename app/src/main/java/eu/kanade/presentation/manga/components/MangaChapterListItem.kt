@@ -225,6 +225,7 @@ fun MangaChapterListItem(
             }
             ChapterDownloadIndicator(
                 enabled = downloadIndicatorEnabled,
+                showOriginalActions = true,
                 modifier = Modifier.padding(start = 4.dp),
                 downloadStateProvider = downloadStateProvider,
                 downloadProgressProvider = downloadProgressProvider,

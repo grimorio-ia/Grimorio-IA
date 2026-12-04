@@ -62,6 +62,7 @@ fun ChapterDownloadIndicator(
     downloadProgressProvider: () -> Int,
     onClick: (ChapterDownloadAction) -> Unit,
     modifier: Modifier = Modifier,
+    showOriginalActions: Boolean = false,
 ) {
     when (val downloadState = downloadStateProvider()) {
         Download.State.NOT_DOWNLOADED -> NotDownloadedIndicator(
@@ -79,6 +80,7 @@ fun ChapterDownloadIndicator(
         Download.State.DOWNLOADED -> DownloadedIndicator(
             enabled = enabled,
             modifier = modifier,
+            showOriginalActions = showOriginalActions,
             onClick = onClick,
         )
         Download.State.ERROR -> ErrorIndicator(
@@ -199,6 +201,7 @@ private fun DownloadingIndicator(
 private fun DownloadedIndicator(
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    showOriginalActions: Boolean,
     onClick: (ChapterDownloadAction) -> Unit,
 ) {
     var isMenuExpanded by remember { mutableStateOf(false) }
@@ -220,11 +223,16 @@ private fun DownloadedIndicator(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         DropdownMenu(expanded = isMenuExpanded, onDismissRequest = { isMenuExpanded = false }) {
-            listOf(
-                MR.strings.reader_export_original to ChapterDownloadAction.EXPORT_ORIGINAL,
-                MR.strings.ai_share_original to ChapterDownloadAction.SHARE_ORIGINAL,
-                MR.strings.ai_delete_original to ChapterDownloadAction.DELETE_ORIGINAL,
-            ).forEach { (label, action) ->
+            val actions = if (showOriginalActions) {
+                listOf(
+                    MR.strings.reader_export_original to ChapterDownloadAction.EXPORT_ORIGINAL,
+                    MR.strings.ai_share_original to ChapterDownloadAction.SHARE_ORIGINAL,
+                    MR.strings.ai_delete_original to ChapterDownloadAction.DELETE_ORIGINAL,
+                )
+            } else {
+                listOf(MR.strings.action_delete to ChapterDownloadAction.DELETE)
+            }
+            actions.forEach { (label, action) ->
                 DropdownMenuItem(
                     text = { Text(stringResource(label)) },
                     onClick = {

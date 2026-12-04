@@ -355,6 +355,7 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        viewModel.setLocalAiReaderVisible(false)
         viewModel.saveHistory()
         super.onPause()
     }
@@ -365,6 +366,7 @@ class ReaderActivity : BaseActivity() {
      */
     override fun onResume() {
         super.onResume()
+        viewModel.setLocalAiReaderVisible(true)
         viewModel.restartReadTimer()
         setMenuVisibility(viewModel.state.value.menuVisible)
     }

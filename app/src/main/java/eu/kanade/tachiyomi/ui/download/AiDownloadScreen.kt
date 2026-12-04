@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.download
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,9 +37,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -209,6 +214,7 @@ internal object AiDownloadScreen : Screen() {
                 }
             } else {
                 LazyColumn(contentPadding = padding) {
+                    item { DownloadNotificationsAction() }
                     items(tasks, key = { it.id }) { task ->
                         val active = progress?.takeIf { it.id == task.id }
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)) {
@@ -326,3 +332,22 @@ private fun AiTaskState.title() = when (this) {
 }
 
 private const val CUSTOM_WIDTH = -1
+
+@Composable
+private fun DownloadNotificationsAction() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    LifecycleResumeEffect(context) {
+        enabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        onPauseOrDispose {}
+    }
+    if (!enabled) {
+        TextButton(onClick = {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+                ).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+            )
+        }) { Text(stringResource(MR.strings.download_enable_notifications)) }
+    }
+}

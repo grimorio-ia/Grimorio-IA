@@ -264,7 +264,11 @@ class ReaderPageUpscaler(
             return
         }
         awaitPageReady(page)
-        if (page.status == Page.State.Ready) prefetchPage(page)
+        if (page.status == Page.State.Ready &&
+            readerPreferences.selectedAiBackendMode() == ReaderPreferences.AiBackendMode.GPU
+        ) {
+            prefetchPage(page)
+        }
     }
 
     suspend fun prefetchPage(

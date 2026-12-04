@@ -478,6 +478,7 @@ class ReaderViewModel(
     }
 
     private var nextChapterPreloadJob: Job? = null
+    private var localAiReaderVisible = false
     private var localAiPrefetchJob: Job? = null
     private var localAiPrefetchBlock: LocalAiPrefetchBlock? = null
 
@@ -1011,13 +1012,26 @@ class ReaderViewModel(
         scheduleUpscaleForChapter(currentChapter)
     }
 
+    fun setLocalAiReaderVisible(visible: Boolean) {
+        localAiReaderVisible = visible
+        if (!visible) {
+            resetLocalAiPrefetch()
+        } else if (usesLocalAiPrefetch()) {
+            scheduleLocalAiFromCurrentPosition()
+        }
+    }
+
     fun setLocalAiPrefetchMode(mode: ReaderPreferences.LocalAiPrefetchMode) {
         if (readerPreferences.localAiPrefetchMode.get() == mode) return
         readerPreferences.localAiPrefetchMode.set(mode)
         resetLocalAiPrefetch()
-        val state = state.value
-        state.currentChapter?.let { chapter ->
-            val index = (state.currentPage - 1).takeIf { it >= 0 } ?: chapter.requestedPage
+        scheduleLocalAiFromCurrentPosition()
+    }
+
+    private fun scheduleLocalAiFromCurrentPosition() {
+        val reader = state.value
+        reader.currentChapter?.let { chapter ->
+            val index = (reader.currentPage - 1).takeIf { it >= 0 } ?: chapter.requestedPage
             scheduleLocalAiPrefetch(chapter, index)
         }
     }
@@ -1033,7 +1047,7 @@ class ReaderViewModel(
 
     private fun scheduleLocalAiPrefetch(chapter: ReaderChapter, currentIndex: Int) {
         viewModelScope.launch {
-            if (chapter !== state.value.currentChapter || !usesLocalAiPrefetch() ||
+            if (!localAiReaderVisible || chapter !== state.value.currentChapter || !usesLocalAiPrefetch() ||
                 !readerPreferences.upscalePagesX2.get()
             ) {
                 return@launch
