@@ -209,7 +209,7 @@ class PagerPageHolder(
         forceUpscaleReload = false
         val seamlessReload = keepCurrentImageUntilReady
         keepCurrentImageUntilReady = false
-        val requireUpscaledImage = pageUpscaler.isEnabled() && !page.chapter.isAiEnhanced
+        val requireUpscaledImage = pageUpscaler.isEnabledFor(page)
         if (requireUpscaledImage) startAiProgress()
         val cacheAvailableBeforeLoad = pageUpscaler.hasCachedPage(page)
 
@@ -257,9 +257,10 @@ class PagerPageHolder(
                 stopAiProgress()
             }
             val cacheAvailableAfterLoad = pageUpscaler.hasCachedPage(page)
-            if ((blockingReload || requireUpscaledImage) && pageUpscaler.isEnabled() && !cacheAvailableAfterLoad) {
+            val aiEnabledForPage = pageUpscaler.isEnabledFor(page)
+            if ((blockingReload || requireUpscaledImage) && aiEnabledForPage && !cacheAvailableAfterLoad) {
                 showAiFailureToast()
-            } else if (!blockingReload && !requireUpscaledImage && pageUpscaler.isEnabled()) {
+            } else if (!blockingReload && !requireUpscaledImage && aiEnabledForPage) {
                 if (cacheAvailableAfterLoad) {
                     reloadImage(forceBlocking = false, seamless = true)
                 } else if (!cacheAvailableBeforeLoad) {
@@ -272,7 +273,7 @@ class PagerPageHolder(
                 logcat(LogPriority.ERROR, e)
             }
             withContext(Dispatchers.Main) {
-                if (e is ReaderPageUpscaler.WholeChapterPagePendingException && pageUpscaler.isEnabled()) {
+                if (e is ReaderPageUpscaler.WholeChapterPagePendingException && pageUpscaler.isEnabledFor(page)) {
                     if (seamlessReload) {
                         progressContainer?.isVisible = false
                         progressIndicator?.hide()
@@ -296,7 +297,7 @@ class PagerPageHolder(
         cacheWatchJob?.cancel()
         cacheWatchJob = scope.launch {
             repeat(1_200) {
-                if (!pageUpscaler.isEnabled()) {
+                if (!pageUpscaler.isEnabledFor(page)) {
                     return@launch
                 }
                 if (pageUpscaler.hasCachedPage(page)) {
@@ -467,7 +468,7 @@ class PagerPageHolder(
             errorLayout = ReaderErrorBinding.inflate(LayoutInflater.from(context), this, true)
             errorLayout?.actionRetry?.viewer = viewer
             errorLayout?.actionRetry?.setOnClickListener {
-                if (page.status == Page.State.Ready && pageUpscaler.isEnabled()) {
+                if (page.status == Page.State.Ready && pageUpscaler.isEnabledFor(page)) {
                     reloadImage(forceBlocking = true, retryUpscale = true)
                 } else {
                     page.chapter.pageLoader?.retryPage(page)

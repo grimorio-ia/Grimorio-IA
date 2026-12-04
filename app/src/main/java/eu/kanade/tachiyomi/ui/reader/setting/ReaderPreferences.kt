@@ -104,6 +104,8 @@ class ReaderPreferences(
         preferenceStore.getInt("pref_reader_ai_remote_fast_target_width", AI_TARGET_WIDTH_AUTO)
     val remoteAiDetailedTargetWidth: Preference<Int> =
         preferenceStore.getInt("pref_reader_ai_remote_detailed_target_width", AI_TARGET_WIDTH_AUTO)
+    val localAiPrefetchMode: Preference<LocalAiPrefetchMode> =
+        preferenceStore.getEnum("pref_reader_ai_local_prefetch", LocalAiPrefetchMode.FOUR)
     val remoteAiBatchMode: Preference<RemoteAiBatchMode> =
         preferenceStore.getEnum("pref_reader_ai_remote_batch_mode", RemoteAiBatchMode.SINGLE)
     private val remoteAiChapterModePreference: Preference<RemoteAiChapterMode> =
@@ -339,6 +341,14 @@ class ReaderPreferences(
             descriptionRes = MR.strings.reader_ai_remote_chapter_mode_parallel_summary,
             requestValue = "parallel",
         ),
+    }
+
+    enum class LocalAiPrefetchMode(val titleRes: StringResource, val blockSize: Int? = null) {
+        FOUR(MR.strings.reader_ai_remote_batch_mode_four, 4),
+        EIGHT(MR.strings.reader_ai_local_eight, 8),
+        SIXTEEN(MR.strings.reader_ai_local_sixteen, 16),
+        CHAPTER(MR.strings.reader_ai_remote_batch_mode_chapter),
+        CONTINUOUS(MR.strings.reader_ai_local_continuous),
     }
 
     enum class RemoteAiBatchMode(

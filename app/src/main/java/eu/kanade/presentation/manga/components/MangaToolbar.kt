@@ -31,6 +31,7 @@ fun MangaToolbar(
     hasFilters: Boolean,
     navigateUp: () -> Unit,
     onClickFilter: () -> Unit,
+    onClickExport: (() -> Unit)?,
     onClickShare: (() -> Unit)?,
     onClickDownload: ((DownloadAction) -> Unit)?,
     onClickEditCategory: (() -> Unit)?,
@@ -77,6 +78,9 @@ fun MangaToolbar(
             val filterTint = if (hasFilters) MaterialTheme.colorScheme.active else LocalContentColor.current
             AppBarActions(
                 actions = buildList {
+                    onClickExport?.let { export ->
+                        add(AppBar.OverflowAction(title = stringResource(MR.strings.reader_export), onClick = export))
+                    }
                     if (isActionMode) {
                         add(
                             AppBar.Action(

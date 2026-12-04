@@ -15,6 +15,7 @@ class ReaderSettingsViewModel(
     val onChangeOrientation: (ReaderOrientation) -> Unit,
     private val onChangeUpscaleEnabled: (Boolean) -> Unit,
     private val onChangeAiBackend: (ReaderPreferences.AiBackendMode) -> Unit,
+    private val onChangeLocalAiPrefetch: (ReaderPreferences.LocalAiPrefetchMode) -> Unit,
     private val onChangeRemoteAiModel: (ReaderPreferences.RemoteAiModel) -> Unit,
     private val onChangeRemoteAiBatchMode: (ReaderPreferences.RemoteAiBatchMode) -> Unit,
     private val onChangeRemoteAiChapterMode: (ReaderPreferences.RemoteAiChapterMode) -> Unit,
@@ -38,6 +39,10 @@ class ReaderSettingsViewModel(
 
     fun setAiBackendMode(mode: ReaderPreferences.AiBackendMode) {
         onChangeAiBackend(mode)
+    }
+
+    fun setLocalAiPrefetchMode(mode: ReaderPreferences.LocalAiPrefetchMode) {
+        onChangeLocalAiPrefetch(mode)
     }
 
     fun setRemoteAiModel(mode: ReaderPreferences.RemoteAiModel) {

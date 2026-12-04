@@ -1,11 +1,16 @@
 package eu.kanade.presentation.reader.settings
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import tachiyomi.i18n.MR
@@ -48,6 +53,10 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
         selectedMode = aiBackendMode,
         onModeSelected = viewModel::setAiBackendMode,
     )
+
+    if (aiBackendMode == ReaderPreferences.AiBackendMode.GPU) {
+        LocalAiPrefetchSettings(viewModel)
+    }
 
     if (aiBackendMode == ReaderPreferences.AiBackendMode.REMOTE) {
         SettingsChipRow(MR.strings.pref_reader_ai_remote_model) {
@@ -99,6 +108,46 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
             label = stringResource(MR.strings.pref_reader_ai_remote_token),
             value = remoteAiToken,
             onChange = viewModel.preferences.remoteAiToken::set,
+        )
+    }
+}
+
+@Composable
+private fun LocalAiPrefetchSettings(viewModel: ReaderSettingsViewModel) {
+    val selected by viewModel.preferences.localAiPrefetchMode.collectAsState()
+    var confirmContinuous by rememberSaveable { mutableStateOf(false) }
+    SettingsChipRow(MR.strings.reader_ai_local_prefetch) {
+        ReaderPreferences.LocalAiPrefetchMode.entries.forEach { mode ->
+            FilterChip(
+                selected = selected == mode,
+                onClick = {
+                    if (selected != mode && mode == ReaderPreferences.LocalAiPrefetchMode.CONTINUOUS) {
+                        confirmContinuous = true
+                    } else {
+                        viewModel.setLocalAiPrefetchMode(mode)
+                    }
+                },
+                label = { Text(stringResource(mode.titleRes)) },
+            )
+        }
+    }
+
+    if (confirmContinuous) {
+        AlertDialog(
+            onDismissRequest = { confirmContinuous = false },
+            title = { Text(stringResource(MR.strings.reader_ai_local_continuous)) },
+            text = { Text(stringResource(MR.strings.reader_ai_local_continuous_warning)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmContinuous = false
+                    viewModel.setLocalAiPrefetchMode(ReaderPreferences.LocalAiPrefetchMode.CONTINUOUS)
+                }) { Text(stringResource(MR.strings.action_ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmContinuous = false }) {
+                    Text(stringResource(MR.strings.action_cancel))
+                }
+            },
         )
     }
 }

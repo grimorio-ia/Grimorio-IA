@@ -273,6 +273,18 @@ class DownloadManager(
      * @param manga the manga of the chapters.
      * @param source the source of the chapters.
      */
+    suspend fun deleteAiChapters(chapters: List<Chapter>, manga: Manga, source: Source) = withContext(Dispatchers.IO) {
+        aiDownloadQueue.removeChapters(chapters.map { it.id }.toSet())
+        try {
+            for (chapter in chapters) {
+                provider.aiChapterDirectories(manga.title, chapter.name, chapter.scanlator, chapter.url, source)
+                    .forEach { directory -> check(directory.delete()) }
+            }
+        } finally {
+            cache.invalidateCache()
+        }
+    }
+
     suspend fun deleteChapters(chapters: List<Chapter>, manga: Manga, source: Source, deleteAi: Boolean = true) {
         withContext(Dispatchers.IO) {
             val filteredChapters = getChaptersToDelete(chapters, manga)

@@ -12,6 +12,16 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Grimório IA 0.21.3 — Pré-release 3
+
+- Exportação para e-reader em português, baseada no conversor do Mihon Nooir, com perfis Bigme, CBZ, EPUB 2/3, XTC e XTCH. Disponível nos detalhes do mangá, nos menus de download e na importação de arquivos.
+- O download com IA pelo PC remoto ganha a opção de capítulo inteiro. O padrão continua sendo quatro páginas, e o limite de tamanho dos arquivos originais se aplica aos dois modos.
+- Adiantamento na GPU local em blocos de 4, 8 ou 16 páginas. O próximo bloco começa ao chegar à última página do atual. Inclui capítulo inteiro e fluxo contínuo com confirmação.
+- Capítulos já aprimorados abrem diretamente do CBZ no leitor paginado e no webtoon, mantendo a preferência de IA para os demais capítulos.
+- Ações separadas para compartilhar ou excluir o download original e a versão aprimorada.
+- Downloads normais e com IA usam agendamento prioritário quando permitido pelo Android. A notificação de progresso abre a fila de downloads.
+
+
 ## [v0.21.3] - 2026-10-26
 ### Added
 - Add a Time Format setting to customize how times are displayed ([@MajorTanya](https://github.com/MajorTanya)) ([#4118](https://github.com/mihonapp/mihon/pull/4118))

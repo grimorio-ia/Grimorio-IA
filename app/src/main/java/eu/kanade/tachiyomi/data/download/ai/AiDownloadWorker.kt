@@ -10,8 +10,10 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
@@ -122,9 +124,19 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
         setContentTitle(applicationContext.stringResource(MR.strings.ai_download_queue))
         setSmallIcon(android.R.drawable.stat_sys_download)
         setOnlyAlertOnce(true)
+        setOngoing(true)
+        setContentIntent(NotificationHandler.openDownloadManagerPendingActivity(applicationContext))
         val task = queue.tasks.value.firstOrNull { it.id == progress?.id }
         task?.let { setContentText(it.chapter) }
-        if (progress != null) setProgress(progress.total, progress.done, progress.total == 0)
+        setProgress(progress?.total ?: 0, progress?.done ?: 0, progress == null || progress.total == 0)
+        when (progress?.stage) {
+            AiStage.ORIGINALS -> MR.strings.ai_stage_originals
+            AiStage.PROCESSING -> MR.strings.ai_stage_processing
+            AiStage.RECEIVING -> MR.strings.ai_stage_receiving
+            AiStage.ARCHIVING -> MR.strings.ai_stage_archiving
+            AiStage.VALIDATING -> MR.strings.ai_stage_validating
+            else -> null
+        }?.let { setSubText(applicationContext.stringResource(it)) }
     }.build()
 
     private val AiDownloadTask.isRunnable: Boolean
@@ -136,6 +148,7 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
         internal fun schedule(context: Context) {
             val work = OneTimeWorkRequestBuilder<AiDownloadWorker>()
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 15L, TimeUnit.SECONDS)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, work)
         }

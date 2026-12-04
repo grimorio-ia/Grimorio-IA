@@ -1,0 +1,5 @@
+# Preserve long embedded EPUB templates and upstream renderer expressions.
+[*.kt]
+ktlint_standard_max-line-length = disabled
+ktlint_standard_mixed-condition-operators = disabled
+ktlint_standard_kdoc = disabled

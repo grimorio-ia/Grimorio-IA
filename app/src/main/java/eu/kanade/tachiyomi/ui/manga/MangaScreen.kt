@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,8 +42,6 @@ import eu.kanade.presentation.manga.components.SetIntervalDialog
 import eu.kanade.presentation.util.AssistContentScreen
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
-import eu.kanade.tachiyomi.data.download.DownloadProvider
-import eu.kanade.tachiyomi.data.download.ai.findAiArchive
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.isLocalOrStub
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -49,13 +50,16 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.download.AiDownloadDialog
 import eu.kanade.tachiyomi.ui.download.AiDownloadScreen
+import eu.kanade.tachiyomi.ui.download.rememberDownloadNotificationPermission
+import eu.kanade.tachiyomi.ui.export.ChapterExportSource
+import eu.kanade.tachiyomi.ui.export.EreaderExportScreen
+import eu.kanade.tachiyomi.ui.export.shareDownloadedChapter
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.manga.notes.MangaNotesScreen
 import eu.kanade.tachiyomi.ui.manga.track.TrackInfoDialogHomeScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.ui.webview.WebViewScreen
-import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
@@ -73,7 +77,6 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.screens.LoadingScreen
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.io.File
 
 class MangaScreen(
     private val mangaId: Long,
@@ -90,6 +93,7 @@ class MangaScreen(
         val context = LocalContext.current
         val haptic = LocalHapticFeedback.current
         val scope = rememberCoroutineScope()
+        val requestDownloadNotificationPermission = rememberDownloadNotificationPermission()
         val viewModel =
             assistedMetroViewModel<MangaViewModel, MangaViewModel.Factory> {
                 create(mangaId = mangaId, isFromSource = fromSource)
@@ -105,12 +109,33 @@ class MangaScreen(
         val successState = state as MangaViewModel.State.Success
         val isHttpSource = remember { successState.source is HttpSource }
         val aiSelection by viewModel.aiSelection.collectAsStateWithLifecycle()
+        var deleteDownload by remember { mutableStateOf<Pair<Chapter, Boolean>?>(null) }
+        deleteDownload?.let { (chapter, enhanced) ->
+            val title = if (enhanced) MR.strings.ai_delete_enhanced else MR.strings.ai_delete_original
+            AlertDialog(
+                onDismissRequest = { deleteDownload = null },
+                title = { Text(context.stringResource(title)) },
+                text = { Text(chapter.name) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        deleteDownload = null
+                        viewModel.deleteDownloadedVersion(chapter, enhanced)
+                    }) { Text(context.stringResource(MR.strings.action_delete)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deleteDownload = null }) {
+                        Text(context.stringResource(MR.strings.action_cancel))
+                    }
+                },
+            )
+        }
         if (aiSelection.isNotEmpty()) {
             AiDownloadDialog(
                 count = aiSelection.size,
                 onDismiss = { viewModel.aiSelection.value = emptyList() },
                 onSubmit = { settings ->
                     viewModel.queueAiDownloads(settings)
+                    requestDownloadNotificationPermission()
                     navigator.push(AiDownloadScreen)
                 },
             )
@@ -141,34 +166,37 @@ class MangaScreen(
                 null
             } else {
                 { items, action ->
-                    if (action == ChapterDownloadAction.SHARE_AI) {
-                        val chapter = items.single().chapter
-                        scope.launch {
-                            val uri = withContext(Dispatchers.IO) {
-                                Injekt.get<DownloadProvider>().findAiArchive(
-                                    successState.manga.title,
-                                    chapter.name,
-                                    chapter.scanlator,
-                                    chapter.url,
+                    when (action) {
+                        ChapterDownloadAction.SHARE_AI, ChapterDownloadAction.SHARE_ORIGINAL -> {
+                            val chapter = items.single().chapter
+                            val enhanced = action == ChapterDownloadAction.SHARE_AI
+                            scope.launch {
+                                shareDownloadedChapter(
+                                    context,
+                                    successState.manga,
                                     successState.source,
-                                )?.uri?.let { uri ->
-                                    if (uri.scheme ==
-                                        "file"
-                                    ) {
-                                        File(requireNotNull(uri.path)).getUriCompat(context)
-                                    } else {
-                                        uri
-                                    }
-                                }
-                            }
-                            if (uri == null) {
-                                context.toast(context.stringResource(MR.strings.ai_file_missing))
-                            } else {
-                                context.startActivity(uri.toShareIntent(context, "application/vnd.comicbook+zip"))
+                                    chapter,
+                                    enhanced,
+                                )
                             }
                         }
-                    } else {
-                        viewModel.runChapterDownloadActions(items, action)
+                        ChapterDownloadAction.EXPORT_AI, ChapterDownloadAction.EXPORT_ORIGINAL -> {
+                            val source = if (action == ChapterDownloadAction.EXPORT_AI) {
+                                ChapterExportSource.AI
+                            } else {
+                                ChapterExportSource.ORIGINAL
+                            }
+                            navigator.push(EreaderExportScreen(mangaId, items.map { it.id }, source))
+                        }
+                        ChapterDownloadAction.DELETE_AI, ChapterDownloadAction.DELETE_ORIGINAL -> {
+                            deleteDownload = items.single().chapter to (action == ChapterDownloadAction.DELETE_AI)
+                        }
+                        else -> {
+                            viewModel.runChapterDownloadActions(items, action)
+                            if (action == ChapterDownloadAction.START || action == ChapterDownloadAction.START_NOW) {
+                                requestDownloadNotificationPermission()
+                            }
+                        }
                     }
                 }
             },
@@ -208,6 +236,9 @@ class MangaScreen(
             onContinueReading = { continueReading(context, viewModel.getNextUnreadChapter()) },
             onSearch = { query, global -> scope.launch { performSearch(navigator, query, global) } },
             onCoverClicked = viewModel::showCoverDialog,
+            onExportClicked = {
+                navigator.push(EreaderExportScreen(mangaId, successState.selectedChapters.map { it.id }))
+            }.takeUnless { successState.source.isLocalOrStub() },
             onShareClicked = { shareManga(context, viewModel.manga, viewModel.source) }.takeIf { isHttpSource },
             onDownloadActionClicked = if (successState.source.isLocalOrStub()) {
                 null
@@ -217,6 +248,9 @@ class MangaScreen(
                         navigator.push(AiDownloadScreen)
                     } else {
                         viewModel.runDownloadAction(action)
+                        if (!action.name.startsWith("AI_")) {
+                            requestDownloadNotificationPermission()
+                        }
                     }
                 }
             },

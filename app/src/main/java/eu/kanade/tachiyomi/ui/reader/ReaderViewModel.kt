@@ -478,6 +478,8 @@ class ReaderViewModel(
     }
 
     private var nextChapterPreloadJob: Job? = null
+    private var localAiPrefetchJob: Job? = null
+    private var localAiPrefetchBlock: LocalAiPrefetchBlock? = null
 
     /**
      * Preloads the next chapter of [chapters] once the current one has loaded, so it doesn't take bandwidth from the
@@ -974,6 +976,7 @@ class ReaderViewModel(
     }
 
     fun onUpscaleStateChanged(enabled: Boolean) {
+        resetLocalAiPrefetch()
         readerPageUpscaler.cancelReaderWork()
         if (!enabled) {
             loadedLegacyUpscaleObserverJobs.values.forEach(Job::cancel)
@@ -1008,6 +1011,97 @@ class ReaderViewModel(
         scheduleUpscaleForChapter(currentChapter)
     }
 
+    fun setLocalAiPrefetchMode(mode: ReaderPreferences.LocalAiPrefetchMode) {
+        if (readerPreferences.localAiPrefetchMode.get() == mode) return
+        readerPreferences.localAiPrefetchMode.set(mode)
+        resetLocalAiPrefetch()
+        val state = state.value
+        state.currentChapter?.let { chapter ->
+            val index = (state.currentPage - 1).takeIf { it >= 0 } ?: chapter.requestedPage
+            scheduleLocalAiPrefetch(chapter, index)
+        }
+    }
+
+    private fun resetLocalAiPrefetch() {
+        localAiPrefetchJob?.cancel()
+        localAiPrefetchJob = null
+        localAiPrefetchBlock = null
+    }
+
+    private fun usesLocalAiPrefetch(): Boolean =
+        readerPreferences.selectedAiBackendMode() == ReaderPreferences.AiBackendMode.GPU
+
+    private fun scheduleLocalAiPrefetch(chapter: ReaderChapter, currentIndex: Int) {
+        viewModelScope.launch {
+            if (chapter !== state.value.currentChapter || !usesLocalAiPrefetch() ||
+                !readerPreferences.upscalePagesX2.get()
+            ) {
+                return@launch
+            }
+            val pages = chapter.pages.orEmpty()
+            if (pages.isEmpty()) return@launch
+            val chapterId = chapter.chapter.id ?: return@launch
+            val mode = readerPreferences.localAiPrefetchMode.get()
+            if (chapter.isAiEnhanced && mode != ReaderPreferences.LocalAiPrefetchMode.CONTINUOUS) {
+                resetLocalAiPrefetch()
+                return@launch
+            }
+            val position = currentIndex.coerceIn(pages.indices)
+            val previous = localAiPrefetchBlock
+            if (previous != null && previous.chapterId == chapterId && previous.mode == mode) {
+                if (mode.blockSize == null || position in previous.anchor until previous.end ||
+                    (position == previous.end && previous.end == pages.lastIndex)
+                ) {
+                    return@launch
+                }
+            }
+
+            val end = mode.blockSize?.let { (position + it).coerceAtMost(pages.lastIndex) } ?: pages.lastIndex
+            localAiPrefetchBlock = LocalAiPrefetchBlock(chapterId, mode, position, end)
+            val previousJob = localAiPrefetchJob
+            previousJob?.cancel()
+            localAiPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
+                previousJob?.join()
+                val first = if (mode.blockSize == null) position else position + 1
+                for (index in first..end) {
+                    readerPageUpscaler.prefetchLocalPage(pages[index])
+                }
+                if (mode == ReaderPreferences.LocalAiPrefetchMode.CONTINUOUS) {
+                    prefetchFollowingChapters(chapter)
+                }
+            }
+        }
+    }
+
+    private suspend fun prefetchFollowingChapters(current: ReaderChapter) {
+        val pageLoader = loader ?: return
+        val currentPosition = chapterList.indexOf(current)
+        if (currentPosition < 0) return
+        for (entry in chapterList.drop(currentPosition + 1)) {
+            if (!canLoadAhead() || !usesLocalAiPrefetch() || !readerPreferences.upscalePagesX2.get()) break
+            val chapter = ReaderChapter(entry.chapter)
+            try {
+                pageLoader.loadChapter(chapter)
+                for (page in chapter.pages.orEmpty()) {
+                    readerPageUpscaler.prefetchLocalPage(page)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Failed to prepare a chapter on the local GPU" }
+            } finally {
+                chapter.pageLoader?.recycle()
+            }
+        }
+    }
+
+    private data class LocalAiPrefetchBlock(
+        val chapterId: Long,
+        val mode: ReaderPreferences.LocalAiPrefetchMode,
+        val anchor: Int,
+        val end: Int,
+    )
+
     private fun updateUpscaleRetention(
         previousCurrentChapterId: Long?,
         viewerChapters: ViewerChapters,
@@ -1017,6 +1111,12 @@ class ReaderViewModel(
             viewerChapters.currChapter.chapter.id?.let(::add)
             previousCurrentChapterId?.let(::add)
             viewerChapters.nextChapter?.chapter?.id?.let(::add)
+            if (usesLocalAiPrefetch() && readerPreferences.upscalePagesX2.get() &&
+                readerPreferences.localAiPrefetchMode.get() == ReaderPreferences.LocalAiPrefetchMode.CONTINUOUS
+            ) {
+                val current = chapterList.indexOf(viewerChapters.currChapter)
+                chapterList.drop(current + 1).mapNotNullTo(this) { it.chapter.id }
+            }
         }
         readerPageUpscaler.retainChapters(mangaId, keepChapterIds)
     }
@@ -1140,6 +1240,10 @@ class ReaderViewModel(
         pages: List<ReaderPage>,
         currentIndex: Int,
     ) {
+        if (usesLocalAiPrefetch()) {
+            pages.firstOrNull()?.chapter?.let { scheduleLocalAiPrefetch(it, currentIndex) }
+            return
+        }
         val prefetchPlan = buildWholeChapterUpscalePlan(pages, currentIndex)
         val retainedPages = retainedLoadedLegacyUpscalePages(
             extraPages = prefetchPlan.map(PrefetchRequest::page),
@@ -1158,6 +1262,13 @@ class ReaderViewModel(
     }
 
     private fun scheduleUpscaleForVisiblePages(visiblePages: List<ReaderPage>) {
+        if (usesLocalAiPrefetch()) {
+            val chapter = state.value.currentChapter ?: return
+            visiblePages.firstOrNull { it.chapter === chapter }?.let { page ->
+                scheduleLocalAiPrefetch(chapter, page.index)
+            }
+            return
+        }
         visiblePages
             .groupBy { it.chapter.chapter.id ?: Long.MIN_VALUE }
             .values
@@ -1224,7 +1335,7 @@ class ReaderViewModel(
     }
 
     private fun onLoadedLegacyPageReady(page: ReaderPage) {
-        if (!readerPreferences.upscalePagesX2.get()) {
+        if (usesLocalAiPrefetch() || !readerPreferences.upscalePagesX2.get()) {
             return
         }
 

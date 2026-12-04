@@ -80,6 +80,7 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
     var selectedOutput by remember { mutableStateOf(AiOutput.JPEG) }
     var keepOriginal by remember { mutableStateOf(true) }
     var reuse by remember { mutableStateOf(true) }
+    var wholeChapter by remember { mutableStateOf(false) }
     val outputFormats = if (remote) AiOutput.entries else AiOutput.localFormats
     val output = selectedOutput.takeIf { it in outputFormats } ?: AiOutput.JPEG
     val width = when {
@@ -100,6 +101,7 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
                     ReaderPreferences.RemoteAiModel.entries.forEach { option ->
                         AiChoice(stringResource(option.titleRes), model == option) { model = option }
                     }
+                    AiToggle(stringResource(MR.strings.ai_download_whole_chapter), wholeChapter) { wholeChapter = it }
                     Text(stringResource(MR.strings.ai_width), style = MaterialTheme.typography.titleSmall)
                     AiChoice(stringResource(MR.strings.ai_native), selectedWidth == 0) { selectedWidth = 0 }
                     presets.drop(1).forEach { preset ->
@@ -156,6 +158,7 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
                             output = output,
                             keepOriginal = keepOriginal,
                             reuse = reuse,
+                            wholeChapter = remote && wholeChapter,
                         ),
                     )
                 },

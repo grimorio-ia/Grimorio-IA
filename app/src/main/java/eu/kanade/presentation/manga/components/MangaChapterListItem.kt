@@ -206,13 +206,19 @@ fun MangaChapterListItem(
                             },
                         )
                         if (aiDownloaded) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(MR.strings.ai_share_cbz)) },
-                                onClick = {
-                                    expanded = false
-                                    onDownloadClick(ChapterDownloadAction.SHARE_AI)
-                                },
-                            )
+                            listOf(
+                                MR.strings.reader_export_ai to ChapterDownloadAction.EXPORT_AI,
+                                MR.strings.ai_share_cbz to ChapterDownloadAction.SHARE_AI,
+                                MR.strings.ai_delete_enhanced to ChapterDownloadAction.DELETE_AI,
+                            ).forEach { (label, action) ->
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(label)) },
+                                    onClick = {
+                                        expanded = false
+                                        onDownloadClick(action)
+                                    },
+                                )
+                            }
                         }
                     }
                 }

@@ -748,7 +748,13 @@ class MangaViewModel(
                 deleteChapters(items.map { it.chapter })
             }
             ChapterDownloadAction.AI -> aiSelection.value = items.map { it.chapter }
-            ChapterDownloadAction.SHARE_AI -> Unit
+            ChapterDownloadAction.SHARE_AI,
+            ChapterDownloadAction.SHARE_ORIGINAL,
+            ChapterDownloadAction.EXPORT_AI,
+            ChapterDownloadAction.EXPORT_ORIGINAL,
+            ChapterDownloadAction.DELETE_AI,
+            ChapterDownloadAction.DELETE_ORIGINAL,
+            -> Unit
         }
     }
 
@@ -912,6 +918,24 @@ class MangaViewModel(
      *
      * @param chapters the list of chapters to delete.
      */
+    fun deleteDownloadedVersion(chapter: Chapter, enhanced: Boolean) {
+        val state = successState ?: return
+        appScope.launch {
+            try {
+                if (enhanced) {
+                    downloadManager.deleteAiChapters(listOf(chapter), state.manga, state.source)
+                } else {
+                    downloadManager.deleteChapters(listOf(chapter), state.manga, state.source, deleteAi = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e)
+                context.toast(MR.strings.ai_delete_failed)
+            }
+        }
+    }
+
     fun deleteChapters(chapters: List<Chapter>) {
         val state = successState ?: return
         // Outlives the screen, which the delete dialog usually closes along with

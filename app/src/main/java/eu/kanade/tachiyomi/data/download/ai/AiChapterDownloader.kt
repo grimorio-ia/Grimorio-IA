@@ -320,7 +320,8 @@ internal class AiChapterDownloader(
             var done = sources.size - missing.size
             if (remote != null && endpoint != null) {
                 val config = ReaderPreferences.RemoteAiConfig(settings.model, settings.width)
-                for (batch in batches(missing)) {
+                val pageLimit = if (settings.wholeChapter) Int.MAX_VALUE else MAX_BATCH_PAGES
+                for (batch in batches(missing, pageLimit)) {
                     report(task, AiStage.PROCESSING, done, sources.size)
                     val upload = batch.map { page ->
                         remote.prepareChapterUploadPage(page.index, page.original.readBytes())
@@ -360,12 +361,12 @@ internal class AiChapterDownloader(
         return output.map { checkNotNull(it) } to pipeline
     }
 
-    private fun batches(pages: List<PendingPage>): Sequence<List<PendingPage>> = sequence {
+    private fun batches(pages: List<PendingPage>, pageLimit: Int): Sequence<List<PendingPage>> = sequence {
         val batch = mutableListOf<PendingPage>()
         var bytes = 0L
         for (page in pages) {
             val size = page.original.length()
-            if (batch.isNotEmpty() && (batch.size == MAX_BATCH_PAGES || bytes + size > MAX_BATCH_SOURCE_BYTES)) {
+            if (batch.isNotEmpty() && (batch.size == pageLimit || bytes + size > MAX_BATCH_SOURCE_BYTES)) {
                 yield(batch.toList())
                 batch.clear()
                 bytes = 0L

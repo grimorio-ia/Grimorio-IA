@@ -237,7 +237,7 @@ class WebtoonPageHolder(
         forceUpscaleReload = false
         val seamlessReload = keepCurrentImageUntilReady
         keepCurrentImageUntilReady = false
-        val requireUpscaledImage = pageUpscaler.isEnabled() && !page.chapter.isAiEnhanced
+        val requireUpscaledImage = pageUpscaler.isEnabledFor(page)
         if (requireUpscaledImage) startAiProgress(page)
         val cacheAvailableBeforeLoad = pageUpscaler.hasCachedPage(page)
 
@@ -275,9 +275,10 @@ class WebtoonPageHolder(
                 stopAiProgress()
             }
             val cacheAvailableAfterLoad = pageUpscaler.hasCachedPage(page)
-            if ((blockingReload || requireUpscaledImage) && pageUpscaler.isEnabled() && !cacheAvailableAfterLoad) {
+            val aiEnabledForPage = pageUpscaler.isEnabledFor(page)
+            if ((blockingReload || requireUpscaledImage) && aiEnabledForPage && !cacheAvailableAfterLoad) {
                 showAiFailureToast()
-            } else if (!blockingReload && !requireUpscaledImage && pageUpscaler.isEnabled()) {
+            } else if (!blockingReload && !requireUpscaledImage && aiEnabledForPage) {
                 if (cacheAvailableAfterLoad || !cacheAvailableBeforeLoad) {
                     awaitUpscaledImageAndReload(page)
                 }
@@ -288,7 +289,7 @@ class WebtoonPageHolder(
                 logcat(LogPriority.ERROR, e)
             }
             withContext(Dispatchers.Main) {
-                if (e is ReaderPageUpscaler.WholeChapterPagePendingException && pageUpscaler.isEnabled()) {
+                if (e is ReaderPageUpscaler.WholeChapterPagePendingException && pageUpscaler.isEnabledFor(page)) {
                     if (seamlessReload) {
                         progressContainer.isVisible = false
                     }
@@ -365,7 +366,7 @@ class WebtoonPageHolder(
         cacheWatchJob?.cancel()
         cacheWatchJob = scope.launch {
             repeat(1_200) {
-                if (!pageUpscaler.isEnabled() || page !== expectedPage) {
+                if (page !== expectedPage || !pageUpscaler.isEnabledFor(expectedPage)) {
                     return@launch
                 }
                 if (pageUpscaler.hasCachedPage(expectedPage)) {
@@ -460,7 +461,7 @@ class WebtoonPageHolder(
             errorLayout?.root?.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, (parentHeight * 0.8).toInt())
             errorLayout?.actionRetry?.setOnClickListener {
                 page?.let {
-                    if (it.status == Page.State.Ready && pageUpscaler.isEnabled()) {
+                    if (it.status == Page.State.Ready && pageUpscaler.isEnabledFor(it)) {
                         reloadImage(forceBlocking = true, retryUpscale = true)
                     } else {
                         it.chapter.pageLoader?.retryPage(it)

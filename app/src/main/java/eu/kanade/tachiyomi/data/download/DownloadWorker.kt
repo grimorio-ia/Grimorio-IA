@@ -8,10 +8,12 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.zacsweers.metro.Inject
+import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.activeNetworkState
 import eu.kanade.tachiyomi.util.system.notificationBuilder
@@ -47,6 +49,10 @@ class DownloadWorker(context: Context, workerParams: WorkerParameters) : Corouti
         val notification = applicationContext.notificationBuilder(Notifications.CHANNEL_DOWNLOADER_PROGRESS) {
             setContentTitle(applicationContext.getString(R.string.download_notifier_downloader_title))
             setSmallIcon(android.R.drawable.stat_sys_download)
+            setOngoing(true)
+            setOnlyAlertOnce(true)
+            setProgress(0, 0, true)
+            setContentIntent(NotificationHandler.openDownloadManagerPendingActivity(applicationContext))
         }.build()
         return ForegroundInfo(
             Notifications.ID_DOWNLOAD_CHAPTER_PROGRESS,
@@ -66,11 +72,10 @@ class DownloadWorker(context: Context, workerParams: WorkerParameters) : Corouti
             return Result.failure()
         }
 
+        setForegroundSafely()
         if (!downloader.start()) return Result.failure()
 
         try {
-            setForegroundSafely()
-
             while (networkIssue == null && downloader.isRunning) {
                 delay(1.seconds)
                 networkIssue = networkIssue()
@@ -101,9 +106,10 @@ class DownloadWorker(context: Context, workerParams: WorkerParameters) : Corouti
         fun start(context: Context) {
             val request = OneTimeWorkRequestBuilder<DownloadWorker>()
                 .addTag(TAG)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(TAG, ExistingWorkPolicy.REPLACE, request)
+                .enqueueUniqueWork(TAG, ExistingWorkPolicy.KEEP, request)
         }
 
         fun isRunningFlow(context: Context): Flow<Boolean> {

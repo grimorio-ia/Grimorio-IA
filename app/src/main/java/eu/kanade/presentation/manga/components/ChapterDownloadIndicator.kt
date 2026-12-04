@@ -46,6 +46,11 @@ enum class ChapterDownloadAction {
     START_NOW,
     AI,
     SHARE_AI,
+    SHARE_ORIGINAL,
+    EXPORT_AI,
+    EXPORT_ORIGINAL,
+    DELETE_AI,
+    DELETE_ORIGINAL,
     CANCEL,
     DELETE,
 }
@@ -215,13 +220,19 @@ private fun DownloadedIndicator(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         DropdownMenu(expanded = isMenuExpanded, onDismissRequest = { isMenuExpanded = false }) {
-            DropdownMenuItem(
-                text = { Text(text = stringResource(MR.strings.action_delete)) },
-                onClick = {
-                    onClick(ChapterDownloadAction.DELETE)
-                    isMenuExpanded = false
-                },
-            )
+            listOf(
+                MR.strings.reader_export_original to ChapterDownloadAction.EXPORT_ORIGINAL,
+                MR.strings.ai_share_original to ChapterDownloadAction.SHARE_ORIGINAL,
+                MR.strings.ai_delete_original to ChapterDownloadAction.DELETE_ORIGINAL,
+            ).forEach { (label, action) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    onClick = {
+                        isMenuExpanded = false
+                        onClick(action)
+                    },
+                )
+            }
         }
     }
 }

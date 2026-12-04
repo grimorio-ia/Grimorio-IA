@@ -1,0 +1,382 @@
+package eu.kanade.tachiyomi.ui.export
+
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Xml
+import com.hippo.unifile.UniFile
+import dev.nooir.bridge.ArchivePage
+import dev.nooir.bridge.BookArchiveWriter
+import dev.nooir.bridge.BookChapter
+import dev.nooir.bridge.ExportFormat
+import dev.nooir.bridge.ExtendedMetadata
+import dev.nooir.bridge.GrayscalePng
+import dev.nooir.bridge.NaturalPageOrder
+import dev.nooir.bridge.NooirDeviceProfiles
+import dev.nooir.bridge.ReadingDirection
+import dev.nooir.bridge.XtcCodec
+import dev.nooir.bridge.XtcFormat
+import dev.nooir.mangabridge.AndroidPageSource
+import dev.nooir.mangabridge.MangaConversionOptions
+import eu.kanade.tachiyomi.data.download.ai.AiCbz
+import eu.kanade.tachiyomi.data.download.ai.copyToChecked
+import eu.kanade.tachiyomi.data.download.ai.findAiArchive
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.util.storage.getUriCompat
+import eu.kanade.tachiyomi.util.system.toShareIntent
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import mihon.app.di.appGraph
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.Manga
+import tachiyomi.i18n.MR
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+internal enum class ChapterExportSource { ORIGINAL, AI }
+
+internal data class ExportChapter(
+    val title: String,
+    val files: List<Uri>,
+    val isAi: Boolean,
+)
+
+internal data class ExportBook(
+    val metadata: ExtendedMetadata,
+    val chapters: List<ExportChapter>,
+    val missing: List<String> = emptyList(),
+)
+
+internal const val CBZ_MIME = "application/vnd.comicbook+zip"
+
+private suspend fun findChapterFile(
+    context: Context,
+    manga: Manga,
+    source: Source,
+    chapter: Chapter,
+    enhanced: Boolean,
+): UniFile? {
+    val provider = context.appGraph.downloadProvider
+    return if (enhanced) {
+        provider.findAiArchive(manga.title, chapter.name, chapter.scanlator, chapter.url, source)
+    } else {
+        provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, source)
+    }
+}
+
+private val imageExtensions = setOf("png", "jpeg", "jpg", "webp", "bmp", "gif")
+
+private fun UniFile.chapterPages(): List<UniFile> = listFiles().orEmpty()
+    .filter { it.isFile && it.name.orEmpty().substringAfterLast('.').lowercase() in imageExtensions }
+    .sortedWith { first, second -> NaturalPageOrder.compare(first.name.orEmpty(), second.name.orEmpty()) }
+
+private fun UniFile.shareUri(context: Context): Uri =
+    if (uri.scheme == ContentResolver.SCHEME_FILE) File(requireNotNull(uri.path)).getUriCompat(context) else uri
+
+internal suspend fun shareDownloadedChapter(
+    context: Context,
+    manga: Manga,
+    source: Source,
+    chapter: Chapter,
+    enhanced: Boolean,
+) {
+    try {
+        val uri = withContext(Dispatchers.IO) {
+            val file = findChapterFile(context, manga, source, chapter, enhanced) ?: return@withContext null
+            if (file.isFile) {
+                file.shareUri(context)
+            } else {
+                val pages = file.chapterPages()
+                if (pages.isEmpty()) return@withContext null
+                val output = freshExportFile(context, chapter.name, "cbz")
+                val comicInfo = file.findFile("ComicInfo.xml")?.takeIf { it.isFile }
+                val files = pages + listOfNotNull(comicInfo)
+                try {
+                    ZipOutputStream(output.outputStream().buffered()).use { zip ->
+                        zip.setLevel(0)
+                        files.forEachIndexed { index, item ->
+                            val name = if (item === comicInfo) {
+                                "ComicInfo.xml"
+                            } else {
+                                index.toString().padStart(6, '0') + "." + item.name.orEmpty().substringAfterLast('.')
+                            }
+                            zip.putNextEntry(ZipEntry(name))
+                            item.openInputStream().use { it.copyToChecked(zip, { ensureActive() }) }
+                            zip.closeEntry()
+                        }
+                    }
+                    output.getUriCompat(context)
+                } catch (e: Exception) {
+                    output.delete()
+                    throw e
+                }
+            }
+        }
+        if (uri == null) {
+            context.toast(context.stringResource(MR.strings.reader_export_files_missing))
+        } else {
+            context.startActivity(uri.toShareIntent(context, CBZ_MIME))
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logcat(LogPriority.ERROR, e)
+        context.toast(context.stringResource(MR.strings.reader_export_failed))
+    }
+}
+
+internal suspend fun loadExportBook(
+    context: Context,
+    mangaId: Long,
+    chapterIds: List<Long>,
+    edition: ChapterExportSource,
+): ExportBook = withContext(Dispatchers.IO) {
+    val graph = context.appGraph
+    val manga = checkNotNull(graph.getManga.await(mangaId))
+    val source = graph.sourceManager.getOrStub(manga.source)
+    val selected = chapterIds.toHashSet()
+    val chapters = graph.getChaptersByMangaId.await(mangaId)
+        .filter { selected.isEmpty() || it.id in selected }
+        .sortedWith(compareBy<Chapter> { it.sourceOrder }.reversed())
+    val missing = mutableListOf<String>()
+    val enhanced = edition == ChapterExportSource.AI
+    val inputs = chapters.mapNotNull { chapter ->
+        ensureActive()
+        val file = findChapterFile(context, manga, source, chapter, enhanced)
+        val files = when {
+            file == null -> emptyList()
+            file.isFile -> listOf(file.uri)
+            else -> file.chapterPages().map { it.uri }
+        }
+        if (files.isEmpty()) {
+            if (selected.isNotEmpty()) missing += chapter.name
+            null
+        } else {
+            ExportChapter(chapter.name, files, enhanced)
+        }
+    }
+    ExportBook(
+        metadata = ExtendedMetadata(
+            title = manga.title,
+            author = manga.author.orEmpty(),
+            artist = manga.artist.orEmpty(),
+            description = manga.description.orEmpty(),
+            genres = manga.genre.orEmpty(),
+        ),
+        chapters = inputs,
+        missing = missing,
+    )
+}
+
+private fun displayName(context: Context, uri: Uri): String = context.contentResolver
+    .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    ?: uri.lastPathSegment.orEmpty()
+
+internal suspend fun loadImportedExport(context: Context, uris: List<Uri>): ExportBook = withContext(Dispatchers.IO) {
+    val chapters = uris.distinct().map { uri ->
+        ensureActive()
+        val name = displayName(context, uri)
+        val extension = name.substringAfterLast('.').lowercase()
+        require(extension in imageExtensions + setOf("cbz", "zip"))
+        val stem = name.substringBeforeLast('.')
+        val metadata = if (extension == "cbz" || extension == "zip") inspectComicArchive(context, uri) else null
+        val chapter = metadata?.chapter?.ifBlank { stem } ?: stem
+        ExportChapter(chapter, listOf(uri), metadata?.enhanced == true) to metadata
+    }.sortedWith { first, second -> NaturalPageOrder.compare(first.first.title, second.first.title) }
+    val comicInfo = chapters.mapNotNull { it.second }.firstOrNull()
+    val title = comicInfo?.series?.takeIf { it.isNotBlank() } ?: if (chapters.size == 1) {
+        chapters.single().first.title
+    } else {
+        context.stringResource(MR.strings.reader_export_import)
+    }
+    ExportBook(
+        ExtendedMetadata(title, author = comicInfo?.writer.orEmpty(), description = comicInfo?.summary.orEmpty()),
+        chapters.map { it.first },
+    )
+}
+
+private data class ImportedComicInfo(
+    val enhanced: Boolean,
+    val series: String,
+    val chapter: String,
+    val writer: String,
+    val summary: String,
+)
+
+private suspend fun inspectComicArchive(context: Context, uri: Uri): ImportedComicInfo = withContext(Dispatchers.IO) {
+    val temp = File.createTempFile("scan-comic-", ".zip", context.cacheDir)
+    try {
+        checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+            temp.outputStream().use { input.copyToChecked(it, { ensureActive() }, 2L * 1024 * 1024 * 1024) }
+        }
+        ZipFile(temp).use { zip ->
+            val enhanced = zip.getEntry(AiCbz.SETTINGS_ENTRY)?.let { !it.isDirectory && it.size in 1L..65_536L } == true
+            val info = zip.getEntry("ComicInfo.xml")?.takeIf { !it.isDirectory && it.size in 1L..262_144L }
+            val fields = mutableMapOf<String, String>()
+            if (info != null) {
+                val bytes = ByteArrayOutputStream().use { output ->
+                    zip.getInputStream(info).use { it.copyToChecked(output, { ensureActive() }, 262_144) }
+                    output.toByteArray()
+                }
+                val parser = Xml.newPullParser()
+                runCatching {
+                    parser.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+                    parser.setInput(bytes.inputStream(), null)
+                    while (parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                        if (parser.eventType == org.xmlpull.v1.XmlPullParser.START_TAG &&
+                            parser.depth == 2 && parser.name in setOf("Series", "Title", "Writer", "Summary")
+                        ) {
+                            val key = parser.name
+                            fields[key] = parser.nextText().take(4096)
+                        }
+                    }
+                }
+            }
+            ImportedComicInfo(
+                enhanced,
+                fields["Series"].orEmpty(),
+                fields["Title"].orEmpty(),
+                fields["Writer"].orEmpty(),
+                fields["Summary"].orEmpty(),
+            )
+        }
+    } finally {
+        temp.delete()
+    }
+}
+
+internal suspend fun previewEreaderExport(
+    context: Context,
+    book: ExportBook,
+    profileId: String,
+    format: ExportFormat,
+    options: MangaConversionOptions,
+): android.graphics.Bitmap = withContext(Dispatchers.IO) {
+    val profile = NooirDeviceProfiles.forId(profileId)
+    val temporary = freshExportFile(context, "preview", "png").parentFile!!
+    try {
+        val fixed = format == ExportFormat.XTC || format == ExportFormat.XTCH
+        val depth = if (format == ExportFormat.XTC) 1 else 2
+        val reader = AndroidPageSource(context, temporary) { ensureActive() }
+        val page = reader.previewFirstPage(
+            book.chapters.first().files.first(),
+            profile.width,
+            profile.height,
+            depth,
+            options.copy(archiveGrayscale = !fixed && !options.epubColor),
+            fixed,
+            maxFrames = 1,
+        ).first()
+        val bytes = page.colorPng ?: GrayscalePng.encode(page)
+        checkNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+    } finally {
+        temporary.deleteRecursively()
+    }
+}
+
+private fun freshExportFile(context: Context, title: String, extension: String): File {
+    val root = File(context.cacheDir, "reader-exports").apply { mkdirs() }
+    val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+    root.listFiles()?.filter { it.isDirectory && it.lastModified() < cutoff }?.forEach(File::deleteRecursively)
+    val directory = kotlin.io.path.createTempDirectory(root.toPath(), "book-").toFile()
+    val basename = title.map { char ->
+        if (char.isISOControl() || char in "/\\:*?<>|") '_' else char
+    }.joinToString("").trim(' ', '.').take(100).ifBlank { "export" }
+    return File(directory, "$basename.$extension")
+}
+
+internal suspend fun createEreaderExport(
+    context: Context,
+    book: ExportBook,
+    profileId: String,
+    choice: ExportFormat,
+    options: MangaConversionOptions,
+    onChapter: (Int, Int) -> Unit,
+): File = withContext(Dispatchers.IO) {
+    val profile = NooirDeviceProfiles.forId(profileId)
+    val format = choice.resolved(profileId)
+    val output = freshExportFile(context, book.metadata.title, format.extension)
+    val workspace = checkNotNull(output.parentFile)
+    val reader = AndroidPageSource(context, workspace) { ensureActive() }
+    val xtc = format == ExportFormat.XTC || format == ExportFormat.XTCH
+    val depth = if (format == ExportFormat.XTC) 1 else 2
+    val direction = if (options.rightToLeft) ReadingDirection.RIGHT_TO_LEFT else ReadingDirection.LEFT_TO_RIGHT
+    val metadata = book.metadata.copy(direction = direction)
+    val chapterEntries = mutableListOf<BookChapter>()
+    var pageCount = 0
+    try {
+        output.outputStream().buffered().use { stream ->
+            if (xtc) {
+                val pages = sequence {
+                    book.chapters.forEachIndexed { index, chapter ->
+                        ensureActive()
+                        onChapter(index + 1, book.chapters.size)
+                        val first = pageCount
+                        for (page in reader.pages(chapter.files, profile.width, profile.height, depth, options, true)) {
+                            pageCount++
+                            yield(page)
+                        }
+                        if (pageCount > first) chapterEntries += BookChapter(chapter.title, first, pageCount - 1)
+                    }
+                }
+                XtcCodec.write(
+                    if (depth == 1) XtcFormat.XTC else XtcFormat.XTCH,
+                    pages,
+                    stream,
+                    workspace,
+                    metadata.xtc(),
+                    chapterResolver = { chapterEntries.toList() },
+                    direction = direction,
+                    checkOutputCancelled = { ensureActive() },
+                )
+            } else {
+                val pages = sequence {
+                    book.chapters.forEachIndexed { index, chapter ->
+                        ensureActive()
+                        onChapter(index + 1, book.chapters.size)
+                        for (page in reader.pages(
+                            chapter.files,
+                            profile.width,
+                            profile.height,
+                            depth,
+                            options.copy(archiveGrayscale = !options.epubColor),
+                            false,
+                        )) {
+                            pageCount++
+                            yield(
+                                ArchivePage(
+                                    chapter.title,
+                                    page.colorPng ?: GrayscalePng.encode(page),
+                                    page.width,
+                                    page.height,
+                                ),
+                            )
+                        }
+                    }
+                }
+                BookArchiveWriter.write(format, pages, stream, metadata)
+            }
+        }
+        check(pageCount > 0 && output.length() > 0L)
+        if (!xtc) {
+            ZipFile(output).use { zip ->
+                check(zip.entries().asSequence().any { !it.isDirectory && it.name.endsWith(".png") })
+            }
+        }
+        output
+    } catch (e: Exception) {
+        workspace.deleteRecursively()
+        throw e
+    }
+}

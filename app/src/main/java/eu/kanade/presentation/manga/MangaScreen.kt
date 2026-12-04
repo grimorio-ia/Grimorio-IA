@@ -106,6 +106,7 @@ fun MangaScreen(
     onCoverClicked: () -> Unit,
 
     // For top action menu
+    onExportClicked: (() -> Unit)?,
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
@@ -156,6 +157,7 @@ fun MangaScreen(
             onContinueReading = onContinueReading,
             onSearch = onSearch,
             onCoverClicked = onCoverClicked,
+            onExportClicked = onExportClicked,
             onShareClicked = onShareClicked,
             onDownloadActionClicked = onDownloadActionClicked,
             onEditCategoryClicked = onEditCategoryClicked,
@@ -193,6 +195,7 @@ fun MangaScreen(
             onContinueReading = onContinueReading,
             onSearch = onSearch,
             onCoverClicked = onCoverClicked,
+            onExportClicked = onExportClicked,
             onShareClicked = onShareClicked,
             onDownloadActionClicked = onDownloadActionClicked,
             onEditCategoryClicked = onEditCategoryClicked,
@@ -240,6 +243,7 @@ private fun MangaScreenSmallImpl(
     onCoverClicked: () -> Unit,
 
     // For top action menu
+    onExportClicked: (() -> Unit)?,
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
@@ -296,6 +300,7 @@ private fun MangaScreenSmallImpl(
                 hasFilters = state.filterActive,
                 navigateUp = navigateUp,
                 onClickFilter = onFilterClicked,
+                onClickExport = onExportClicked,
                 onClickShare = onShareClicked,
                 onClickDownload = onDownloadActionClicked,
                 onClickEditCategory = onEditCategoryClicked,
@@ -472,6 +477,7 @@ fun MangaScreenLargeImpl(
     onCoverClicked: () -> Unit,
 
     // For top action menu
+    onExportClicked: (() -> Unit)?,
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
@@ -521,6 +527,7 @@ fun MangaScreenLargeImpl(
                 hasFilters = state.filterActive,
                 navigateUp = navigateUp,
                 onClickFilter = onFilterButtonClicked,
+                onClickExport = onExportClicked,
                 onClickShare = onShareClicked,
                 onClickDownload = onDownloadActionClicked,
                 onClickEditCategory = onEditCategoryClicked,
