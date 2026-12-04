@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.data.historysync.HistorySyncManager
 import eu.kanade.tachiyomi.data.historysync.HistorySyncPreferences
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.setting.physicalPortraitScreenWidth
 import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +54,11 @@ object AppBindings {
     @Provides
     @SingleIn(AppScope::class)
     fun providesAiDownloadQueue(context: Context): AiDownloadQueue = AiDownloadQueue(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providesReaderPreferences(context: Context, store: PreferenceStore): ReaderPreferences =
+        ReaderPreferences(store) { physicalPortraitScreenWidth(context) }
 
     @Provides
     @SingleIn(AppScope::class)
