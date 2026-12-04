@@ -33,7 +33,7 @@ if (Config.includeTelemetry) {
 val keystorePropertiesFile = layout.settingsDirectory.file("keystore.properties").asFile
 
 
-val googleDriveOAuth = JsonSlurper().parse(rootProject.file("google-drive-oauth.json")) as Map<*, *>
+val googleDriveOAuth = JsonSlurper().parse(layout.settingsDirectory.file("google-drive-oauth.json").asFile) as Map<*, *>
 fun googleDriveConfig(key: String): String = (googleDriveOAuth[key] as? String).orEmpty().also {
     require(it.matches(Regex("[A-Za-z0-9._-]*"))) { "Invalid Google Drive OAuth configuration: $key" }
 }

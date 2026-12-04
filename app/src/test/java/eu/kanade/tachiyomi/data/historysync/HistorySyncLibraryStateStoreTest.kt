@@ -20,24 +20,13 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import tachiyomi.data.Chapters
 import tachiyomi.data.Database
-import tachiyomi.data.DateColumnAdapter
-import tachiyomi.data.History
-import tachiyomi.data.Mangas
-import tachiyomi.data.MemoColumnAdapter
-import tachiyomi.data.StringListColumnAdapter
-import tachiyomi.data.UpdateStrategyColumnAdapter
+import tachiyomi.data.DatabaseBindings
 import tachiyomi.domain.source.service.SourceManager
 
 class HistorySyncLibraryStateStoreTest {
     private val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-    private val database = Database(
-        driver,
-        historyAdapter = History.Adapter(DateColumnAdapter),
-        mangasAdapter = Mangas.Adapter(StringListColumnAdapter, UpdateStrategyColumnAdapter, MemoColumnAdapter),
-        chaptersAdapter = Chapters.Adapter(MemoColumnAdapter),
-    )
+    private val database = DatabaseBindings.providesDatabase(driver)
     private val provider = mockk<HttpSource>().also { source ->
         every { source.id } returns 123L
         every { source.baseUrl } returns "https://mangabuff.ru"
@@ -69,15 +58,15 @@ class HistorySyncLibraryStateStoreTest {
         driver.execute(
             null,
             """
-            INSERT INTO mangas(_id,source,url,title,status,favorite,initialized,viewer,chapter_flags,cover_last_modified,date_added)
-            VALUES($id,$source,'/manga/$id','Title $id',0,${if (favorite) 1 else 0},1,0,0,0,123000)
+            INSERT INTO manga(id,source_id,remote_url,remote_title,remote_status,remote_update_strategy,remote_memo,\n                user_favorite_at,user_notes,user_reader_flags,user_chapter_flags,state_initialized,state_chapter_fetch_interval)
+            VALUES($id,$source,'/manga/$id','Title $id',0,0,'{}',${if (favorite) "123000" else "NULL"},'',0,0,1,0)
             """.trimIndent(),
             0,
         ).await()
     }
 
     private suspend fun favorite(value: Boolean, id: Long = 1) {
-        driver.execute(null, "UPDATE mangas SET favorite = ${if (value) 1 else 0} WHERE _id = $id", 0).await()
+        driver.execute(null, "UPDATE manga SET user_favorite_at = ${if (value) "123000" else "NULL"} WHERE id = $id", 0).await()
     }
 
     private fun remote(id: Long = 1, included: Boolean = true, time: Long = 5_000_000_000_000): HistorySyncDocument {
@@ -123,7 +112,7 @@ class HistorySyncLibraryStateStoreTest {
         assertTrue(pending.event_clock > 0)
         driver.execute(
             null,
-            "UPDATE mangas SET favorite = favorite, title = 'Metadata changed' WHERE _id = 1",
+            "UPDATE manga SET user_favorite_at = user_favorite_at, remote_title = 'Metadata changed' WHERE id = 1",
             0,
         ).await()
         assertEquals(listOf(pending), database.historySyncLibraryQueries.getPending().awaitAsList())
@@ -144,7 +133,7 @@ class HistorySyncLibraryStateStoreTest {
                 }
             }
         }
-        assertFalse(database.mangasQueries.getMangaById(1).awaitAsOne().favorite)
+        assertFalse(database.mangaQueries.getMangaById(1).awaitAsOne().user_favorite_at != null)
         assertTrue(database.historySyncLibraryQueries.getPending().awaitAsList().isEmpty())
         assertEquals(0L, database.historySyncLibraryQueries.getMeta().awaitAsOne().logical_clock)
     }
@@ -170,11 +159,11 @@ class HistorySyncLibraryStateStoreTest {
         manga()
         store.reconcile()
         val add = store.reconcile(listOf(remote()), apply = true)
-        assertTrue(database.mangasQueries.getMangaById(1).awaitAsOne().favorite)
+        assertTrue(database.mangaQueries.getMangaById(1).awaitAsOne().user_favorite_at != null)
         assertEquals(1, add.libraryApplied)
         assertTrue(database.historySyncLibraryQueries.getPending().awaitAsList().isEmpty())
         val remove = store.reconcile(listOf(remote(included = false, time = 5_000_000_000_001)), apply = true)
-        assertFalse(database.mangasQueries.getMangaById(1).awaitAsOne().favorite)
+        assertFalse(database.mangaQueries.getMangaById(1).awaitAsOne().user_favorite_at != null)
         assertEquals(1, remove.libraryApplied)
         assertTrue(database.historySyncLibraryQueries.getPending().awaitAsList().isEmpty())
     }
@@ -209,8 +198,8 @@ class HistorySyncLibraryStateStoreTest {
         manga(favorite = true)
         store.reconcile()
         every { sources.get(any<Long>()) } returns null
-        driver.execute(null, "UPDATE mangas SET url = '/private?secret=do-not-publish' WHERE _id = 1", 0).await()
-        driver.execute(null, "DELETE FROM mangas WHERE _id = 1", 0).await()
+        driver.execute(null, "UPDATE manga SET remote_url = '/private?secret=do-not-publish' WHERE id = 1", 0).await()
+        driver.execute(null, "DELETE FROM manga WHERE id = 1", 0).await()
         val document = store.reconcile().document
         val record = requireNotNull(document.libraryState).records.single { it.source == "mangabuff" }
         assertEquals("mangabuff", record.source)
@@ -245,10 +234,10 @@ class HistorySyncLibraryStateStoreTest {
         manga(favorite = true)
         store.reconcile()
         val result = store.reconcile(listOf(remote(included = false), remote(id = 2)), apply = true)
-        assertFalse(database.mangasQueries.getMangaById(1).awaitAsOne().favorite)
+        assertFalse(database.mangaQueries.getMangaById(1).awaitAsOne().user_favorite_at != null)
         assertEquals(1, result.libraryApplied)
         assertEquals(1, result.libraryPending)
-        assertEquals(1, database.mangasQueries.getAllManga().awaitAsList().size)
+        assertEquals(1, database.historySyncLibraryQueries.getLocalMangas().awaitAsList().size)
         assertTrue(result.document.records.isEmpty())
     }
 
@@ -256,7 +245,7 @@ class HistorySyncLibraryStateStoreTest {
     fun `new iPhone unread title materializes by exact route without fabricated history`() = runBlocking {
         store.reconcile(listOf(remote()), apply = true)
         assertEquals(1, store.materializeLibrary())
-        val native = database.mangasQueries.getAllManga().awaitAsList().single()
+        val native = database.historySyncLibraryQueries.getLocalMangas().awaitAsList().single()
         assertTrue(native.favorite)
         assertEquals("/manga/1", native.url)
         assertEquals("Fetched title", native.title)
@@ -273,7 +262,7 @@ class HistorySyncLibraryStateStoreTest {
             SMangaUpdate(firstArg<SManga>().copy().apply { title = "Fetched" }, emptyList())
         }
         assertEquals(0, store.materializeLibrary())
-        assertTrue(database.mangasQueries.getAllManga().awaitAsList().isEmpty())
+        assertTrue(database.historySyncLibraryQueries.getLocalMangas().awaitAsList().isEmpty())
     }
 
     @Test
@@ -284,7 +273,7 @@ class HistorySyncLibraryStateStoreTest {
             SMangaUpdate(firstArg<SManga>().copy().apply { title = "Fetched" }, emptyList())
         }
         assertEquals(0, store.materializeLibrary())
-        assertTrue(database.mangasQueries.getAllManga().awaitAsList().isEmpty())
+        assertTrue(database.historySyncLibraryQueries.getLocalMangas().awaitAsList().isEmpty())
     }
 
     @Test
@@ -297,14 +286,14 @@ class HistorySyncLibraryStateStoreTest {
         }
         store.materializeLibrary()
         store.materializeLibrary()
-        assertEquals(listOf("/manga/2"), database.mangasQueries.getAllManga().awaitAsList().map { it.url })
+        assertEquals(listOf("/manga/2"), database.historySyncLibraryQueries.getLocalMangas().awaitAsList().map { it.remote_url })
         assertTrue(store.libraryIssues().any { it.source == "mangabuff" && it.retryAt > 10_000 })
     }
 
     @Test
     fun `an overlong native title remains represented without blocking either library envelope`() = runBlocking {
         manga(favorite = true)
-        driver.execute(null, "UPDATE mangas SET title = ? WHERE _id = 1", 1) {
+        driver.execute(null, "UPDATE manga SET remote_title = ? WHERE id = 1", 1) {
             bindString(0, "T".repeat(17_000))
         }.await()
         val document = store.reconcile().document
@@ -355,8 +344,8 @@ class HistorySyncLibraryStateStoreTest {
         assertEquals(1, store.materializeLibrary())
         val result = store.reconcile(listOf(incoming), apply = true)
         assertEquals(1, result.applied)
-        assertTrue(database.chaptersQueries.getChaptersByMangaId(1, 0L).awaitAsList().single().read)
-        assertEquals(4L, database.chaptersQueries.getChaptersByMangaId(1, 0L).awaitAsList().single().last_page_read)
+        assertTrue(database.chapterQueries.getChaptersByMangaId(1, 0L).awaitAsList().single().user_read)
+        assertEquals(4, database.chapterQueries.getChaptersByMangaId(1, 0L).awaitAsList().single().user_last_page_read)
     }
 
     @Test
@@ -367,7 +356,7 @@ class HistorySyncLibraryStateStoreTest {
             SMangaUpdate(firstArg<SManga>().copy().apply { title = "Fetched" }, emptyList())
         }
         assertEquals(0, store.materializeLibrary())
-        assertEquals(listOf("/manga/9"), database.mangasQueries.getAllManga().awaitAsList().map { it.url })
+        assertEquals(listOf("/manga/9"), database.historySyncLibraryQueries.getLocalMangas().awaitAsList().map { it.remote_url })
         assertEquals(1, database.historySyncLibraryQueries.getPending().awaitAsList().size)
     }
 
@@ -382,8 +371,9 @@ class HistorySyncLibraryStateStoreTest {
         driver.execute(
             null,
             """
-            INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,chapter_number,source_order,date_fetch,date_upload)
-            VALUES(1,1,'/chapter/1','Chapter 1',0,0,0,1,0,0,0)
+            INSERT INTO chapter(id,manga_id,remote_url,remote_name,user_read,user_bookmark,user_last_page_read,
+                remote_chapter_number,remote_order,state_date_fetch,remote_date_upload,remote_memo)
+            VALUES(1,1,'/chapter/1','Chapter 1',0,0,0,1,0,0,0,'{}')
             """.trimIndent(),
             0,
         ).await()
@@ -399,8 +389,8 @@ class HistorySyncLibraryStateStoreTest {
         assertEquals(1, result.applied)
         assertTrue(result.libraryClockExhausted)
         assertEquals(1, result.libraryPending)
-        assertFalse(database.mangasQueries.getMangaById(1).awaitAsOne().favorite)
-        assertTrue(database.chaptersQueries.getChapterById(1).awaitAsOne().read)
+        assertFalse(database.mangaQueries.getMangaById(1).awaitAsOne().user_favorite_at != null)
+        assertTrue(database.chapterQueries.getChapterById(1).awaitAsOne().user_read)
         assertEquals(listOf(pending), database.historySyncLibraryQueries.getPending().awaitAsList())
         assertEquals(100L, database.historySyncQueries.getMeta().awaitAsOne().logical_clock)
         assertEquals(incoming.libraryState, result.document.libraryState)
@@ -410,7 +400,7 @@ class HistorySyncLibraryStateStoreTest {
     fun `favorited native route migration captures old removal and new addition at different stamps`() = runBlocking {
         manga(favorite = true)
         store.reconcile()
-        driver.execute(null, "UPDATE mangas SET url = '/manga/2' WHERE _id = 1", 0).await()
+        driver.execute(null, "UPDATE manga SET remote_url = '/manga/2' WHERE id = 1", 0).await()
         val events = database.historySyncLibraryQueries.getPending().awaitAsList()
         assertEquals(listOf(false, true), events.map { it.included })
         assertEquals(listOf("/manga/1", "/manga/2"), events.map { it.manga_url })
@@ -418,7 +408,7 @@ class HistorySyncLibraryStateStoreTest {
         val state = requireNotNull(store.reconcile().document.libraryState)
         assertFalse(state.records.single { it.manga == "/manga/1" }.membership.included)
         assertTrue(state.records.single { it.manga == "/manga/2" }.membership.included)
-        assertTrue(database.mangasQueries.getMangaById(1).awaitAsOne().favorite)
+        assertTrue(database.mangaQueries.getMangaById(1).awaitAsOne().user_favorite_at != null)
     }
 
     @Test
@@ -426,7 +416,7 @@ class HistorySyncLibraryStateStoreTest {
         manga(favorite = true)
         store.reconcile()
         every { sources.get(any<Long>()) } returns null
-        driver.execute(null, "UPDATE mangas SET url = '/new?provider_secret=private' WHERE _id = 1", 0).await()
+        driver.execute(null, "UPDATE manga SET remote_url = '/new?provider_secret=private' WHERE id = 1", 0).await()
         val document = store.reconcile().document
         val records = requireNotNull(document.libraryState).records
         assertFalse(records.single { it.source == "mangabuff" }.membership.included)
@@ -451,7 +441,7 @@ class HistorySyncLibraryStateStoreTest {
         val portable = promoted.records.single { it.source == "mangabuff" }
         assertFalse(portable.membership.included)
         assertEquals(requireNotNull(removed.libraryState).records.single().membership, portable.membership)
-        assertFalse(database.mangasQueries.getMangaById(1).awaitAsOne().favorite)
+        assertFalse(database.mangaQueries.getMangaById(1).awaitAsOne().user_favorite_at != null)
         val restarted = HistorySyncLocalStore(database, sources) { 10_000L }
         assertEquals(promoted, restarted.reconcile().document.libraryState)
         assertEquals(2, promoted.records.size)
@@ -474,7 +464,7 @@ class HistorySyncLibraryStateStoreTest {
         val initial = store.reconcile(listOf(incoming), apply = true).document
         val own = requireNotNull(initial.libraryState).records.single { it.membership.included }
         assertEquals("local:android:${initial.deviceId}:123", own.source)
-        assertTrue(database.mangasQueries.getMangaById(1).awaitAsOne().favorite)
+        assertTrue(database.mangaQueries.getMangaById(1).awaitAsOne().user_favorite_at != null)
         // The separately maintained 0.1.38 snapshot contract is unchanged.
         assertEquals("local:android:123", requireNotNull(initial.librarySnapshot).entries.single().source)
         every { sources.get(any<Long>()) } answers { if (firstArg<Long>() == 123L) provider else null }
@@ -482,7 +472,7 @@ class HistorySyncLibraryStateStoreTest {
         val portable = promoted.records.single { it.source == "mangabuff" }
         assertTrue(portable.membership.included)
         assertEquals(own.membership, portable.membership)
-        assertTrue(database.mangasQueries.getMangaById(1).awaitAsOne().favorite)
+        assertTrue(database.mangaQueries.getMangaById(1).awaitAsOne().user_favorite_at != null)
         assertEquals(foreign.toSet(), promoted.records.filter { it.id in foreign.map { value -> value.id } }.toSet())
         assertEquals(4, promoted.records.size)
     }

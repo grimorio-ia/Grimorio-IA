@@ -22,14 +22,8 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.Preference
-import tachiyomi.data.Chapters
 import tachiyomi.data.Database
-import tachiyomi.data.DateColumnAdapter
-import tachiyomi.data.History
-import tachiyomi.data.Mangas
-import tachiyomi.data.MemoColumnAdapter
-import tachiyomi.data.StringListColumnAdapter
-import tachiyomi.data.UpdateStrategyColumnAdapter
+import tachiyomi.data.DatabaseBindings
 import java.io.IOException
 
 class HistorySyncManagerTest {
@@ -589,12 +583,7 @@ class HistorySyncManagerTest {
 
     private inner class Fixture(scope: TestScope, initiallyEnabled: Boolean) {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { drivers += it }
-        private val database = Database(
-            driver,
-            historyAdapter = History.Adapter(DateColumnAdapter),
-            mangasAdapter = Mangas.Adapter(StringListColumnAdapter, UpdateStrategyColumnAdapter, MemoColumnAdapter),
-            chaptersAdapter = Chapters.Adapter(MemoColumnAdapter),
-        )
+        private val database = DatabaseBindings.providesDatabase(driver)
         val pending = MutableSharedFlow<Long>(extraBufferCapacity = 64)
         val configurations = mutableListOf<Boolean>()
         val requestedAccounts = mutableListOf<HistorySyncCredentials>()

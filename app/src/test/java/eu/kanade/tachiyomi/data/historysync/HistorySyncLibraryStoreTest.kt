@@ -19,24 +19,13 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import tachiyomi.data.Chapters
 import tachiyomi.data.Database
-import tachiyomi.data.DateColumnAdapter
-import tachiyomi.data.History
-import tachiyomi.data.Mangas
-import tachiyomi.data.MemoColumnAdapter
-import tachiyomi.data.StringListColumnAdapter
-import tachiyomi.data.UpdateStrategyColumnAdapter
+import tachiyomi.data.DatabaseBindings
 import tachiyomi.domain.source.service.SourceManager
 
 class HistorySyncLibraryStoreTest {
     private val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-    private val database = Database(
-        driver,
-        historyAdapter = History.Adapter(DateColumnAdapter),
-        mangasAdapter = Mangas.Adapter(StringListColumnAdapter, UpdateStrategyColumnAdapter, MemoColumnAdapter),
-        chaptersAdapter = Chapters.Adapter(MemoColumnAdapter),
-    )
+    private val database = DatabaseBindings.providesDatabase(driver)
     private val provider = mockk<HttpSource>().also { source ->
         every { source.baseUrl } returns "https://mangabuff.ru"
         every { source.getMangaUrl(any()) } answers { "https://mangabuff.ru" + firstArg<SManga>().url }
@@ -60,8 +49,9 @@ class HistorySyncLibraryStoreTest {
         driver.execute(
             null,
             """
-            INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,chapter_number,source_order,date_fetch,date_upload)
-            VALUES(1,2,'/chapter/1','Read without favorite',1,0,4,1,0,0,0)
+            INSERT INTO chapter(id,manga_id,remote_url,remote_name,user_read,user_bookmark,user_last_page_read,
+                remote_chapter_number,remote_order,state_date_fetch,remote_date_upload,remote_memo)
+            VALUES(1,2,'/chapter/1','Read without favorite',1,0,4,1,0,0,0,'{}')
             """.trimIndent(),
             0,
         ).await()
@@ -85,7 +75,7 @@ class HistorySyncLibraryStoreTest {
         val empty = requireNotNull(store.reconcile().document.librarySnapshot)
         assertTrue(empty.entries.isEmpty())
         manga(1, favorite = true, source = -999)
-        driver.execute(null, "UPDATE mangas SET url = ? WHERE _id = 1", 1) {
+        driver.execute(null, "UPDATE manga SET remote_url = ? WHERE id = 1", 1) {
             bindString(0, "/manga/1?provider_access=fixture_secret")
         }.await()
         val document = store.reconcile().document
@@ -105,7 +95,7 @@ class HistorySyncLibraryStoreTest {
         manga(1, favorite = true)
         val first = store.reconcile().document
         clock = 9_000
-        driver.execute(null, "UPDATE mangas SET favorite = favorite WHERE _id = 1", 0).await()
+        driver.execute(null, "UPDATE manga SET user_favorite_at = user_favorite_at WHERE id = 1", 0).await()
         val next = store.reconcile().document
         val restarted = HistorySyncLocalStore(database, sourceManager) { 20_000 }.reconcile().document
         assertEquals(first, next)
@@ -120,8 +110,9 @@ class HistorySyncLibraryStoreTest {
         driver.execute(
             null,
             """
-            INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,chapter_number,source_order,date_fetch,date_upload)
-            VALUES(1,1,'/chapter/1','Chapter 1',0,0,0,1,0,0,0)
+            INSERT INTO chapter(id,manga_id,remote_url,remote_name,user_read,user_bookmark,user_last_page_read,
+                remote_chapter_number,remote_order,state_date_fetch,remote_date_upload,remote_memo)
+            VALUES(1,1,'/chapter/1','Chapter 1',0,0,0,1,0,0,0,'{}')
             """.trimIndent(),
             0,
         ).await()
@@ -138,9 +129,9 @@ class HistorySyncLibraryStoreTest {
         val incoming = HistorySyncDocument(HistorySyncProtocol.FORMAT, 1, peer, listOf(record))
         val first = store.reconcile(listOf(incoming), apply = true)
         assertEquals(1, first.applied)
-        assertTrue(database.chaptersQueries.getChapterById(1).awaitAsOne().read)
-        assertEquals(4L, database.chaptersQueries.getChapterById(1).awaitAsOne().last_page_read)
-        assertEquals(2_000L, database.historyQueries.getHistoryByMangaId(1).awaitAsList().single().last_read?.time)
+        assertTrue(database.chapterQueries.getChapterById(1).awaitAsOne().user_read)
+        assertEquals(4, database.chapterQueries.getChapterById(1).awaitAsOne().user_last_page_read)
+        assertEquals(2_000L, database.historyQueries.getHistoryByMangaId(1).awaitAsList().single().read_at?.toEpochMilliseconds())
         val firstLibrary = requireNotNull(first.document.librarySnapshot)
         assertEquals(1_000L, firstLibrary.modifiedAt)
         assertEquals(maximum, database.historySyncQueries.getMeta().awaitAsOne().logical_clock)
@@ -163,9 +154,9 @@ class HistorySyncLibraryStoreTest {
         manga(1, favorite = true)
         manga(2, favorite = false)
         val first = store.reconcile().document
-        driver.execute(null, "UPDATE mangas SET favorite = CASE WHEN _id = 2 THEN 1 ELSE 0 END", 0).await()
+        driver.execute(null, "UPDATE manga SET user_favorite_at = CASE WHEN id = 2 THEN 123000 ELSE NULL END", 0).await()
         val second = store.reconcile().document
-        driver.execute(null, "UPDATE mangas SET title = 'Changed title' WHERE _id = 2", 0).await()
+        driver.execute(null, "UPDATE manga SET remote_title = 'Changed title' WHERE id = 2", 0).await()
         val third = store.reconcile().document
         val firstLibrary = requireNotNull(first.librarySnapshot)
         val secondLibrary = requireNotNull(second.librarySnapshot)
@@ -177,7 +168,7 @@ class HistorySyncLibraryStoreTest {
         assertTrue(thirdLibrary.modifiedAt > secondLibrary.modifiedAt)
         assertEquals("Changed title", thirdLibrary.entries.single().metadata.mangaTitle)
         assertTrue(first.records.isEmpty() && second.records.isEmpty() && third.records.isEmpty())
-        driver.execute(null, "UPDATE mangas SET title = '' WHERE _id = 2", 0).await()
+        driver.execute(null, "UPDATE manga SET remote_title = '' WHERE id = 2", 0).await()
         val fourth = requireNotNull(store.reconcile().document.librarySnapshot)
         assertNull(fourth.entries.single().metadata.mangaTitle)
         assertTrue(fourth.modifiedAt > thirdLibrary.modifiedAt)
@@ -224,7 +215,7 @@ class HistorySyncLibraryStoreTest {
         every { provider.getMangaUrl(any()) } answers {
             if (!edited) {
                 edited = true
-                runBlocking { driver.execute(null, "UPDATE mangas SET favorite = 0 WHERE _id = 1", 0).await() }
+                runBlocking { driver.execute(null, "UPDATE manga SET user_favorite_at = NULL WHERE id = 1", 0).await() }
             }
             "https://mangabuff.ru" + firstArg<SManga>().url
         }
@@ -245,7 +236,7 @@ class HistorySyncLibraryStoreTest {
         val persisted = database.historySyncQueries.getLibrarySnapshot().awaitAsOne()
         val observed = database.historySyncQueries.getMeta().awaitAsOne().logical_clock
         for (id in 2L..600L) manga(id, favorite = true)
-        driver.execute(null, "UPDATE mangas SET title = ?", 1) {
+        driver.execute(null, "UPDATE manga SET remote_title = ?", 1) {
             bindString(0, "x".repeat(15_000))
         }.await()
         assertThrows(IllegalArgumentException::class.java) { runBlocking { store.reconcile() } }
@@ -291,8 +282,8 @@ class HistorySyncLibraryStoreTest {
         driver.execute(
             null,
             """
-            INSERT INTO mangas(_id,source,url,title,status,favorite,initialized,viewer,chapter_flags,cover_last_modified,date_added)
-            VALUES($id,$source,'/manga/$id','Title $id',0,${if (favorite) 1 else 0},1,0,0,0,123000)
+            INSERT INTO manga(id,source_id,remote_url,remote_title,remote_status,remote_update_strategy,remote_memo,\n                user_favorite_at,user_notes,user_reader_flags,user_chapter_flags,state_initialized,state_chapter_fetch_interval)
+            VALUES($id,$source,'/manga/$id','Title $id',0,0,'{}',${if (favorite) "123000" else "NULL"},'',0,0,1,0)
             """.trimIndent(),
             0,
         ).await()
