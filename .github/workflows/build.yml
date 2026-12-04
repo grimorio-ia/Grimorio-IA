@@ -99,8 +99,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.9.1' 'torchvision==0.24.1'
-          python -m pip install 'rfdetr[tflite]==1.13.0' 'onnx2tf[tensorflow]==2.4.2'
+          python -m pip install pillow 'onnx2tf==2.6.9'
 
       - name: Prepare and verify the Android Bubble Zoom model
         timeout-minutes: 30

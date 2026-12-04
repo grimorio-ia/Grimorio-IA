@@ -15,27 +15,41 @@ from prepare_bubble_model import MODEL_NAME, MODEL_SHA256, REVISION, model_hash,
 
 
 def convert(output: Path) -> None:
-    # TensorFlow must be imported before ONNX (both use Abseil in their native runtime).
-    import tensorflow as tf
+    from ai_edge_litert.interpreter import Interpreter
     import numpy as np
+    import onnx
+    import onnxruntime as ort
+    from onnx2tf import convert as export_tflite
+    from onnxsim import simplify
     from PIL import Image
-    from rfdetr.export._tflite.exporter import TFLiteConfig, TFLiteExporter
 
     from bubble_zoom import INPUT_SIZE, MEAN, STD, decode_regions
     from test_bubble_zoom import dialogue_page
 
-    tf.config.threading.set_intra_op_parallelism_threads(2)
-    tf.config.threading.set_inter_op_parallelism_threads(2)
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="grimorio-bubble-") as staging:
         stage = Path(staging)
         print('Verifying the source checkpoint and attribution')
         prepare(stage)
-        print('Exporting RF-DETR to TFLite FP16')
-        exporter = TFLiteExporter(TFLiteConfig(output_dir=stage / "export", quantization="fp16"))
-        fp16 = exporter.convert_onnx(stage / MODEL_NAME)
-        if not fp16.name.endswith("_fp16.tflite"):
-            raise ValueError(f"Expected the FP16 artifact, got {fp16.name}")
+        print("Exporting fixed-size RF-DETR to LiteRT")
+        source = stage / MODEL_NAME
+        fixed = stage / "rf-detr-single-page.onnx"
+        # Fix the symbolic batch size before lowering, so shape and indexing operators use built-in LiteRT kernels.
+        graph, valid = simplify(onnx.load(source), overwrite_input_shapes={"input": [1, 3, INPUT_SIZE, INPUT_SIZE]})
+        if not valid:
+            raise ValueError("The fixed-size RF-DETR graph failed validation")
+        onnx.save(graph, fixed)
+        del graph
+        export_tflite(
+            input_onnx_file_path=str(fixed),
+            output_folder_path=str(stage / "export"),
+            tflite_backend="flatbuffer_direct",
+            not_use_onnxsim=True,
+            verbosity="warn",
+        )
+        # Keep float32 activations for LiteRT CPU kernels when the GPU cannot support an operation.
+        # The Android GPU delegate can still use half-precision arithmetic.
+        model = stage / "export" / f"{fixed.stem}_float32.tflite"
 
         with Image.open(BytesIO(dialogue_page())) as image:
             pixels = np.asarray(
@@ -46,14 +60,12 @@ def convert(output: Path) -> None:
         nchw = np.ascontiguousarray(nhwc.transpose(0, 3, 1, 2))
 
         print('Comparing TFLite and ONNX detections')
-        import onnxruntime as ort
-
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         reference = ort.InferenceSession(str(stage / MODEL_NAME), sess_options=options, providers=["CPUExecutionProvider"])
         expected_boxes, expected_logits = reference.run(["dets", "labels"], {"input": nchw})
 
-        interpreter = tf.lite.Interpreter(model_path=str(fp16), num_threads=2)
+        interpreter = Interpreter(model_path=str(model), num_threads=2)
         interpreter.allocate_tensors()
         inputs = interpreter.get_input_details()
         if len(inputs) != 1 or inputs[0]["dtype"] != np.float32:
@@ -83,14 +95,14 @@ def convert(output: Path) -> None:
         summary = {
             "upstream_revision": REVISION,
             "upstream_sha256": MODEL_SHA256,
-            "mobile_sha256": model_hash(fp16),
+            "mobile_sha256": model_hash(model),
             "comparison": "ONNX CPU and TFLite CPU on a synthetic dialogue page",
             "tflite_input_layout": layout,
             "baseline_regions": len(baseline),
             "converted_regions": len(converted),
         }
 
-        shutil.copyfile(fp16, output / "model.tflite")
+        shutil.copyfile(model, output / "model.tflite")
         shutil.copyfile(stage / "LICENSE", output / "LICENSE")
         shutil.copyfile(stage / "NOTICE", output / "NOTICE")
         (output / "layout.txt").write_text(f"{layout}\n", encoding="utf-8")
