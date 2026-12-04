@@ -78,13 +78,12 @@ internal object BubbleLayout {
             .take(160)
             .forEach { candidate ->
                 val box = candidate.box
-                if (kept.none { existing ->
+                val duplicate = kept.any { existing ->
                     val intersection = existing.overlap(box)
                     val union = existing.area + box.area - intersection
                     intersection / union >= threshold
-                }) {
-                    kept += box
                 }
+                if (!duplicate) kept += box
             }
         return kept
     }

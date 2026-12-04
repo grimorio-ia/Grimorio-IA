@@ -1123,8 +1123,8 @@
     <string name="reader_bubble_model_unavailable">O modelo de análise local está indisponível nesta versão.</string>
     <string name="reader_bubble_empty">Nenhuma fala detectada. Toque na página para ampliar manualmente.</string>
     <string name="reader_bubble_retry">Tentar novamente</string>
-    <string name="reader_bubble_previous">Balão anterior</string>
-    <string name="reader_bubble_next">Próximo balão</string>
+    <string name="reader_bubble_previous">Anterior</string>
+    <string name="reader_bubble_next">Próximo</string>
     <string name="reader_bubble_show_page">Página inteira</string>
     <string name="reader_bubble_previous_page">Página anterior</string>
     <string name="reader_bubble_next_page">Próxima página</string>

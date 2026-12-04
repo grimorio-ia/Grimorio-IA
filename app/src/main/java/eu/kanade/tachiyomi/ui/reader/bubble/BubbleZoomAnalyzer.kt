@@ -11,19 +11,23 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.upscale.RemoteAiServerDiscovery
 import eu.kanade.tachiyomi.ui.reader.upscale.readerLocalGpuLock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import tachiyomi.core.common.util.system.logcat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 
@@ -42,8 +46,32 @@ internal class BubbleZoomAnalyzer(
         .build()
     private val detectionsByPage = LruCache<Pair<ReaderPage, BubbleBackend>, List<BubbleDetection>>(12)
     private val pageLock = Mutex()
+    private val localExecutor = Executors.newSingleThreadExecutor()
+    private val localDispatcher = localExecutor.asCoroutineDispatcher()
+    private var localDetector: LocalBubbleDetector? = null
+    private var closed = false
 
     fun hasLocalModel(): Boolean = LocalBubbleDetector.isAvailable(app)
+
+    fun releaseLocalModel() {
+        if (closed) return
+        localExecutor.execute {
+            val detector = localDetector
+            localDetector = null
+            try {
+                detector?.close()
+            } catch (error: Exception) {
+                logcat(LogPriority.WARN, error) { "Unable to close Bubble Zoom GPU buffers" }
+            }
+        }
+    }
+
+    fun close() {
+        if (closed) return
+        releaseLocalModel()
+        closed = true
+        localDispatcher.close()
+    }
 
     suspend fun loadPage(page: ReaderPage): Bitmap = withContext(Dispatchers.IO) {
         val file = File.createTempFile("bubble-page-", ".image", app.cacheDir)
@@ -80,11 +108,10 @@ internal class BubbleZoomAnalyzer(
             val key = page to backend
             detectionsByPage.get(key)?.let { return@withLock it }
             val detections = when (backend) {
-                BubbleBackend.LOCAL_GPU -> withContext(Dispatchers.Default) {
+                BubbleBackend.LOCAL_GPU -> withContext(localDispatcher) {
                     readerLocalGpuLock.withLock {
-                        LocalBubbleDetector.open(app).use { detector ->
-                            analyzeTiles(bitmap) { detector.detect(it) }
-                        }
+                        val detector = localDetector ?: LocalBubbleDetector.open(app).also { localDetector = it }
+                        analyzeTiles(bitmap) { detector.detect(it) }
                     }
                 }
                 BubbleBackend.COMPANION -> withContext(Dispatchers.IO) {

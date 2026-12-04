@@ -127,7 +127,8 @@ class ReaderActivity : BaseActivity() {
 
     @Inject private lateinit var networkHelper: NetworkHelper
 
-    private val bubbleAnalyzer by lazy { BubbleZoomAnalyzer(application, readerPreferences, networkHelper) }
+    private val bubbleAnalyzerDelegate = lazy { BubbleZoomAnalyzer(application, readerPreferences, networkHelper) }
+    private val bubbleAnalyzer by bubbleAnalyzerDelegate
 
     lateinit var binding: ReaderActivityBinding
 
@@ -292,7 +293,7 @@ class ReaderActivity : BaseActivity() {
         }
 
         val onDismissRequest = viewModel::closeDialog
-        when (state.dialog) {
+        when (val dialog = state.dialog) {
             is ReaderViewModel.Dialog.Loading -> {
                 AlertDialog(
                     onDismissRequest = {},
@@ -369,6 +370,7 @@ class ReaderActivity : BaseActivity() {
      * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
      */
     override fun onDestroy() {
+        if (bubbleAnalyzerDelegate.isInitialized()) bubbleAnalyzer.close()
         super.onDestroy()
         viewModel.state.value.viewer?.destroy()
         config = null

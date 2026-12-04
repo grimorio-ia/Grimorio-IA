@@ -1294,8 +1294,8 @@
     <string name="reader_bubble_model_unavailable">The local analysis model is unavailable in this build.</string>
     <string name="reader_bubble_empty">No dialogue detected. Tap the page to zoom manually.</string>
     <string name="reader_bubble_retry">Try again</string>
-    <string name="reader_bubble_previous">Previous bubble</string>
-    <string name="reader_bubble_next">Next bubble</string>
+    <string name="reader_bubble_previous">Previous</string>
+    <string name="reader_bubble_next">Next</string>
     <string name="reader_bubble_show_page">Full page</string>
     <string name="reader_bubble_previous_page">Previous page</string>
     <string name="reader_bubble_next_page">Next page</string>

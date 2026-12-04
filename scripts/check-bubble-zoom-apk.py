@@ -27,7 +27,7 @@ def verify(apk: Path) -> None:
             raise ValueError("Missing the detector license")
         if b"Manga109-s" not in archive.read(directory + "NOTICE"):
             raise ValueError("Missing the training-dataset attribution")
-        if "lib/arm64-v8a/libLiteRtClGlAccelerator.so" not in archive.namelist():
+        if "lib/arm64-v8a/libtensorflowlite_gpu_jni.so" not in archive.namelist():
             raise ValueError("Missing the LiteRT GPU accelerator in the ARM64 APK")
         print(f"Verified Bubble Zoom model, provenance, and Android GPU library ({digest})")
 

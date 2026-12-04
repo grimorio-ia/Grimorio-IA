@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,6 +73,10 @@ internal fun BubbleZoomDialog(
     var manualFrame by remember(page) { mutableStateOf<BubbleBox?>(null) }
     var analysisError by remember(page, backend) { mutableStateOf(false) }
     var attempt by remember(page, backend) { mutableIntStateOf(0) }
+
+    DisposableEffect(analyzer) {
+        onDispose(analyzer::releaseLocalModel)
+    }
 
     LaunchedEffect(page, analyzer) {
         try {

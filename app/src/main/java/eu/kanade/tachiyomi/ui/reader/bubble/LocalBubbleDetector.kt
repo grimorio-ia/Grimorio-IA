@@ -2,17 +2,32 @@ package eu.kanade.tachiyomi.ui.reader.bubble
 
 import android.content.Context
 import android.graphics.Bitmap
-import com.google.ai.edge.litert.Accelerator
-import com.google.ai.edge.litert.CompiledModel
-import com.google.ai.edge.litert.TensorBuffer
+import org.tensorflow.lite.Interpreter
+import org.tensorflow.lite.gpu.GpuDelegate
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import kotlin.math.exp
 
 internal class LocalBubbleDetector private constructor(
-    private val model: CompiledModel,
+    private val interpreter: Interpreter,
+    private val delegate: GpuDelegate,
     private val channelsFirst: Boolean,
 ) : AutoCloseable {
-    private val inputBuffers = model.createInputBuffers()
-    private val outputBuffers = model.createOutputBuffers()
+    private val inputBuffer = floats(INPUT_SIZE * INPUT_SIZE * 3)
+    private val boxesBuffer = floats(QUERIES * 4)
+    private val logitsBuffer = floats(QUERIES * 5)
+    private val outputBuffers = (0 until interpreter.outputTensorCount).associateWith { index ->
+        when (interpreter.getOutputTensor(index).shape().toList()) {
+            listOf(1, QUERIES, 4) -> boxesBuffer
+            listOf(1, QUERIES, 5) -> logitsBuffer
+            else -> error("Unexpected Bubble Zoom output shape")
+        }
+    }
+
+    init {
+        check(outputBuffers.size == 2 && boxesBuffer in outputBuffers.values && logitsBuffer in outputBuffers.values)
+    }
 
     fun detect(bitmap: Bitmap): List<BubbleDetection> {
         val resized = Bitmap.createScaledBitmap(bitmap, INPUT_SIZE, INPUT_SIZE, true)
@@ -22,28 +37,30 @@ internal class LocalBubbleDetector private constructor(
         } finally {
             if (resized !== bitmap) resized.recycle()
         }
-        val data = FloatArray(pixels.size * 3)
+        inputBuffer.clear()
+        val data = inputBuffer.asFloatBuffer()
         pixels.forEachIndexed { index, pixel ->
             for (channel in 0..2) {
                 val value = ((pixel shr (16 - channel * 8)) and 255) / 255f
                 val offset = if (channelsFirst) channel * pixels.size + index else index * 3 + channel
-                data[offset] = (value - MEAN[channel]) / STD[channel]
+                data.put(offset, (value - MEAN[channel]) / STD[channel])
             }
         }
-        inputBuffers.single().writeFloat(data)
-        model.run(inputBuffers, outputBuffers)
-        val outputs = outputBuffers.map { it.readFloat() }
-        val boxes = outputs.single { it.size == QUERIES * 4 }
-        val logits = outputs.single { it.size == QUERIES * 5 }
+        boxesBuffer.clear()
+        logitsBuffer.clear()
+        interpreter.runForMultipleInputsOutputs(arrayOf(inputBuffer), outputBuffers)
+        boxesBuffer.rewind()
+        logitsBuffer.rewind()
+        val boxes = FloatArray(QUERIES * 4).also { boxesBuffer.asFloatBuffer().get(it) }
+        val logits = FloatArray(QUERIES * 5).also { logitsBuffer.asFloatBuffer().get(it) }
         return decode(boxes, logits)
     }
 
     override fun close() {
         try {
-            inputBuffers.forEach(TensorBuffer::close)
-            outputBuffers.forEach(TensorBuffer::close)
+            interpreter.close()
         } finally {
-            model.close()
+            delegate.close()
         }
     }
 
@@ -62,18 +79,32 @@ internal class LocalBubbleDetector private constructor(
         fun open(context: Context): LocalBubbleDetector {
             val layout = context.assets.open(LAYOUT_ASSET).bufferedReader().use { it.readText().trim() }
             check(layout == "NCHW" || layout == "NHWC")
-            val compiled = CompiledModel.create(
-                context.assets,
-                MODEL_ASSET,
-                CompiledModel.Options(Accelerator.GPU),
-            )
-            return try {
-                LocalBubbleDetector(compiled, layout == "NCHW")
+            val weights = context.assets.openFd(MODEL_ASSET).use { asset ->
+                asset.createInputStream().use { input ->
+                    input.channel.map(FileChannel.MapMode.READ_ONLY, asset.startOffset, asset.declaredLength)
+                }
+            }
+            val delegate = GpuDelegate(GpuDelegate.Options().setPrecisionLossAllowed(true))
+            val interpreter = try {
+                Interpreter(weights, Interpreter.Options().addDelegate(delegate))
             } catch (error: Exception) {
-                compiled.close()
+                delegate.close()
+                throw error
+            }
+            return try {
+                LocalBubbleDetector(interpreter, delegate, layout == "NCHW")
+            } catch (error: Exception) {
+                try {
+                    interpreter.close()
+                } finally {
+                    delegate.close()
+                }
                 throw error
             }
         }
+
+        private fun floats(size: Int) =
+            ByteBuffer.allocateDirect(size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
 
         internal fun decode(boxes: FloatArray, logits: FloatArray): List<BubbleDetection> = buildList {
             for (query in 0 until QUERIES) {
