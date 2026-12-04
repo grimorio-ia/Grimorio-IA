@@ -23,7 +23,7 @@ fun ReaderTopBar(
     chapterTitle: String?,
     navigateUp: () -> Unit,
     aiEnabled: Boolean,
-    onToggleAi: (() -> Unit)?,
+    onToggleAi: () -> Unit,
     bookmarked: Boolean,
     onToggleBookmarked: () -> Unit,
     onOpenReaderSettings: (() -> Unit)?,
@@ -39,21 +39,19 @@ fun ReaderTopBar(
         subtitle = chapterTitle,
         navigateUp = navigateUp,
         actions = {
-            if (onToggleAi != null) {
-                TextButton(
-                    onClick = onToggleAi,
-                    interactionSource = remember { MutableInteractionSource() },
-                ) {
-                    Text(
-                        text = stringResource(MR.strings.action_ai),
-                        color = if (aiEnabled) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        fontWeight = if (aiEnabled) FontWeight.SemiBold else FontWeight.Normal,
-                    )
-                }
+            TextButton(
+                onClick = onToggleAi,
+                interactionSource = remember { MutableInteractionSource() },
+            ) {
+                Text(
+                    text = stringResource(MR.strings.action_ai),
+                    color = if (aiEnabled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    fontWeight = if (aiEnabled) FontWeight.SemiBold else FontWeight.Normal,
+                )
             }
             AppBarActions(
                 actions = buildList {

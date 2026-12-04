@@ -51,7 +51,7 @@ fun ReaderAppBars(
     navigateUp: () -> Unit,
     onClickTopAppBar: () -> Unit,
     aiEnabled: Boolean,
-    onToggleAi: (() -> Unit)?,
+    onToggleAi: () -> Unit,
     bookmarked: Boolean,
     onToggleBookmarked: () -> Unit,
     onOpenInWebView: (() -> Unit)?,
