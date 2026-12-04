@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.download.model
 
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -18,6 +19,9 @@ data class Download(
     val manga: Manga,
     val chapter: Chapter,
 ) {
+    @Volatile
+    internal var bubbleBackend: BubbleBackend? = null
+
     @Transient
     private val _pagesFlow = MutableStateFlow<List<Page>?>(null)
 

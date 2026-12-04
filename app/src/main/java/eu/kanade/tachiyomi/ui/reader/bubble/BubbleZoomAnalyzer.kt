@@ -31,12 +31,16 @@ import tachiyomi.core.common.util.system.logcat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 internal enum class BubbleBackend { LOCAL_GPU, COMPANION }
+
+internal data class LoadedBubblePage(val bitmap: Bitmap, val fingerprint: String)
 
 internal class BubbleZoomAnalyzer(
     private val app: Application,
@@ -49,7 +53,7 @@ internal class BubbleZoomAnalyzer(
         .followSslRedirects(false)
         .callTimeout(25, TimeUnit.SECONDS)
         .build()
-    private val detectionsByPage = LruCache<Pair<ReaderPage, BubbleBackend>, List<BubbleDetection>>(12)
+    private val detectionsByPage = LruCache<Triple<Long, BubbleBackend, String>, List<BubbleDetection>>(768)
     private val pageLock = Mutex()
     private val localExecutor = Executors.newSingleThreadExecutor()
     private val localDispatcher = localExecutor.asCoroutineDispatcher()
@@ -57,6 +61,8 @@ internal class BubbleZoomAnalyzer(
     private var closed = false
 
     fun hasLocalModel(): Boolean = LocalBubbleDetector.isAvailable(app)
+
+    fun clearMemory() = detectionsByPage.evictAll()
 
     fun releaseLocalModel() {
         if (closed) return
@@ -81,7 +87,8 @@ internal class BubbleZoomAnalyzer(
     suspend fun loadPage(
         page: ReaderPage,
         transform: ((BufferedSource) -> BufferedSource)?,
-    ): Bitmap = withContext(Dispatchers.IO) {
+    ): LoadedBubblePage = withContext(Dispatchers.IO) {
+        val digest = MessageDigest.getInstance("SHA-256")
         val file = File.createTempFile("bubble-page-", ".image", app.cacheDir)
         try {
             page.openStream().source().buffer().use { source ->
@@ -95,6 +102,7 @@ internal class BubbleZoomAnalyzer(
                             if (count < 0) break
                             size += count
                             if (size > MAX_PAGE_BYTES) throw IOException("Page exceeds the Bubble Zoom size limit")
+                            digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                         }
                     }
@@ -107,7 +115,10 @@ internal class BubbleZoomAnalyzer(
                 inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight)
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            BitmapFactory.decodeFile(file.path, options) ?: throw IOException("Could not decode page image")
+            val bitmap =
+                BitmapFactory.decodeFile(file.path, options) ?: throw IOException("Could not decode page image")
+            val fingerprint = Base64.getUrlEncoder().withoutPadding().encodeToString(digest.digest())
+            LoadedBubblePage(bitmap, fingerprint)
         } finally {
             file.delete()
         }
@@ -115,13 +126,14 @@ internal class BubbleZoomAnalyzer(
 
     suspend fun analyze(
         page: ReaderPage,
-        bitmap: Bitmap,
+        image: LoadedBubblePage,
         backend: BubbleBackend,
-        cacheResult: Boolean,
+        cacheResult: Boolean = true,
     ): List<BubbleDetection> =
         pageLock.withLock {
-            val key = page to backend
+            val key = Triple(page.chapter.chapter.id, backend, image.fingerprint)
             if (cacheResult) detectionsByPage.get(key)?.let { return@withLock it }
+            val bitmap = image.bitmap
             val detections = when (backend) {
                 BubbleBackend.LOCAL_GPU -> analyzePage(bitmap) { image ->
                     withContext(localDispatcher) {

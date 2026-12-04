@@ -15,6 +15,8 @@ import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
+import eu.kanade.tachiyomi.ui.reader.bubble.BubblePreparationWorker
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
 import eu.kanade.tachiyomi.util.storage.saveTo
@@ -351,7 +353,12 @@ class Downloader(
      * @param autoStart whether to start the downloader after enqueing the chapters.
      * @return true if the downloader should be started.
      */
-    suspend fun queueChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean): Boolean {
+    internal suspend fun queueChapters(
+        manga: Manga,
+        chapters: List<Chapter>,
+        autoStart: Boolean,
+        bubbleBackend: BubbleBackend? = null,
+    ): Boolean {
         if (chapters.isEmpty()) return false
 
         val source = sourceManager.get(manga.source) as? HttpSource ?: return false
@@ -368,7 +375,7 @@ class Downloader(
                 // Filter out those already enqueued.
                 .filter { it.id !in queuedChapterIds }
                 // Create a download for each one.
-                .map { Download(source, manga, it) }
+                .map { Download(source, manga, it).apply { this.bubbleBackend = bubbleBackend } }
                 .toList()
         }
 
@@ -439,7 +446,7 @@ class Downloader(
         if (mangaDir.findFile("$chapterDirname.cbz") != null || mangaDir.findFile(chapterDirname) != null) {
             mangaDir.findFile(chapterDirname + TMP_DIR_SUFFIX)?.delete()
             cache.addChapter(chapterDirname, mangaDir, download.manga)
-            download.status = Download.State.DOWNLOADED
+            completeDownload(download)
             return
         }
 
@@ -509,7 +516,7 @@ class Downloader(
 
             DiskUtil.createNoMediaFile(tmpDir, context)
 
-            download.status = Download.State.DOWNLOADED
+            completeDownload(download)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             // If the page list threw, it will resume here
@@ -517,6 +524,17 @@ class Downloader(
             download.status = Download.State.ERROR
             notifier.onError(error.message, download.chapter.name, download.manga.title, download.manga.id)
         }
+    }
+
+    private fun completeDownload(download: Download) {
+        download.bubbleBackend?.let { backend ->
+            runCatching {
+                BubblePreparationWorker.enqueue(context, download.chapter.id, enhanced = false, backend = backend)
+            }.onFailure { error ->
+                logcat(LogPriority.WARN, error) { "Could not enqueue Bubble Zoom preparation" }
+            }
+        }
+        download.status = Download.State.DOWNLOADED
     }
 
     /**

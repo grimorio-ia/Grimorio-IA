@@ -28,6 +28,7 @@ data class ReaderChapter(private val loadedChapter: Chapter) {
     var pageLoader: PageLoader? = null
 
     var isAiEnhanced: Boolean = false
+    internal var bubbleDownloadRevision: String? = null
 
     var requestedPage: Int = 0
 

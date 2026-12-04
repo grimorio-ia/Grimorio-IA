@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -51,13 +52,17 @@ import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.download.AiDownloadDialog
 import eu.kanade.tachiyomi.ui.download.AiDownloadScreen
 import eu.kanade.tachiyomi.ui.download.rememberDownloadNotificationPermission
+import eu.kanade.tachiyomi.ui.export.CBZ_MIME
 import eu.kanade.tachiyomi.ui.export.ChapterExportSource
 import eu.kanade.tachiyomi.ui.export.EreaderExportScreen
+import eu.kanade.tachiyomi.ui.export.safeExportTitle
+import eu.kanade.tachiyomi.ui.export.saveDownloadedChapter
 import eu.kanade.tachiyomi.ui.export.shareDownloadedChapter
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.manga.notes.MangaNotesScreen
 import eu.kanade.tachiyomi.ui.manga.track.TrackInfoDialogHomeScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.reader.bubble.BubblePreparationWorker
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import eu.kanade.tachiyomi.util.system.copyToClipboard
@@ -67,6 +72,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import mihon.app.di.appGraph
 import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.migration.dialog.MigrateMangaDialog
 import tachiyomi.core.common.i18n.stringResource
@@ -110,6 +116,27 @@ class MangaScreen(
         val isHttpSource = remember { successState.source is HttpSource }
         val aiSelection by viewModel.aiSelection.collectAsStateWithLifecycle()
         var deleteDownload by remember { mutableStateOf<Pair<Chapter, Boolean>?>(null) }
+        var saveId by rememberSaveable { mutableStateOf<Long?>(null) }
+        var saveEnhanced by rememberSaveable { mutableStateOf(false) }
+        val saveChapter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CBZ_MIME)) { uri ->
+            val id = saveId
+            val enhanced = saveEnhanced
+            saveId = null
+            if (uri != null && id != null) {
+                scope.launch {
+                    try {
+                        val chapter = checkNotNull(context.appGraph.getChapter.await(id))
+                        saveDownloadedChapter(context, successState.manga, successState.source, chapter, enhanced, uri)
+                        context.toast(MR.strings.reader_export_saved)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        logcat(LogPriority.WARN, error)
+                        context.toast(MR.strings.reader_export_failed)
+                    }
+                }
+            }
+        }
         deleteDownload?.let { (chapter, enhanced) ->
             val title = if (enhanced) MR.strings.ai_delete_enhanced else MR.strings.ai_delete_original
             AlertDialog(
@@ -167,6 +194,23 @@ class MangaScreen(
             } else {
                 { items, action ->
                     when (action) {
+                        ChapterDownloadAction.START_WITH_BUBBLES -> {
+                            requestDownloadNotificationPermission()
+                            viewModel.downloadChaptersWithBubbles(items.map { it.chapter })
+                        }
+                        ChapterDownloadAction.PREPARE_ORIGINAL_BUBBLES, ChapterDownloadAction.PREPARE_AI_BUBBLES -> {
+                            requestDownloadNotificationPermission()
+                            val backend = context.appGraph.readerPreferences.bubbleBackend.get()
+                            val enhanced = action == ChapterDownloadAction.PREPARE_AI_BUBBLES
+                            items.forEach { BubblePreparationWorker.enqueue(context, it.id, enhanced, backend) }
+                            context.toast(MR.strings.reader_bubble_prepare_queued)
+                        }
+                        ChapterDownloadAction.SAVE_AI, ChapterDownloadAction.SAVE_ORIGINAL -> {
+                            val chapter = items.single().chapter
+                            saveId = chapter.id
+                            saveEnhanced = action == ChapterDownloadAction.SAVE_AI
+                            saveChapter.launch("${safeExportTitle(chapter.name)}.cbz")
+                        }
                         ChapterDownloadAction.SHARE_AI, ChapterDownloadAction.SHARE_ORIGINAL -> {
                             val chapter = items.single().chapter
                             val enhanced = action == ChapterDownloadAction.SHARE_AI
@@ -238,6 +282,9 @@ class MangaScreen(
             onCoverClicked = viewModel::showCoverDialog,
             onExportClicked = {
                 navigator.push(EreaderExportScreen(mangaId, successState.selectedChapters.map { it.id }))
+            }.takeUnless { successState.source.isLocalOrStub() },
+            onSaveSeriesClicked = {
+                navigator.push(EreaderExportScreen(mangaId, nativeOnly = true))
             }.takeUnless { successState.source.isLocalOrStub() },
             onShareClicked = { shareManga(context, viewModel.manga, viewModel.source) }.takeIf { isHttpSource },
             onDownloadActionClicked = if (successState.source.isLocalOrStub()) {

@@ -1,25 +1,36 @@
 package eu.kanade.presentation.reader
 
 import android.graphics.Bitmap
-import android.graphics.PointF
+import android.graphics.RectF
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -28,8 +39,10 @@ import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBox
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleCutout
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleLayout
+import eu.kanade.tachiyomi.ui.reader.bubble.BubblePreparationWindow
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleZoomAnalyzer
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleZoomState
+import eu.kanade.tachiyomi.ui.reader.bubble.PreparedBubbleChapter
 import eu.kanade.tachiyomi.ui.reader.bubble.makeBubbleCutout
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -37,6 +50,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.KeyboardArrowLeft
+import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
 import okio.BufferedSource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
@@ -52,15 +68,22 @@ internal fun ReaderBubbleZoom(
     rightToLeft: Boolean,
     moving: Boolean,
     zoomLevel: ReaderPreferences.BubbleZoomLevel,
+    preparation: ReaderPreferences.BubblePreparation,
+    prepared: PreparedBubbleChapter?,
+    observationView: View,
     transform: (ReaderPage) -> ((BufferedSource) -> BufferedSource)?,
-    anchor: (ReaderPage, BubbleBox) -> PointF?,
+    bounds: (ReaderPage, BubbleBox) -> RectF?,
 ) {
     val page = state.page ?: return
     val backend = state.backend ?: return
     val pageStatus by page.statusFlow.collectAsState()
-    var analysis by remember(page, backend, rightToLeft) { mutableStateOf<BubbleZoomPage?>(null) }
+    val chapter = page.chapter
+    val planner = remember(chapter, backend, preparation) { BubblePreparationWindow() }
+    var queue by remember(planner) { mutableStateOf<List<Int>>(emptyList()) }
+    val currentTransform by rememberUpdatedState(transform)
+    var analysis by remember(page, backend, rightToLeft, prepared) { mutableStateOf<BubbleZoomPage?>(null) }
     var error by remember(page, backend) { mutableStateOf(false) }
-    LaunchedEffect(page, backend, rightToLeft, pageStatus, moving) {
+    LaunchedEffect(page, backend, rightToLeft, pageStatus, moving, prepared) {
         if (pageStatus is Page.State.Error) {
             error = true
             state.setResult(page, backend, 0)
@@ -68,12 +91,18 @@ internal fun ReaderBubbleZoom(
         if (pageStatus != Page.State.Ready || moving || analysis != null) return@LaunchedEffect
         error = false
         try {
-            val pageTransform = transform(page)
-            val bitmap = analyzer.loadPage(page, pageTransform)
-            val regions = analyzer.analyze(page, bitmap, backend, cacheResult = pageTransform == null)
-            val ordered = BubbleLayout.readingOrder(regions, rightToLeft)
-            analysis = BubbleZoomPage(bitmap, ordered)
-            state.setResult(page, backend, ordered.size)
+            val loaded = analyzer.loadPage(page, transform(page))
+            var published = false
+            try {
+                val regions =
+                    prepared?.regions(page.index, loaded.fingerprint) ?: analyzer.analyze(page, loaded, backend)
+                val ordered = BubbleLayout.readingOrder(regions, rightToLeft)
+                analysis = BubbleZoomPage(loaded.bitmap, ordered)
+                published = true
+                state.setResult(page, backend, ordered.size)
+            } finally {
+                if (!published) loaded.bitmap.recycle()
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (exception: Exception) {
@@ -84,6 +113,35 @@ internal fun ReaderBubbleZoom(
             logcat(LogPriority.WARN, exception) { "Bubble Zoom GPU runtime could not load" }
             error = true
             state.setResult(page, backend, 0)
+        }
+    }
+
+    LaunchedEffect(analysis, prepared, planner) {
+        if (analysis != null && prepared == null && preparation != ReaderPreferences.BubblePreparation.ON_DEMAND) {
+            val total = chapter.pages?.size ?: 0
+            planner.next(page.index, total, preparation.pages)?.let { queue = it }
+        }
+    }
+    LaunchedEffect(queue, prepared, backend, planner) {
+        if (prepared != null) return@LaunchedEffect
+        for (index in queue) {
+            val next = chapter.pages?.getOrNull(index) ?: continue
+            try {
+                val loaded = analyzer.loadPage(next, currentTransform(next))
+                try {
+                    analyzer.analyze(next, loaded, backend)
+                } finally {
+                    loaded.bitmap.recycle()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                logcat(LogPriority.WARN, error) { "Could not prepare a following Bubble Zoom page" }
+                if (backend == BubbleBackend.COMPANION) break
+            } catch (error: LinkageError) {
+                logcat(LogPriority.WARN, error) { "Unable to initialize Bubble Zoom runtime" }
+                break
+            }
         }
     }
 
@@ -100,10 +158,24 @@ internal fun ReaderBubbleZoom(
     val frame = cutout
     if (frame != null) {
         val image = remember(frame) { frame.bitmap.asImageBitmap() }
+        val currentBounds by rememberUpdatedState(bounds)
+        var projected by remember(page, frame) { mutableStateOf(bounds(page, frame.bounds)) }
+        DisposableEffect(observationView, page, frame) {
+            val observer = observationView.viewTreeObserver
+            val listener = ViewTreeObserver.OnPreDrawListener {
+                projected = currentBounds(page, frame.bounds)
+                true
+            }
+            observer.addOnPreDrawListener(listener)
+            onDispose {
+                if (observer.isAlive) observer.removeOnPreDrawListener(listener)
+            }
+        }
         Canvas(Modifier.fillMaxSize()) {
+            val pageBounds = projected ?: return@Canvas
             val inset = 16.dp.toPx()
             if (size.width <= inset * 2 || size.height <= inset * 2) return@Canvas
-            val preferredWidth = (frame.bounds.width * size.width * zoomLevel.magnification)
+            val preferredWidth = (pageBounds.width() * zoomLevel.magnification)
                 .coerceIn(size.width * zoomLevel.minWidthFraction, size.width * zoomLevel.maxWidthFraction)
             val scale = minOf(
                 preferredWidth / image.width,
@@ -113,12 +185,15 @@ internal fun ReaderBubbleZoom(
             )
             val width = (image.width * scale).roundToInt().coerceAtLeast(1)
             val height = (image.height * scale).roundToInt().coerceAtLeast(1)
-            val preferred = anchor(page, frame.bounds)
-            val x = ((preferred?.x ?: frame.bounds.centerX * size.width) - width / 2f)
-                .coerceIn(inset, (size.width - inset - width).coerceAtLeast(inset))
-            val y = ((preferred?.y ?: frame.bounds.centerY * size.height) - height / 2f)
-                .coerceIn(inset, (size.height - inset - height).coerceAtLeast(inset))
-            drawImage(image, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(width, height))
+            val x = pageBounds.centerX() - width / 2f
+            val y = pageBounds.centerY() - height / 2f
+            if (x + width > 0 && y + height > 0 && x < size.width && y < size.height) {
+                drawImage(
+                    image,
+                    dstOffset = IntOffset(x.roundToInt(), y.roundToInt()),
+                    dstSize = IntSize(width, height),
+                )
+            }
         }
     } else {
         val status = when {
@@ -142,6 +217,50 @@ internal fun ReaderBubbleZoom(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BubbleZoomTutorial(onDismiss: () -> Unit) {
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(12.dp)) {
+        Row(
+            Modifier.align(Alignment.Center).fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            listOf(
+                MaterialSymbols.Rounded.KeyboardArrowLeft to MR.strings.reader_bubble_hint_prev,
+                MaterialSymbols.Rounded.KeyboardArrowRight to MR.strings.reader_bubble_hint_next,
+            ).forEach { (arrow, label) ->
+                Surface(
+                    modifier = Modifier.weight(1f, fill = false),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                ) {
+                    Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(arrow, contentDescription = null)
+                        Text(
+                            stringResource(label),
+                            style = MaterialTheme.typography.labelMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Column(
+                Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(stringResource(MR.strings.reader_bubble_hint_menu), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_ok)) }
             }
         }
     }

@@ -1,9 +1,11 @@
 package eu.kanade.tachiyomi.ui.reader.bubble
 
+import kotlinx.serialization.Serializable
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+@Serializable
 internal data class BubbleBox(
     val left: Float,
     val top: Float,
@@ -47,8 +49,10 @@ internal data class BubbleBox(
     }
 }
 
+@Serializable
 internal enum class BubbleKind { PANEL, TEXT }
 
+@Serializable
 internal data class BubbleDetection(val kind: BubbleKind, val box: BubbleBox, val score: Float)
 
 internal object BubbleLayout {

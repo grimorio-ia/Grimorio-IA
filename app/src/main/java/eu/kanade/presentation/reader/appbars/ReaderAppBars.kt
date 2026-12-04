@@ -77,9 +77,7 @@ fun ReaderAppBars(
     onClickCropBorder: () -> Unit,
     onClickSettings: () -> Unit,
     bubbleZoomEnabled: Boolean = false,
-    bubbleZoomUsesPc: Boolean = false,
     onBubbleZoom: (() -> Unit)? = null,
-    onChangeBubbleZoomEngine: (() -> Unit)? = null,
 ) {
     val backgroundColor = MaterialTheme.colorScheme
         .surfaceColorAtElevation(3.dp)
@@ -103,9 +101,7 @@ fun ReaderAppBars(
                 bookmarked = bookmarked,
                 onToggleBookmarked = onToggleBookmarked,
                 bubbleZoomEnabled = bubbleZoomEnabled,
-                bubbleZoomUsesPc = bubbleZoomUsesPc,
                 onBubbleZoom = onBubbleZoom,
-                onChangeBubbleZoomEngine = onChangeBubbleZoomEngine,
                 onOpenReaderSettings = onClickSettings,
                 onOpenInWebView = onOpenInWebView,
                 onOpenInBrowser = onOpenInBrowser,

@@ -23,6 +23,7 @@ internal class DownloadPageLoader(
     private val source: Source,
     private val downloadManager: DownloadManager,
     private val downloadProvider: DownloadProvider,
+    private val enhancedOnly: Boolean? = null,
 ) : PageLoader() {
 
     private val context: Context by injectLazy()
@@ -33,13 +34,18 @@ internal class DownloadPageLoader(
 
     override suspend fun getPages(): List<ReaderPage> {
         val dbChapter = chapter.chapter
-        val enhanced = downloadProvider.findAiArchive(
-            manga.title,
-            dbChapter.name,
-            dbChapter.scanlator,
-            dbChapter.url,
-            source,
-        )
+        val enhanced = if (enhancedOnly == false) {
+            null
+        } else {
+            downloadProvider.findAiArchive(
+                manga.title,
+                dbChapter.name,
+                dbChapter.scanlator,
+                dbChapter.url,
+                source,
+            )
+        }
+        if (enhancedOnly == true) checkNotNull(enhanced) { "Enhanced chapter is unavailable" }
         val chapterPath = enhanced ?: downloadProvider.findChapterDir(
             dbChapter.name,
             dbChapter.scanlator,
@@ -48,6 +54,7 @@ internal class DownloadPageLoader(
             source,
         )
         chapter.isAiEnhanced = enhanced != null
+        chapter.bubbleDownloadRevision = chapterPath?.let { "${it.uri}|${it.length()}|${it.lastModified()}" }
         return if (chapterPath?.isFile == true) {
             getPagesFromArchive(chapterPath)
         } else {

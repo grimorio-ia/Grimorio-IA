@@ -86,6 +86,7 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
     var keepOriginal by remember { mutableStateOf(true) }
     var reuse by remember { mutableStateOf(true) }
     var wholeChapter by remember { mutableStateOf(false) }
+    var prepareBubbles by remember { mutableStateOf(false) }
     val outputFormats = if (remote) AiOutput.entries else AiOutput.localFormats
     val output = selectedOutput.takeIf { it in outputFormats } ?: AiOutput.JPEG
     val width = when {
@@ -147,6 +148,9 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
                     AiChoice(label, output == format) { selectedOutput = format }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                AiToggle(stringResource(MR.strings.reader_bubble_prepare_offline), prepareBubbles) {
+                    prepareBubbles = it
+                }
                 AiToggle(stringResource(MR.strings.ai_keep_originals), keepOriginal) { keepOriginal = it }
                 AiToggle(stringResource(MR.strings.ai_reuse), reuse) { reuse = it }
             }
@@ -164,6 +168,7 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
                             keepOriginal = keepOriginal,
                             reuse = reuse,
                             wholeChapter = remote && wholeChapter,
+                            prepareBubbles = prepareBubbles,
                         ),
                     )
                 },

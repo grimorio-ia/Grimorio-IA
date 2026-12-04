@@ -1590,6 +1590,10 @@ class ReaderViewModel(
         mutableState.update { it.copy(dialog = Dialog.AiSetup) }
     }
 
+    fun openBubbleZoomDialog() {
+        mutableState.update { it.copy(dialog = Dialog.BubbleZoomSetup) }
+    }
+
     fun closeDialog() {
         mutableState.update { it.copy(dialog = null) }
     }
@@ -1780,6 +1784,7 @@ class ReaderViewModel(
         data object Loading : Dialog
         data object Settings : Dialog
         data object AiSetup : Dialog
+        data object BubbleZoomSetup : Dialog
         data object ReadingModeSelect : Dialog
         data object OrientationModeSelect : Dialog
         data class PageActions(val page: ReaderPage) : Dialog

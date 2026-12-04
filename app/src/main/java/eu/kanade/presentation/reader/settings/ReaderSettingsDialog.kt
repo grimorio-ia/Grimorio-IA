@@ -24,12 +24,14 @@ fun ReaderSettingsDialog(
     onShowMenus: () -> Unit,
     onHideMenus: () -> Unit,
     viewModel: ReaderSettingsViewModel,
+    bubblesPrepared: Boolean = false,
 ) {
     val tabTitles = listOf(
         stringResource(MR.strings.pref_category_reading_mode),
         stringResource(MR.strings.pref_category_general),
         "AI",
         stringResource(MR.strings.custom_filter),
+        stringResource(MR.strings.reader_bubble_zoom),
     )
     val pagerState = rememberPagerState { tabTitles.size }
 
@@ -42,6 +44,7 @@ fun ReaderSettingsDialog(
             },
             tabTitles = tabTitles,
             pagerState = pagerState,
+            scrollTabs = true,
         ) { page ->
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
 
@@ -65,6 +68,7 @@ fun ReaderSettingsDialog(
                     1 -> GeneralPage(viewModel)
                     2 -> AiPage(viewModel)
                     3 -> ColorFilterPage(viewModel)
+                    4 -> BubbleZoomOptions(viewModel.preferences, bubblesPrepared)
                 }
             }
         }

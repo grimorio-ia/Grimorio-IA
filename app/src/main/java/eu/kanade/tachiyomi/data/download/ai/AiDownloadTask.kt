@@ -34,6 +34,7 @@ internal data class AiDownloadSettings(
     val reuse: Boolean = true,
     val localScale: LocalAiScale = LocalAiScale.X2,
     val wholeChapter: Boolean = false,
+    val prepareBubbles: Boolean = false,
 ) {
     val scale: Int get() = if (remote) model.companionScale else localScale.factor
 

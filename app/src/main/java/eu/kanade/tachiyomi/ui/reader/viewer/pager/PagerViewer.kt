@@ -106,7 +106,7 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         pager.tapListener = tap@{ event ->
             val viewPosition = IntArray(2)
             pager.getLocationOnScreen(viewPosition)
-            if (activity.onBubbleZoomTap((event.rawX - viewPosition[0]) / pager.width, ::nextBubbleZoomPage)) return@tap
+            if (activity.onBubbleZoomTap((event.rawX - viewPosition[0]) / pager.width, ::moveBubbleZoomPage)) return@tap
             val viewPositionRelativeToWindow = IntArray(2)
             pager.getLocationInWindow(viewPositionRelativeToWindow)
             val pos = PointF(
@@ -179,10 +179,12 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         ?.takeIf { config.dualPageSplit || config.dualPageRotateToFit }
         ?.let { it::processForBubbleZoom }
 
-    private fun nextBubbleZoomPage() {
-        val offset = if (this is R2LPagerViewer) -1 else 1
-        val index = pager.currentItem + offset
-        if (index in 0 until adapter.count) pager.setCurrentItem(index, config.usePageTransitions)
+    private fun moveBubbleZoomPage(forward: Boolean): Boolean {
+        val direction = if (this is R2LPagerViewer) -1 else 1
+        val index = pager.currentItem + if (forward) direction else -direction
+        if (index !in 0 until adapter.count) return false
+        pager.setCurrentItem(index, config.usePageTransitions)
+        return true
     }
 
     /**

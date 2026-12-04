@@ -44,6 +44,11 @@ import tachiyomi.presentation.core.util.secondaryItemAlpha
 enum class ChapterDownloadAction {
     START,
     START_NOW,
+    START_WITH_BUBBLES,
+    PREPARE_ORIGINAL_BUBBLES,
+    PREPARE_AI_BUBBLES,
+    SAVE_ORIGINAL,
+    SAVE_AI,
     AI,
     SHARE_AI,
     SHARE_ORIGINAL,
@@ -69,6 +74,7 @@ fun ChapterDownloadIndicator(
             enabled = enabled,
             modifier = modifier,
             onClick = onClick,
+            showOriginalActions = showOriginalActions,
         )
         Download.State.QUEUE, Download.State.DOWNLOADING -> DownloadingIndicator(
             enabled = enabled,
@@ -96,14 +102,18 @@ private fun NotDownloadedIndicator(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     onClick: (ChapterDownloadAction) -> Unit,
+    showOriginalActions: Boolean,
 ) {
+    var expanded by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
             .size(IconButtonTokens.StateLayerSize)
             .commonClickable(
                 enabled = enabled,
                 hapticFeedback = LocalHapticFeedback.current,
-                onLongClick = { onClick(ChapterDownloadAction.START_NOW) },
+                onLongClick = {
+                    if (showOriginalActions) expanded = true else onClick(ChapterDownloadAction.START_NOW)
+                },
                 onClick = { onClick(ChapterDownloadAction.START) },
             )
             .secondaryItemAlpha(),
@@ -115,6 +125,22 @@ private fun NotDownloadedIndicator(
             modifier = Modifier.size(IndicatorSize),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (showOriginalActions) {
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                listOf(
+                    MR.strings.manga_download to ChapterDownloadAction.START_NOW,
+                    MR.strings.reader_bubble_download_and_prepare to ChapterDownloadAction.START_WITH_BUBBLES,
+                ).forEach { (label, action) ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(label)) },
+                        onClick = {
+                            expanded = false
+                            onClick(action)
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -227,6 +253,8 @@ private fun DownloadedIndicator(
                 listOf(
                     MR.strings.reader_export_original to ChapterDownloadAction.EXPORT_ORIGINAL,
                     MR.strings.ai_share_original to ChapterDownloadAction.SHARE_ORIGINAL,
+                    MR.strings.reader_export_save_cbz to ChapterDownloadAction.SAVE_ORIGINAL,
+                    MR.strings.reader_bubble_prepare_offline to ChapterDownloadAction.PREPARE_ORIGINAL_BUBBLES,
                     MR.strings.ai_delete_original to ChapterDownloadAction.DELETE_ORIGINAL,
                 )
             } else {

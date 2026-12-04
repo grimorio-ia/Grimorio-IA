@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.setting
 import android.os.Build
 import androidx.compose.ui.graphics.BlendMode
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getEnum
@@ -96,7 +97,12 @@ class ReaderPreferences(
 
     val upscalePagesX2: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_ai_x4", false)
     val aiButtonSetupComplete: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_ai_button_setup", false)
-    val bubbleZoomHintSeen: Preference<Boolean> = preferenceStore.getBoolean("reader_bubble_zoom_hint_seen", false)
+    val bubbleZoomHintSeen: Preference<Boolean> = preferenceStore.getBoolean(
+        "reader_bubble_zoom_navigation_hint_seen",
+        false,
+    )
+    internal val bubbleBackend = preferenceStore.getEnum("reader_bubble_backend", BubbleBackend.LOCAL_GPU)
+    internal val bubblePreparation = preferenceStore.getEnum("reader_bubble_preparation", BubblePreparation.ON_DEMAND)
     val bubbleZoomLevel: Preference<BubbleZoomLevel> =
         preferenceStore.getEnum("pref_reader_bubble_zoom_level", BubbleZoomLevel.STANDARD)
     val aiBackendMode: Preference<AiBackendMode> = preferenceStore.getEnum("pref_reader_ai_backend", AiBackendMode.GPU)
@@ -345,6 +351,14 @@ class ReaderPreferences(
             descriptionRes = MR.strings.reader_ai_remote_chapter_mode_parallel_summary,
             requestValue = "parallel",
         ),
+    }
+
+    internal enum class BubblePreparation(val pages: Int?) {
+        ON_DEMAND(0),
+        FOUR(4),
+        EIGHT(8),
+        SIXTEEN(16),
+        CHAPTER(null),
     }
 
     enum class BubbleZoomLevel(

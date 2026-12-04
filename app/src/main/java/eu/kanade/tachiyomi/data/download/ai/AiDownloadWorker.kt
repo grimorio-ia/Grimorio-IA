@@ -15,6 +15,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
+import eu.kanade.tachiyomi.ui.reader.bubble.BubblePreparationWorker
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import kotlinx.coroutines.CancellationException
@@ -26,8 +28,10 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
 import mihon.app.di.appGraph
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.util.concurrent.TimeUnit
 
@@ -92,6 +96,21 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
         val work = async {
             try {
                 val originalAvailable = downloader.download(task)
+                if (task.settings.prepareBubbles) {
+                    val backend = if (task.settings.remote) BubbleBackend.COMPANION else BubbleBackend.LOCAL_GPU
+                    runCatching {
+                        BubblePreparationWorker.enqueue(
+                            applicationContext,
+                            task.chapterId,
+                            enhanced = true,
+                            backend = backend,
+                        )
+                    }.onFailure { error ->
+                        logcat(LogPriority.WARN, error) {
+                            "Could not enqueue Bubble Zoom preparation"
+                        }
+                    }
+                }
                 queue.finish(task, AiTaskState.COMPLETE, originalAvailable = originalAvailable)
             } catch (e: CancellationException) {
                 throw e

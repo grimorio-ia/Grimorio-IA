@@ -33,7 +33,6 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
     val remoteAiDirectDownload by viewModel.preferences.remoteAiDirectDownload.collectAsState()
     val remoteAiInternetAccess by viewModel.preferences.remoteAiInternetAccess.collectAsState()
     val localAiPrefetchMode by viewModel.preferences.localAiPrefetchMode.collectAsState()
-    val bubbleZoomLevel by viewModel.preferences.bubbleZoomLevel.collectAsState()
     val internetStatus = rememberRemoteAiInternetStatus(viewModel.preferences)
     val aiBackendMode = ReaderPreferences.normalizeAiBackendMode(rawAiBackendMode)
     val remoteAiStatus = remoteAiServerStatusText(
@@ -50,16 +49,6 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
         checked = upscaleEnabled,
         onClick = { viewModel.setUpscaleEnabled(!upscaleEnabled) },
     )
-
-    SettingsChipRow(MR.strings.reader_bubble_zoom_level) {
-        ReaderPreferences.BubbleZoomLevel.entries.forEach { level ->
-            FilterChip(
-                selected = bubbleZoomLevel == level,
-                onClick = { viewModel.preferences.bubbleZoomLevel.set(level) },
-                label = { Text(stringResource(level.titleRes)) },
-            )
-        }
-    }
 
     AiBackendSelector(
         selectedMode = aiBackendMode,

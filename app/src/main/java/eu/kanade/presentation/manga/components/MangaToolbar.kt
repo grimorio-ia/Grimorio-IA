@@ -20,6 +20,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.FlipToBack
+import mihon.icons.materialsymbols.rounded.Save
 import mihon.icons.materialsymbols.rounded.SelectAll
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -32,6 +33,7 @@ fun MangaToolbar(
     navigateUp: () -> Unit,
     onClickFilter: () -> Unit,
     onClickExport: (() -> Unit)?,
+    onClickSaveSeries: (() -> Unit)?,
     onClickShare: (() -> Unit)?,
     onClickDownload: ((DownloadAction) -> Unit)?,
     onClickEditCategory: (() -> Unit)?,
@@ -79,7 +81,13 @@ fun MangaToolbar(
             AppBarActions(
                 actions = buildList {
                     onClickExport?.let { export ->
-                        add(AppBar.OverflowAction(title = stringResource(MR.strings.reader_export), onClick = export))
+                        add(
+                            AppBar.Action(
+                                title = stringResource(MR.strings.reader_export),
+                                icon = MaterialSymbols.Rounded.Save,
+                                onClick = export,
+                            ),
+                        )
                     }
                     if (isActionMode) {
                         add(
@@ -134,6 +142,14 @@ fun MangaToolbar(
                             AppBar.OverflowAction(
                                 title = stringResource(MR.strings.action_migrate),
                                 onClick = onClickMigrate,
+                            ),
+                        )
+                    }
+                    onClickSaveSeries?.let { save ->
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(MR.strings.reader_export_save_series),
+                                onClick = save,
                             ),
                         )
                     }

@@ -10,23 +10,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -37,8 +44,13 @@ import dev.nooir.bridge.ExportFormat
 import dev.nooir.bridge.NooirDeviceProfiles
 import dev.nooir.mangabridge.MangaConversionOptions
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.download.ai.AiTaskState
 import eu.kanade.tachiyomi.data.download.ai.copyToChecked
+import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.ui.download.AiDownloadDialog
+import eu.kanade.tachiyomi.ui.download.rememberDownloadNotificationPermission
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
@@ -46,8 +58,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import mihon.app.di.appGraph
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -57,6 +72,7 @@ internal class EreaderExportScreen(
     private val mangaId: Long? = null,
     private val chapterIds: List<Long> = emptyList(),
     private val initialSource: ChapterExportSource = ChapterExportSource.ORIGINAL,
+    private val nativeOnly: Boolean = false,
 ) : Screen() {
 
     @Composable
@@ -64,6 +80,10 @@ internal class EreaderExportScreen(
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
         val scope = rememberCoroutineScope()
+        val graph = context.appGraph
+        val requestNotifications = rememberDownloadNotificationPermission()
+        val queuedDownloads by graph.downloadManager.queueState.collectAsState()
+        val aiTasks by graph.aiDownloadQueue.tasks.collectAsState()
         val prefs = remember { context.getSharedPreferences("ereader_export", 0) }
         var edition by remember { mutableStateOf(initialSource) }
         var imported by remember { mutableStateOf(emptyList<Uri>()) }
@@ -79,7 +99,11 @@ internal class EreaderExportScreen(
         var panelMode by remember { mutableStateOf("OFF") }
         var includeFullPage by remember { mutableStateOf(false) }
         var dither by remember { mutableStateOf(false) }
-        var allowPartial by remember { mutableStateOf(false) }
+        var allowPartial by remember(edition, imported) { mutableStateOf(false) }
+        var advanced by remember { mutableStateOf(false) }
+        var showMissing by remember { mutableStateOf(false) }
+        var aiSetup by remember { mutableStateOf<List<Chapter>>(emptyList()) }
+        var refreshAvailability by remember { mutableIntStateOf(0) }
         var picker by remember { mutableStateOf(false) }
         var custom by remember { mutableStateOf(false) }
         var loading by remember { mutableStateOf(false) }
@@ -115,7 +139,10 @@ internal class EreaderExportScreen(
         val uiError = stringResource(MR.strings.reader_export_failed)
         val saved = stringResource(MR.strings.reader_export_saved)
         val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
-            if (files.isNotEmpty()) imported = files
+            if (files.isNotEmpty()) {
+                book = null
+                imported = files
+            }
         }
         val saveLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument(result?.second?.mime ?: "application/octet-stream"),
@@ -138,17 +165,54 @@ internal class EreaderExportScreen(
                 }
             }
         }
-        LaunchedEffect(mangaId, edition, imported) {
-            book = null
-            result = null
+        val folderFailure = stringResource(MR.strings.reader_export_save_folder_failed)
+        val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            val chosen = book
+            if (uri != null && chosen != null && job == null) {
+                val source = edition
+                progress = 0 to chosen.chapters.size
+                job = scope.launch {
+                    try {
+                        saveDownloadedSeries(context, chosen, source, chapterIds, uri) { current, total ->
+                            progress =
+                                current to total
+                        }
+                        context.toast(saved)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        context.toast(folderFailure)
+                    } finally {
+                        job = null
+                    }
+                }
+            }
+        }
+        val terminalAi = aiTasks.filter { it.mangaId == mangaId && it.state == AiTaskState.COMPLETE }.map { it.id }
+        val normalQueueIds = queuedDownloads.filter { it.manga.id == mangaId }.map { it.chapter.id }
+        LaunchedEffect(mangaId, edition) {
+            if (mangaId != null && edition == ChapterExportSource.ORIGINAL) {
+                graph.downloadManager.statusFlow().collect { item ->
+                    if (item.manga.id == mangaId &&
+                        (item.status == Download.State.DOWNLOADED || item.status == Download.State.ERROR)
+                    ) {
+                        refreshAvailability++
+                    }
+                }
+            }
+        }
+        LaunchedEffect(mangaId, edition, imported, refreshAvailability, terminalAi, normalQueueIds) {
             failure = false
-            allowPartial = false
-            loading = mangaId != null || imported.isNotEmpty()
+            loading = book == null && (mangaId != null || imported.isNotEmpty())
             try {
-                book = when {
+                val updated = when {
                     mangaId != null -> loadExportBook(context, mangaId, chapterIds, edition)
                     imported.isNotEmpty() -> loadImportedExport(context, imported)
                     else -> null
+                }
+                if (updated != book) {
+                    result = null
+                    book = updated
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -158,6 +222,13 @@ internal class EreaderExportScreen(
                 loading = false
             }
         }
+        LaunchedEffect(
+            profileId, format, keepColor, crop, split, webtoon, rtl, landscape, panelMode, includeFullPage, dither,
+        ) {
+            result = null
+            preview = null
+        }
+
         fun choose(device: String) {
             profileId = device
             prefs.edit().putString("profile", device).apply()
@@ -168,7 +239,9 @@ internal class EreaderExportScreen(
         Scaffold(
             topBar = { scrollBehavior ->
                 AppBar(
-                    title = stringResource(MR.strings.reader_export),
+                    title = stringResource(
+                        if (nativeOnly) MR.strings.reader_export_save_series else MR.strings.reader_export,
+                    ),
                     navigateUp = navigator::pop,
                     scrollBehavior = scrollBehavior,
                 )
@@ -177,7 +250,7 @@ internal class EreaderExportScreen(
             LazyColumn(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 contentPadding = padding,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 item {
                     if (mangaId == null) {
@@ -185,40 +258,148 @@ internal class EreaderExportScreen(
                             Text(stringResource(MR.strings.reader_export_import))
                         }
                     } else {
-                        Row {
-                            TextButton(
-                                onClick = { edition = ChapterExportSource.ORIGINAL },
-                                enabled = job == null && edition != ChapterExportSource.ORIGINAL,
-                            ) { Text(stringResource(MR.strings.reader_export_original)) }
-                            TextButton(
-                                onClick = { edition = ChapterExportSource.AI },
-                                enabled = job == null && edition != ChapterExportSource.AI,
-                            ) { Text(stringResource(MR.strings.reader_export_ai)) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChapterExportSource.entries.forEach { source ->
+                                FilterChip(
+                                    selected = edition == source,
+                                    enabled = job == null,
+                                    onClick = {
+                                        if (edition != source) {
+                                            book = null
+                                            edition = source
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            stringResource(
+                                                if (source ==
+                                                    ChapterExportSource.ORIGINAL
+                                                ) {
+                                                    MR.strings.reader_export_original
+                                                } else {
+                                                    MR.strings.reader_export_ai
+                                                },
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (book != null) {
-                        Text(stringResource(MR.strings.reader_export_chapter_count, book?.chapters?.size ?: 0))
-                        if (book?.chapters?.any { it.isAi } == true) {
-                            Text(stringResource(MR.strings.reader_export_includes_ai))
+                    book?.let { selected ->
+                        val ready = selected.chapters.size
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        ) {
+                            selected.manga?.let { manga -> MangaCover.Book(manga, Modifier.width(48.dp)) }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(selected.metadata.title, style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    stringResource(
+                                        MR.strings.reader_export_chapters_ready,
+                                        ready,
+                                        ready + selected.missing.size,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                        book?.missing?.takeIf { it.isNotEmpty() }?.let { missing ->
-                            Text(stringResource(MR.strings.reader_export_missing_count, missing.size))
-                            missing.take(4).forEach { Text(it) }
-                            ExportToggle(
-                                stringResource(MR.strings.reader_export_available_only),
-                                allowPartial,
-                                job == null,
-                            ) { allowPartial = it }
+                        if (selected.missing.isNotEmpty()) {
+                            val pendingIds = if (edition == ChapterExportSource.ORIGINAL) {
+                                queuedDownloads.filter {
+                                    it.status == Download.State.QUEUE || it.status == Download.State.DOWNLOADING
+                                }.mapTo(hashSetOf()) { it.chapter.id }
+                            } else {
+                                aiTasks.filter {
+                                    it.state in listOf(AiTaskState.QUEUED, AiTaskState.WAITING, AiTaskState.PAUSED)
+                                }.mapTo(hashSetOf()) { it.chapterId }
+                            }
+                            val toQueue = selected.missing.filterNot { it.id in pendingIds }
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                                    Text(
+                                        stringResource(MR.strings.reader_export_missing_count, selected.missing.size),
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    if (toQueue.size != selected.missing.size) {
+                                        Text(stringResource(MR.strings.reader_export_download_pending))
+                                    }
+                                    TextButton(onClick = { showMissing = true }) {
+                                        Text(stringResource(MR.strings.reader_export_show_missing))
+                                    }
+                                    if (toQueue.isNotEmpty() && selected.manga != null) {
+                                        Button(
+                                            enabled = job == null,
+                                            onClick = {
+                                                if (edition == ChapterExportSource.AI) {
+                                                    aiSetup = toQueue
+                                                } else {
+                                                    requestNotifications()
+                                                    scope.launch {
+                                                        graph.downloadManager.downloadChapters(selected.manga, toQueue)
+                                                        graph.downloadManager.startDownloads()
+                                                    }
+                                                }
+                                            },
+                                        ) {
+                                            val action = if (edition == ChapterExportSource.ORIGINAL) {
+                                                MR.strings.reader_export_download_missing
+                                            } else {
+                                                MR.strings.reader_export_prepare_missing
+                                            }
+                                            Text(stringResource(action, toQueue.size))
+                                        }
+                                    }
+                                    if (ready > 0) {
+                                        ExportToggle(
+                                            stringResource(MR.strings.reader_export_available_only),
+                                            allowPartial,
+                                            job == null,
+                                        ) { allowPartial = it }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
+                if (nativeOnly) {
+                    item {
+                        val selected = book
+                        if (job != null) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text(stringResource(MR.strings.reader_export_progress, progress.first, progress.second))
+                            TextButton(onClick = { job?.cancel() }) { Text(stringResource(MR.strings.action_cancel)) }
+                        } else {
+                            Button(
+                                onClick = { folderLauncher.launch(null) },
+                                enabled =
+                                selected?.chapters?.isNotEmpty() == true &&
+                                    (selected.missing.isEmpty() || allowPartial),
+                            ) { Text(stringResource(MR.strings.reader_export_save_series)) }
+                        }
+                        if (failure) Text(uiError)
+                    }
+                    return@LazyColumn
+                }
                 item {
+                    Text(
+                        stringResource(MR.strings.reader_export_device_details),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                     TextButton(onClick = { picker = true }, enabled = job == null) {
                         Text(profile?.name ?: stringResource(MR.strings.reader_export_device))
                     }
                     profile ?: return@item
                     Text(stringResource(MR.strings.reader_export_dimensions, profile.width, profile.height))
+                    resolved?.let { Text(exportFormatLabel(it), style = MaterialTheme.typography.labelLarge) }
                     val colorWidth = profile.colorWidth
                     val colorHeight = profile.colorHeight
                     if (colorWidth != null && colorHeight != null) {
@@ -250,15 +431,27 @@ internal class EreaderExportScreen(
                     Column {
                         ExportFormat.entries.filter {
                             it != ExportFormat.AUTO && profile.accepts(it)
-                        }.forEach { option ->
-                            TextButton(
-                                enabled = job == null && option != format,
-                                onClick = { format = option },
-                            ) { Text(exportFormatLabel(option)) }
+                        }.chunked(3).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { option ->
+                                    FilterChip(
+                                        enabled = job == null,
+                                        selected = option == format,
+                                        onClick = { format = option },
+                                        label = { Text(exportFormatLabel(option)) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 item {
+                    FilterChip(
+                        selected = advanced,
+                        onClick = { advanced = !advanced },
+                        label = { Text(stringResource(MR.strings.reader_export_advanced)) },
+                    )
+                    if (!advanced) return@item
                     if (canUseColor) {
                         ExportToggle(stringResource(MR.strings.reader_export_keep_color), keepColor, job == null) {
                             keepColor = it
@@ -386,6 +579,41 @@ internal class EreaderExportScreen(
             }
         }
 
+        if (aiSetup.isNotEmpty()) {
+            AiDownloadDialog(
+                count = aiSetup.size,
+                onDismiss = { aiSetup = emptyList() },
+                onSubmit = { settings ->
+                    val selected = aiSetup
+                    val manga = book?.manga
+                    aiSetup = emptyList()
+                    if (manga != null) {
+                        requestNotifications()
+                        scope.launch(Dispatchers.IO) {
+                            val ids = selected.mapTo(hashSetOf()) { it.id }
+                            graph.aiDownloadQueue.tasks.value.filter {
+                                it.chapterId in ids && it.state == AiTaskState.FAILED
+                            }.forEach { graph.aiDownloadQueue.remove(it.id) }
+                            graph.aiDownloadQueue.enqueue(manga, selected, settings)
+                        }
+                    }
+                },
+            )
+        }
+        if (showMissing) {
+            AlertDialog(
+                onDismissRequest = { showMissing = false },
+                title = { Text(stringResource(MR.strings.reader_export_show_missing)) },
+                text = {
+                    LazyColumn(Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(book?.missing.orEmpty(), key = { it.id }) { Text(it.name) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showMissing = false }) { Text(stringResource(MR.strings.action_ok)) }
+                },
+            )
+        }
         preview?.let { image ->
             AlertDialog(
                 onDismissRequest = { preview = null },

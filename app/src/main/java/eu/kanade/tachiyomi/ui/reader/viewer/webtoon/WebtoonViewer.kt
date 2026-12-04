@@ -122,7 +122,7 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
             recycler.getLocationOnScreen(viewPosition)
             if (activity.onBubbleZoomTap(
                     (event.rawX - viewPosition[0]) / recycler.width,
-                    ::nextBubbleZoomPage,
+                    ::moveBubbleZoomPage,
                 )
             ) {
                 return@tap
@@ -295,12 +295,13 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
         ?.takeIf { config.dualPageSplit || config.dualPageRotateToFit }
         ?.let { it::process }
 
-    private fun nextBubbleZoomPage() {
-        val item = currentPage ?: return
+    private fun moveBubbleZoomPage(forward: Boolean): Boolean {
+        val item = currentPage ?: return false
         val position = adapter.items.indexOf(item)
-        if (position >= 0 && position + 1 < adapter.itemCount) {
-            layoutManager.scrollToPositionWithOffset(position + 1, 0)
-        }
+        val target = position + if (forward) 1 else -1
+        if (position < 0 || target !in 0 until adapter.itemCount) return false
+        layoutManager.scrollToPositionWithOffset(target, 0)
+        return true
     }
 
     fun onScrolled(pos: Int? = null) {

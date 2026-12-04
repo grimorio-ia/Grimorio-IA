@@ -107,6 +107,7 @@ fun MangaScreen(
 
     // For top action menu
     onExportClicked: (() -> Unit)?,
+    onSaveSeriesClicked: (() -> Unit)?,
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
@@ -158,6 +159,7 @@ fun MangaScreen(
             onSearch = onSearch,
             onCoverClicked = onCoverClicked,
             onExportClicked = onExportClicked,
+            onSaveSeriesClicked = onSaveSeriesClicked,
             onShareClicked = onShareClicked,
             onDownloadActionClicked = onDownloadActionClicked,
             onEditCategoryClicked = onEditCategoryClicked,
@@ -196,6 +198,7 @@ fun MangaScreen(
             onSearch = onSearch,
             onCoverClicked = onCoverClicked,
             onExportClicked = onExportClicked,
+            onSaveSeriesClicked = onSaveSeriesClicked,
             onShareClicked = onShareClicked,
             onDownloadActionClicked = onDownloadActionClicked,
             onEditCategoryClicked = onEditCategoryClicked,
@@ -244,6 +247,7 @@ private fun MangaScreenSmallImpl(
 
     // For top action menu
     onExportClicked: (() -> Unit)?,
+    onSaveSeriesClicked: (() -> Unit)?,
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
@@ -301,6 +305,7 @@ private fun MangaScreenSmallImpl(
                 navigateUp = navigateUp,
                 onClickFilter = onFilterClicked,
                 onClickExport = onExportClicked,
+                onClickSaveSeries = onSaveSeriesClicked,
                 onClickShare = onShareClicked,
                 onClickDownload = onDownloadActionClicked,
                 onClickEditCategory = onEditCategoryClicked,
@@ -478,6 +483,7 @@ fun MangaScreenLargeImpl(
 
     // For top action menu
     onExportClicked: (() -> Unit)?,
+    onSaveSeriesClicked: (() -> Unit)?,
     onShareClicked: (() -> Unit)?,
     onDownloadActionClicked: ((DownloadAction) -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
@@ -528,6 +534,7 @@ fun MangaScreenLargeImpl(
                 navigateUp = navigateUp,
                 onClickFilter = onFilterButtonClicked,
                 onClickExport = onExportClicked,
+                onClickSaveSeries = onSaveSeriesClicked,
                 onClickShare = onShareClicked,
                 onClickDownload = onDownloadActionClicked,
                 onClickEditCategory = onEditCategoryClicked,

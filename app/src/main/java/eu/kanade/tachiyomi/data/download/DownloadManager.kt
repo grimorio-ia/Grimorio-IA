@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
@@ -144,6 +145,11 @@ class DownloadManager(
      * @param chapters the list of chapters to enqueue.
      * @param autoStart whether to start the downloader after enqueing the chapters.
      */
+    internal suspend fun downloadChaptersWithBubbles(manga: Manga, chapters: List<Chapter>, backend: BubbleBackend) {
+        downloader.queueChapters(manga, chapters, autoStart = false, bubbleBackend = backend)
+        startDownloads()
+    }
+
     suspend fun downloadChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean = true) {
         if (downloader.queueChapters(manga, chapters, autoStart)) {
             startDownloads()

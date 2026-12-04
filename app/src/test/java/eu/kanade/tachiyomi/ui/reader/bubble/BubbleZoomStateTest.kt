@@ -23,6 +23,39 @@ class BubbleZoomStateTest {
     }
 
     @Test
+    fun `retreat moves to the last balloon on the preceding page`() {
+        val origin = ReaderPage(1)
+        val previous = ReaderPage(0)
+        val state = BubbleZoomState()
+        state.selectBackend(BubbleBackend.LOCAL_GPU)
+        state.selectPage(origin)
+        state.setResult(origin, BubbleBackend.LOCAL_GPU, 2)
+        assertTrue(state.advance())
+        state.retreat { error("The previous balloon is on the current page") }
+        assertEquals(0, state.index)
+        state.retreat {
+            state.selectPage(previous)
+            true
+        }
+        state.setResult(previous, BubbleBackend.LOCAL_GPU, 3)
+        assertEquals(2, state.index)
+    }
+
+    @Test
+    fun `retreat at start of book does not change the next page starting point`() {
+        val origin = ReaderPage(0)
+        val next = ReaderPage(1)
+        val state = BubbleZoomState()
+        state.selectBackend(BubbleBackend.LOCAL_GPU)
+        state.selectPage(origin)
+        state.setResult(origin, BubbleBackend.LOCAL_GPU, 1)
+        state.retreat { false }
+        state.selectPage(next)
+        state.setResult(next, BubbleBackend.LOCAL_GPU, 4)
+        assertEquals(0, state.index)
+    }
+
+    @Test
     fun `switching the page or engine ignores results from the old analysis`() {
         val first = ReaderPage(0)
         val second = ReaderPage(1)
