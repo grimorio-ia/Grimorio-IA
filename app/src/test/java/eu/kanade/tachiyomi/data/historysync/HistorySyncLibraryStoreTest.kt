@@ -7,6 +7,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,8 +33,8 @@ class HistorySyncLibraryStoreTest {
         every { source.getChapterUrl(any()) } answers { "https://mangabuff.ru" + firstArg<SChapter>().url }
     }
     private val sourceManager = mockk<SourceManager>().also { manager ->
-        every { manager.isInitialized } returns MutableStateFlow(true)
-        every { manager.get(any<Long>()) } answers { if (firstArg<Long>() == 123L) provider else null }
+        coEvery { manager.getAll() } returns emptyList()
+        coEvery { manager.get(any<Long>()) } answers { if (firstArg<Long>() == 123L) provider else null }
     }
     private var clock = 1_000L
     private val store = HistorySyncLocalStore(database, sourceManager) { clock }

@@ -44,6 +44,8 @@ import tachiyomi.presentation.core.util.secondaryItemAlpha
 enum class ChapterDownloadAction {
     START,
     START_NOW,
+    AI,
+    SHARE_AI,
     CANCEL,
     DELETE,
 }

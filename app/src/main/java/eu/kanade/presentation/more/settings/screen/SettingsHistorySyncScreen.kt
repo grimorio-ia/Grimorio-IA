@@ -72,8 +72,7 @@ object SettingsHistorySyncScreen : SearchableSettings {
             ),
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(MR.strings.history_sync_now),
-                enabled = enabled && status.phase != HistorySyncManager.Phase.SYNCING,
-                onClick = manager::requestSync,
+                onClick = (manager::requestSync).takeIf { enabled && status.phase != HistorySyncManager.Phase.SYNCING },
             ),
             Preference.PreferenceItem.InfoPreference(
                 when (status.phase) {

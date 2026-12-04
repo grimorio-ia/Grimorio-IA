@@ -4,11 +4,13 @@ import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.source.online.HttpSource
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import org.junit.jupiter.api.AfterEach
@@ -32,8 +34,8 @@ class HistorySyncLocalStoreTest {
     private val database = DatabaseBindings.providesDatabase(driver)
     private val sourceReady = MutableStateFlow(true)
     private val sourceManager = mockk<SourceManager>().also { manager ->
-        every { manager.get(any<Long>()) } returns null
-        every { manager.isInitialized } returns sourceReady
+        coEvery { manager.get(any<Long>()) } returns null
+        coEvery { manager.getAll() } coAnswers { sourceReady.first { it }; emptyList() }
     }
     private val store = HistorySyncLocalStore(database, sourceManager)
     private val remoteDevice = "ffffffff-ffff-4fff-8fff-ffffffffffff"
@@ -412,7 +414,7 @@ class HistorySyncLocalStoreTest {
         every { source.baseUrl } returns "https://a.zazaza.me"
         every { source.getMangaUrl(any()) } returns "https://a.zazaza.me/title"
         every { source.getChapterUrl(any()) } returns "https://a.zazaza.me/title/vol1/2?d=fixture_token&mtr=true"
-        every { sourceManager.get(123) } returns source
+        coEvery { sourceManager.get(123) } returns source
     }
 
     private fun groupLeRemote(query: String = "d=fixture_token&mtr=true"): HistorySyncDocument {

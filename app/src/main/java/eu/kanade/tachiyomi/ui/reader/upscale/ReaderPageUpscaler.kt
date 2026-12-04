@@ -347,7 +347,7 @@ class ReaderPageUpscaler(
         val firstPage = pages.first()
         val chapter = firstPage.chapter.chapter
         val chapterId = chapter.id ?: return
-        val mangaId = chapter.manga_id ?: 0L
+        val mangaId = chapter.mangaId ?: 0L
         val cacheTargets = pages.map { page ->
             val cacheFile = cacheFile(page, remoteConfig)
             ChapterCacheTarget(
@@ -465,7 +465,7 @@ class ReaderPageUpscaler(
         val firstPage = pages.first()
         val chapter = firstPage.chapter.chapter
         val chapterId = chapter.id ?: return
-        val mangaId = chapter.manga_id ?: 0L
+        val mangaId = chapter.mangaId ?: 0L
         val jobKey = buildRemoteChapterJobKey(
             mangaId = mangaId,
             chapterId = chapterId,
@@ -613,7 +613,7 @@ class ReaderPageUpscaler(
         remoteConfig: ReaderPreferences.RemoteAiConfig = currentRemoteConfig(),
     ): File {
         val chapter = page.chapter.chapter
-        val mangaId = chapter.manga_id ?: 0L
+        val mangaId = chapter.mangaId ?: 0L
         val chapterId = chapter.id ?: 0L
         val pageRole = if (page is InsertPage) "insert" else "base"
         val backendMode = ReaderPreferences.normalizeAiBackendMode(readerPreferences.aiBackendMode.get())
@@ -786,7 +786,7 @@ class ReaderPageUpscaler(
         val firstTarget = pendingTargets.first()
         val chapter = firstTarget.page.chapter.chapter
         val chapterId = chapter.id ?: return null
-        val mangaId = chapter.manga_id ?: 0L
+        val mangaId = chapter.mangaId ?: 0L
         val chapterJobKey = buildRemoteChapterJobKey(
             mangaId = mangaId,
             chapterId = chapterId,
@@ -1135,7 +1135,7 @@ class ReaderPageUpscaler(
     private fun hasActiveWholeChapterJob(page: ReaderPage): Boolean {
         val chapter = page.chapter.chapter
         val chapterId = chapter.id ?: return false
-        val mangaId = chapter.manga_id ?: 0L
+        val mangaId = chapter.mangaId ?: 0L
         val jobKey = buildRemoteChapterJobKey(
             mangaId = mangaId,
             chapterId = chapterId,
@@ -1159,7 +1159,7 @@ class ReaderPageUpscaler(
     private fun pageRequestMetadata(page: ReaderPage): RemotePageUpscaler.PageRequestMetadata? {
         val chapter = page.chapter.chapter
         val chapterId = chapter.id ?: return null
-        val mangaId = chapter.manga_id ?: 0L
+        val mangaId = chapter.mangaId ?: 0L
         val jobKey = buildRemoteChapterJobKey(
             mangaId = mangaId,
             chapterId = chapterId,

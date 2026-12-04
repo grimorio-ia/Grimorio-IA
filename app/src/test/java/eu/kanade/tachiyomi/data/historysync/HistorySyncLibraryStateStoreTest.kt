@@ -37,8 +37,8 @@ class HistorySyncLibraryStateStoreTest {
         }
     }
     private val sources = mockk<SourceManager>().also { manager ->
-        every { manager.isInitialized } returns MutableStateFlow(true)
-        every { manager.get(any<Long>()) } answers { if (firstArg<Long>() == 123L) provider else null }
+        coEvery { manager.getAll() } returns emptyList()
+        coEvery { manager.get(any<Long>()) } answers { if (firstArg<Long>() == 123L) provider else null }
         every { manager.getAll() } returns listOf(provider)
     }
     private val peer = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -197,7 +197,7 @@ class HistorySyncLibraryStateStoreTest {
     fun `removal survives deleted title and missing source without raw URL leaks`() = runBlocking {
         manga(favorite = true)
         store.reconcile()
-        every { sources.get(any<Long>()) } returns null
+        coEvery { sources.get(any<Long>()) } returns null
         driver.execute(null, "UPDATE manga SET remote_url = '/private?secret=do-not-publish' WHERE id = 1", 0).await()
         driver.execute(null, "DELETE FROM manga WHERE id = 1", 0).await()
         val document = store.reconcile().document
@@ -415,7 +415,7 @@ class HistorySyncLibraryStateStoreTest {
     fun `new unresolved route never borrows the previous portable binding`() = runBlocking {
         manga(favorite = true)
         store.reconcile()
-        every { sources.get(any<Long>()) } returns null
+        coEvery { sources.get(any<Long>()) } returns null
         driver.execute(null, "UPDATE manga SET remote_url = '/new?provider_secret=private' WHERE id = 1", 0).await()
         val document = store.reconcile().document
         val records = requireNotNull(document.libraryState).records
@@ -426,10 +426,10 @@ class HistorySyncLibraryStateStoreTest {
 
     @Test
     fun `source installation promotes original decision while newer portable removal wins`() = runBlocking {
-        every { sources.get(any<Long>()) } returns null
+        coEvery { sources.get(any<Long>()) } returns null
         manga(favorite = true)
         val unresolved = requireNotNull(store.reconcile().document.libraryState).records.single()
-        every { sources.get(any<Long>()) } answers { if (firstArg<Long>() == 123L) provider else null }
+        coEvery { sources.get(any<Long>()) } answers { if (firstArg<Long>() == 123L) provider else null }
         val removed = remote(included = false)
         val promoted = requireNotNull(store.reconcile(listOf(removed), apply = true).document.libraryState)
         assertFalse(promoted.records.single { it.id == unresolved.id }.membership.included)
@@ -449,7 +449,7 @@ class HistorySyncLibraryStateStoreTest {
 
     @Test
     fun `foreign and unscoped opaque removals cannot overwrite a fresh devices reused native id`() = runBlocking {
-        every { sources.get(any<Long>()) } returns null
+        coEvery { sources.get(any<Long>()) } returns null
         manga(favorite = true)
         val foreign = listOf("local:android:$peer:123", "local:android:123").map { source ->
             HistorySyncLibraryRecord(
@@ -467,7 +467,7 @@ class HistorySyncLibraryStateStoreTest {
         assertTrue(database.mangaQueries.getMangaById(1).awaitAsOne().user_favorite_at != null)
         // The separately maintained 0.1.38 snapshot contract is unchanged.
         assertEquals("local:android:123", requireNotNull(initial.librarySnapshot).entries.single().source)
-        every { sources.get(any<Long>()) } answers { if (firstArg<Long>() == 123L) provider else null }
+        coEvery { sources.get(any<Long>()) } answers { if (firstArg<Long>() == 123L) provider else null }
         val promoted = requireNotNull(store.reconcile(listOf(incoming), apply = true).document.libraryState)
         val portable = promoted.records.single { it.source == "mangabuff" }
         assertTrue(portable.membership.included)

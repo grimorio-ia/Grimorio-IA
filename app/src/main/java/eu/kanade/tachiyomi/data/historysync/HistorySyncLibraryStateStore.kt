@@ -94,7 +94,7 @@ internal class HistorySyncLibraryStateStore(
         )
     }
 
-    fun plan(snapshot: Snapshot, writer: String, remote: List<HistorySyncDocument>): Plan {
+    suspend fun plan(snapshot: Snapshot, writer: String, remote: List<HistorySyncDocument>): Plan {
         val bindings = snapshot.bindings.toMutableMap()
         val entries = snapshot.native.associate { native ->
             native.id to entry(native, bindings[native.id], writer).also {
@@ -284,7 +284,7 @@ internal class HistorySyncLibraryStateStore(
         }
     }
 
-    private fun entry(native: Native, previous: Binding?, writer: String): HistorySyncLibraryEntry {
+    private suspend fun entry(native: Native, previous: Binding?, writer: String): HistorySyncLibraryEntry {
         val provider = runCatching { sources.get(native.source) as? HttpSource }.getOrNull()
         val supplied = runCatching {
             provider?.getMangaUrl(
@@ -325,6 +325,7 @@ internal class HistorySyncLibraryStateStore(
     suspend fun materialize(limit: Int = 3): Int = materializerMutex.withLock { materializeLocked(limit) }
 
     private suspend fun materializeLocked(limit: Int): Int {
+        sources.getAll()
         val snapshot = database.transactionWithResult { readSnapshot() }
         val mapped = snapshot.native.map { native ->
             entry(native, snapshot.bindings[native.id], snapshot.writer).id

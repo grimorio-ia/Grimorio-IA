@@ -30,6 +30,7 @@ import mihon.core.archive.archiveReader
 import okio.buffer
 import okio.source
 import tachiyomi.core.common.util.system.ImageUtil
+import mihon.app.di.appGraph
 import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.model.Chapter
@@ -73,7 +74,8 @@ internal class AiChapterDownloader(
         val originals = prepareOriginals(task, workspace, original, source as? HttpSource, chapter, checkActive)
         val comicInfoFile = File(workspace, COMIC_INFO_FILE)
         if (!comicInfoFile.isFile && source is HttpSource) {
-            comicInfoFile.writeBytes(downloadComicInfo(manga, chapter, source))
+            val graph = app.appGraph
+            comicInfoFile.writeBytes(downloadComicInfo(manga, chapter, source, graph.getCategories, graph.getTracks, graph.xml))
         }
         val comicInfo = comicInfoFile.takeIf(File::isFile)
         val (enhanced, pipeline) = enhance(task, originals, workspace)

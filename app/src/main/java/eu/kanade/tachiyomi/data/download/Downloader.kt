@@ -839,9 +839,9 @@ internal suspend fun downloadComicInfo(
     manga: Manga,
     chapter: Chapter,
     source: HttpSource,
-    getCategories: GetCategories = Injekt.get(),
-    getTracks: GetTracks = Injekt.get(),
-    xml: XML = Injekt.get(),
+    getCategories: GetCategories,
+    getTracks: GetTracks,
+    xml: XML,
 ): ByteArray {
     val categories = getCategories.await(manga.id).map { it.name.trim() }.takeUnless { it.isEmpty() }
     val urls = getTracks.await(manga.id)

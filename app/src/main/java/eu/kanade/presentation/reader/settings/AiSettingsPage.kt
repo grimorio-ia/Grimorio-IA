@@ -93,8 +93,8 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
             label = stringResource(MR.strings.pref_reader_ai_remote_url),
             value = remoteAiBaseUrl,
             onChange = viewModel.preferences.remoteAiBaseUrl::set,
-            supportingText = remoteAiStatus,
         )
+        remoteAiStatus?.let { Text(it) }
         TextItem(
             label = stringResource(MR.strings.pref_reader_ai_remote_token),
             value = remoteAiToken,

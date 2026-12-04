@@ -7,6 +7,11 @@ enum class DownloadAction {
     NEXT_25_CHAPTERS,
     UNREAD_CHAPTERS,
     BOOKMARKED_CHAPTERS,
+    AI_NEXT_CHAPTERS,
+    AI_UNREAD_CHAPTERS,
+    AI_ALL_CHAPTERS,
+    AI_DOWNLOADED_CHAPTERS,
+    AI_QUEUE,
 }
 
 enum class EditCoverAction {

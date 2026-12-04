@@ -98,7 +98,7 @@ class HistorySyncLocalStore(
         remote.forEach(HistorySyncProtocol::validate)
         // Resolve identities only after installed sources exist. Waiting before
         // opening a transaction lets source initialization finish its DB work.
-        sourceManager.isInitialized.first { it }
+        sourceManager.getAll()
         repeat(5) {
             currentCoroutineContext().ensureActive()
             val snapshot = readSnapshot()
@@ -301,7 +301,7 @@ class HistorySyncLocalStore(
         )
     }
 
-    private fun libraryEntry(favorite: LocalFavorite): HistorySyncLibraryEntry {
+    private suspend fun libraryEntry(favorite: LocalFavorite): HistorySyncLibraryEntry {
         val provider = runCatching { sourceManager.get(favorite.source) as? HttpSource }.getOrNull()
         val base = runCatching { provider?.baseUrl }.getOrNull()
         val supplied = runCatching {
@@ -340,7 +340,7 @@ class HistorySyncLocalStore(
         )
     }
 
-    private fun resolve(chapters: List<LocalChapter>, pending: List<History_sync_outbox>): Map<Long, Resolved> {
+    private suspend fun resolve(chapters: List<LocalChapter>, pending: List<History_sync_outbox>): Map<Long, Resolved> {
         val currentIds = chapters.mapTo(HashSet()) { it.id }
         val all = chapters + pending.filter { it.chapter_id !in currentIds }.distinctBy { it.chapter_id }.map {
             LocalChapter(
