@@ -23,7 +23,7 @@ import tachiyomi.domain.source.service.SourceManager
 class HistorySyncLibraryMaterializerTest {
     private val clients = mutableListOf<OkHttpClient>()
     private val source = mockk<HttpSource>()
-    private val sources = mockk<SourceManager>().also { every { it.getAll() } returns listOf(source) }
+    private val sources = mockk<SourceManager>().also { coEvery { it.getAll() } returns listOf(source) }
     private val materializer = HistorySyncLibraryMaterializer(sources)
 
     @AfterEach
@@ -66,7 +66,7 @@ class HistorySyncLibraryMaterializerTest {
     fun `multiple native sources sharing an origin remain pending instead of choosing arbitrarily`() = runBlocking {
         every { source.baseUrl } returns "https://mangabuff.ru"
         val other = mockk<HttpSource>().also { every { it.baseUrl } returns "https://mangabuff.ru" }
-        every { sources.getAll() } returns listOf(source, other)
+        coEvery { sources.getAll() } returns listOf(source, other)
         assertNull(materializer.fetch(record("mangabuff", "/hero", "https://mangabuff.ru/hero")))
         coVerify(exactly = 0) { source.getMangaUpdate(any(), any(), any(), any()) }
     }

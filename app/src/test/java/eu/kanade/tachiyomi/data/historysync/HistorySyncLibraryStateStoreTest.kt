@@ -37,9 +37,8 @@ class HistorySyncLibraryStateStoreTest {
         }
     }
     private val sources = mockk<SourceManager>().also { manager ->
-        coEvery { manager.getAll() } returns emptyList()
         coEvery { manager.get(any<Long>()) } answers { if (firstArg<Long>() == 123L) provider else null }
-        every { manager.getAll() } returns listOf(provider)
+        coEvery { manager.getAll() } returns listOf(provider)
     }
     private val peer = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
     private val store = HistorySyncLocalStore(database, sources) { 10_000L }

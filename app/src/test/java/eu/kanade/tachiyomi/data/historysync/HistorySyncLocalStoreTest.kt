@@ -3,6 +3,8 @@ package eu.kanade.tachiyomi.data.historysync
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import io.mockk.coEvery
 import io.mockk.every
@@ -73,8 +75,8 @@ class HistorySyncLocalStoreTest {
         page: Long = 8,
         history: Long? = 2000,
         time: Long = 2000,
+        identity: HistorySyncIdentity = HistorySyncIdentity("local:android:123", "/manga/1", "/chapter/1"),
     ): HistorySyncDocument {
-        val identity = HistorySyncIdentity("local:android:123", "/manga/1", "/chapter/1")
         val record = HistorySyncRecord(
             identity.recordId(),
             identity,
@@ -83,6 +85,35 @@ class HistorySyncLocalStoreTest {
             history = HistorySyncHistory(history, time, remoteDevice),
         )
         return HistorySyncDocument(HistorySyncProtocol.FORMAT, 1, remoteDevice, listOf(record))
+    }
+
+    private suspend fun addAliasChapter(read: Boolean = false, page: Int = 0): HistorySyncIdentity {
+        val host = "https://reader.example"
+        val source = mockk<HttpSource>()
+        every { source.baseUrl } returns host
+        every { source.getMangaUrl(any()) } answers { host + firstArg<SManga>().url }
+        every { source.getChapterUrl(any()) } answers { host + firstArg<SChapter>().url }
+        coEvery { sourceManager.get(any<Long>()) } returns source
+
+        driver.execute(
+            null,
+            """
+            INSERT INTO manga(id,source_id,remote_url,remote_title,remote_status,remote_update_strategy,remote_memo,
+                user_notes,user_reader_flags,user_chapter_flags,state_initialized,state_chapter_fetch_interval)
+            VALUES(2,124,'/manga/1','Alias from a second extension',0,0,'{}','',0,0,1,0)
+            """.trimIndent(),
+            0,
+        ).await()
+        driver.execute(
+            null,
+            """
+            INSERT INTO chapter(id,manga_id,remote_url,remote_name,user_read,user_bookmark,user_last_page_read,
+                remote_chapter_number,remote_order,state_date_fetch,remote_date_upload,remote_memo)
+            VALUES(2,2,'/chapter/1','Alias',${if (read) 1 else 0},0,$page,1,0,0,0,'{}')
+            """.trimIndent(),
+            0,
+        ).await()
+        return HistorySyncIdentity("reader.example", "/manga/1", "/chapter/1")
     }
 
     @AfterEach
@@ -205,19 +236,12 @@ class HistorySyncLocalStoreTest {
     @Test
     fun `ambiguous native matches are retained without applying to either chapter`() = runBlocking {
         prepare()
-        driver.execute(
-            null,
-            """
-            INSERT INTO chapter(id,manga_id,remote_url,remote_name,user_read,user_bookmark,user_last_page_read,
-                remote_chapter_number,remote_order,state_date_fetch,remote_date_upload,remote_memo)
-            VALUES(2,1,'/chapter/1?token=duplicate','Duplicate',0,0,0,1,0,0,0,'{}')
-            """.trimIndent(),
-            0,
-        ).await()
-        val result = store.reconcile(listOf(remote()), apply = true)
+        val identity = addAliasChapter()
+        val result = store.reconcile(listOf(remote(identity = identity)), apply = true)
         assertEquals(1, result.unmatched)
         assertEquals(0, result.applied)
-        assertTrue(database.chapterQueries.getChaptersByMangaId(1, 0).awaitAsList().none { it.user_read })
+        assertFalse(database.chapterQueries.getChapterById(1).awaitAsOne().user_read)
+        assertFalse(database.chapterQueries.getChapterById(2).awaitAsOne().user_read)
         assertEquals(1, result.document.records.size)
     }
 
@@ -252,15 +276,7 @@ class HistorySyncLocalStoreTest {
     @Test
     fun `duplicate native identities retain actions until a single chapter can own them`() = runBlocking {
         prepare(read = true, page = 4, date = 1000)
-        driver.execute(
-            null,
-            """
-            INSERT INTO chapter(id,manga_id,remote_url,remote_name,user_read,user_bookmark,user_last_page_read,
-                remote_chapter_number,remote_order,state_date_fetch,remote_date_upload,remote_memo)
-            VALUES(2,1,'/chapter/1?token=duplicate','Duplicate',1,0,4,1,0,0,0,'{}')
-            """.trimIndent(),
-            0,
-        ).await()
+        addAliasChapter(read = true, page = 4)
         ChapterRepositoryImpl(database).update(
             ChapterUpdate(1) {
                 read = false
