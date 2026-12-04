@@ -40,6 +40,8 @@ import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.download.ai.AiDownloadQueue
+import eu.kanade.tachiyomi.data.download.ai.AiDownloadSettings
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
@@ -119,6 +121,7 @@ class MangaViewModel(
     private val trackerManager: TrackerManager,
     private val trackChapter: TrackChapter,
     private val downloadManager: DownloadManager,
+    private val aiDownloadQueue: AiDownloadQueue,
     private val downloadCache: DownloadCache,
     private val getMangaAndChapters: GetMangaWithChapters,
     private val getDuplicateLibraryManga: GetDuplicateLibraryManga,
@@ -580,6 +583,16 @@ class MangaViewModel(
         }
     }
 
+    internal val aiSelection = MutableStateFlow<List<Chapter>>(emptyList())
+
+    internal fun queueAiDownloads(settings: AiDownloadSettings) {
+        val manga = manga ?: return
+        val chapters = aiSelection.value
+        aiSelection.value = emptyList()
+        toggleAllSelection(false)
+        viewModelScope.launch(Dispatchers.IO) { aiDownloadQueue.enqueue(manga, chapters, settings) }
+    }
+
     fun getDownloadProgress(chapterId: Long): Int {
         return downloadProgress[chapterId] ?: 0
     }
@@ -587,7 +600,11 @@ class MangaViewModel(
     private fun List<Chapter>.toChapterListItems(manga: Manga): List<ChapterList.Item> {
         val isLocal = manga.isLocal()
         val queuedDownloads = if (isLocal) emptyMap() else downloadManager.getQueuedDownloadsByChapterId()
-        val downloadedChapterIds = if (isLocal) emptySet() else downloadManager.getDownloadedChapterIds(this, manga)
+        val downloadedChapterIds = if (isLocal) {
+            emptySet()
+        } else {
+            downloadCache.getDownloadedChapterIds(this, manga.title, manga.source, includeAi = false)
+        }
         return map { chapter ->
             val activeDownload = queuedDownloads[chapter.id]
             val downloaded = isLocal || chapter.id in downloadedChapterIds
@@ -600,6 +617,7 @@ class MangaViewModel(
             ChapterList.Item(
                 chapter = chapter,
                 downloadState = downloadState,
+                aiDownloaded = !isLocal && downloadCache.isChapterAiDownloaded(chapter, manga),
             )
         }
     }
@@ -729,6 +747,8 @@ class MangaViewModel(
             ChapterDownloadAction.DELETE -> {
                 deleteChapters(items.map { it.chapter })
             }
+            ChapterDownloadAction.AI -> aiSelection.value = items.map { it.chapter }
+            ChapterDownloadAction.SHARE_AI -> Unit
         }
     }
 
@@ -740,6 +760,42 @@ class MangaViewModel(
             DownloadAction.NEXT_25_CHAPTERS -> getUnreadChaptersSorted().take(25)
             DownloadAction.UNREAD_CHAPTERS -> getUnreadChapters()
             DownloadAction.BOOKMARKED_CHAPTERS -> getBookmarkedChapters()
+            DownloadAction.AI_NEXT_CHAPTERS,
+            DownloadAction.AI_UNREAD_CHAPTERS,
+            DownloadAction.AI_ALL_CHAPTERS,
+            DownloadAction.AI_DOWNLOADED_CHAPTERS,
+            -> {
+                val manga = manga ?: return
+                viewModelScope.launch(Dispatchers.IO) {
+                    val chosen = when (action) {
+                        DownloadAction.AI_NEXT_CHAPTERS -> allChapters.orEmpty()
+                            .filter { !it.chapter.read && !it.aiDownloaded }
+                            .map { it.chapter }
+                        DownloadAction.AI_UNREAD_CHAPTERS -> getMangaAndChapters.awaitChapters(manga.id)
+                            .filterNot { it.read }
+                        DownloadAction.AI_DOWNLOADED_CHAPTERS -> getMangaAndChapters.awaitChapters(manga.id).filter {
+                            downloadManager.isChapterDownloaded(
+                                it.name,
+                                it.scanlator,
+                                it.url,
+                                manga.title,
+                                manga.source,
+                                includeAi = false,
+                            )
+                        }
+                        else -> getMangaAndChapters.awaitChapters(manga.id)
+                    }
+                    if (chosen.isEmpty()) {
+                        snackbarHostState.showSnackbar(context.stringResource(MR.strings.ai_no_chapters))
+                        return@launch
+                    }
+                    val ordered = chosen.sortedWith(getChapterSort(manga))
+                        .let { if (manga.sortDescending()) it.asReversed() else it }
+                    aiSelection.value = if (action == DownloadAction.AI_NEXT_CHAPTERS) ordered.take(5) else ordered
+                }
+                return
+            }
+            DownloadAction.AI_QUEUE -> return
         }
         if (chaptersToDownload.isNotEmpty()) {
             startDownload(chaptersToDownload, false)
@@ -1206,8 +1262,9 @@ sealed class ChapterList {
         val chapter: Chapter,
         val downloadState: Download.State,
         val selected: Boolean = false,
+        val aiDownloaded: Boolean = false,
     ) : ChapterList() {
         val id = chapter.id
-        val isDownloaded = downloadState == Download.State.DOWNLOADED
+        val isDownloaded = downloadState == Download.State.DOWNLOADED || aiDownloaded
     }
 }

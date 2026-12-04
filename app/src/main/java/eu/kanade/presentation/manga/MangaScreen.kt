@@ -707,7 +707,10 @@ private fun SharedMangaBottomActionMenu(
         onDeleteClicked = {
             onMultiDeleteClicked(selected.fastMap { it.chapter })
         }.takeIf {
-            selected.fastAny { it.downloadState == Download.State.DOWNLOADED }
+            selected.fastAny { it.isDownloaded }
+        },
+        onAiClicked = onDownloadChapter?.let { download ->
+            { download(selected, ChapterDownloadAction.AI) }
         },
     )
 }
@@ -766,6 +769,7 @@ private fun LazyListScope.sharedChapterItems(
                     downloadIndicatorEnabled = !isAnyChapterSelected && !manga.isLocal(),
                     downloadStateProvider = { item.downloadState },
                     downloadProgressProvider = { downloadProgressProvider(item.id) },
+                    aiDownloaded = item.aiDownloaded,
                     chapterSwipeStartAction = chapterSwipeStartAction,
                     chapterSwipeEndAction = chapterSwipeEndAction,
                     onLongClick = {

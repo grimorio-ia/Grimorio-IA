@@ -1,6 +1,7 @@
 package eu.kanade.presentation.components
 
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -17,6 +18,7 @@ fun DownloadDropdownMenu(
     onDismissRequest: () -> Unit,
     onDownloadClicked: (DownloadAction) -> Unit,
     offset: DpOffset? = null,
+    showAiActions: Boolean = false,
 ) {
     if (offset != null) {
         DropdownMenu(
@@ -28,6 +30,7 @@ fun DownloadDropdownMenu(
                 DownloadDropdownMenuItems(
                     onDismissRequest = onDismissRequest,
                     onDownloadClicked = onDownloadClicked,
+                    showAiActions = showAiActions,
                 )
             },
         )
@@ -40,6 +43,7 @@ fun DownloadDropdownMenu(
                 DownloadDropdownMenuItems(
                     onDismissRequest = onDismissRequest,
                     onDownloadClicked = onDownloadClicked,
+                    showAiActions = showAiActions,
                 )
             },
         )
@@ -50,6 +54,7 @@ fun DownloadDropdownMenu(
 private fun DownloadDropdownMenuItems(
     onDismissRequest: () -> Unit,
     onDownloadClicked: (DownloadAction) -> Unit,
+    showAiActions: Boolean,
 ) {
     val options = listOf(
         DownloadAction.NEXT_1_CHAPTER to pluralStringResource(MR.plurals.download_amount, 1, 1),
@@ -65,6 +70,23 @@ private fun DownloadDropdownMenuItems(
             text = { Text(text = string) },
             onClick = {
                 onDownloadClicked(downloadAction)
+                onDismissRequest()
+            },
+        )
+    }
+    if (!showAiActions) return
+    HorizontalDivider()
+    listOf(
+        DownloadAction.AI_NEXT_CHAPTERS to MR.strings.ai_download_next,
+        DownloadAction.AI_UNREAD_CHAPTERS to MR.strings.ai_download_unread,
+        DownloadAction.AI_ALL_CHAPTERS to MR.strings.ai_download_all,
+        DownloadAction.AI_DOWNLOADED_CHAPTERS to MR.strings.ai_download_existing,
+        DownloadAction.AI_QUEUE to MR.strings.ai_download_queue,
+    ).forEach { (action, title) ->
+        DropdownMenuItem(
+            text = { Text(stringResource(title)) },
+            onClick = {
+                onDownloadClicked(action)
                 onDismissRequest()
             },
         )

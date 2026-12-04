@@ -27,6 +27,8 @@ data class ReaderChapter(private val loadedChapter: Chapter) {
 
     var pageLoader: PageLoader? = null
 
+    var isAiEnhanced: Boolean = false
+
     var requestedPage: Int = 0
 
     private var references = 0

@@ -7,12 +7,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import androidx.core.app.ActivityCompat
+import androidx.core.view.children
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.WebtoonLayoutManager
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
+import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
@@ -69,6 +71,7 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
      * Currently active item. It can be a chapter page or a chapter transition.
      */
     private var currentPage: Any? = null
+    private var lastReportedVisiblePageKeys: List<String> = emptyList()
 
     private val threshold: Int by lazy { readerPreferences.readerHideThreshold.get().threshold }
 
@@ -106,6 +109,14 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
                 }
             },
         )
+        recycler.scrollStateListener = { isScrolling ->
+            if (isScrolling) {
+                activity.onWebtoonScrollStateChanged(true)
+            } else {
+                onScrolled()
+                activity.onWebtoonScrollStateChanged(false)
+            }
+        }
         recycler.tapListener = { event ->
             val viewPosition = IntArray(2)
             recycler.getLocationOnScreen(viewPosition)
@@ -193,6 +204,7 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
      * Destroys this viewer. Called when leaving the reader or swapping viewers.
      */
     override fun destroy() {
+        activity.onWebtoonScrollStateChanged(false)
         super.destroy()
         scope.cancel()
     }
@@ -238,6 +250,7 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
     override fun setChapters(chapters: ViewerChapters) {
         val forceTransition = config.alwaysShowChapterTransition || currentPage is ChapterTransition
         adapter.setChapters(chapters, forceTransition)
+        lastReportedVisiblePageKeys = emptyList()
 
         if (recycler.isGone) {
             logcat { "Recycler first layout" }
@@ -273,6 +286,7 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
                 is ChapterTransition -> onTransitionSelected(item)
             }
         }
+        reportVisiblePagesForUpscale()
     }
 
     /**
@@ -343,6 +357,35 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
         return false
     }
 
+    override fun refreshForImageConfig(
+        forceBlockingCurrentPage: Boolean,
+        keepCurrentImageUntilReady: Boolean,
+    ) {
+        val attachedHolders = recycler.children
+            .mapNotNull { recycler.getChildViewHolder(it) as? WebtoonPageHolder }
+            .toList()
+        if (attachedHolders.isNotEmpty()) {
+            attachedHolders.forEach { holder ->
+                holder.reloadImage(
+                    forceBlocking = forceBlockingCurrentPage,
+                    seamless = keepCurrentImageUntilReady,
+                )
+            }
+            return
+        }
+
+        val position = layoutManager.findLastEndVisibleItemPosition()
+        val holder = recycler.findViewHolderForAdapterPosition(position) as? WebtoonPageHolder
+        if (holder != null) {
+            holder.reloadImage(
+                forceBlocking = forceBlockingCurrentPage,
+                seamless = keepCurrentImageUntilReady,
+            )
+        } else {
+            refreshAdapter()
+        }
+    }
+
     /**
      * Notifies adapter of changes around the current page to trigger a relayout in the recycler.
      * Used when an image configuration is changed.
@@ -354,6 +397,32 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
             max(0, position - 3),
             min(position + 3, adapter.itemCount - 1),
         )
+    }
+
+    private fun reportVisiblePagesForUpscale() {
+        val visiblePages = collectVisibleReaderPages()
+        val visiblePageKeys = visiblePages.map(::visiblePageKey)
+        if (visiblePageKeys == lastReportedVisiblePageKeys) {
+            return
+        }
+
+        lastReportedVisiblePageKeys = visiblePageKeys
+        activity.onWebtoonVisiblePagesChanged(visiblePages)
+    }
+
+    private fun collectVisibleReaderPages(): List<ReaderPage> {
+        val firstPosition = layoutManager.findFirstVisibleItemPosition()
+        val lastPosition = layoutManager.findLastEndVisibleItemPosition()
+        if (firstPosition < 0 || lastPosition < firstPosition) {
+            return emptyList()
+        }
+
+        return (firstPosition..lastPosition)
+            .mapNotNull { adapter.items.getOrNull(it) as? ReaderPage }
+    }
+
+    private fun visiblePageKey(page: ReaderPage): String {
+        return "${page.chapter.chapter.id ?: -1L}:${page.index}:${page is InsertPage}"
     }
 }
 

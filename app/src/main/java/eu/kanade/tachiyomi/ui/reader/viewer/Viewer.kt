@@ -32,6 +32,14 @@ interface Viewer {
     fun moveToPage(page: ReaderPage)
 
     /**
+     * Reloads the visible page so image-affecting settings take effect immediately.
+     */
+    fun refreshForImageConfig(
+        forceBlockingCurrentPage: Boolean = false,
+        keepCurrentImageUntilReady: Boolean = false,
+    ) {}
+
+    /**
      * Called from the containing activity when a key [event] is received. It should return true
      * if the event was handled, false otherwise.
      */

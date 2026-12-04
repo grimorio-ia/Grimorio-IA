@@ -148,6 +148,7 @@ class ReaderActivity : BaseActivity() {
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         graph.inject(this)
+        readerPreferences.migrateLegacyAiBackendMode()
         registerSecureActivity(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(
@@ -256,6 +257,12 @@ class ReaderActivity : BaseActivity() {
                 readerState = viewModel.state,
                 onChangeReadingMode = viewModel::setMangaReadingMode,
                 onChangeOrientation = viewModel::setMangaOrientationType,
+                onChangeUpscaleEnabled = ::setUpscaleEnabledFromSettings,
+                onChangeAiBackend = ::setAiBackendFromSettings,
+                onChangeRemoteAiModel = ::setRemoteAiModelFromSettings,
+                onChangeRemoteAiBatchMode = ::setRemoteAiBatchModeFromSettings,
+                onChangeRemoteAiChapterMode = ::setRemoteAiChapterModeFromSettings,
+                onChangeRemoteAiTargetWidth = ::setRemoteAiTargetWidthFromSettings,
                 preferences = readerPreferences,
             )
         }
@@ -450,6 +457,7 @@ class ReaderActivity : BaseActivity() {
     fun AppBars(state: ReaderViewModel.State) {
         val isHttpSource = state.source is HttpSource
 
+        val upscaleEnabled by readerPreferences.upscalePagesX2.collectAsState()
         val cropBorderPaged by readerPreferences.cropBorders.collectAsState()
         val cropBorderWebtoon by readerPreferences.cropBordersWebtoon.collectAsState()
         val isPagerType = ReadingMode.isPagerType(viewModel.getMangaReadingMode())
@@ -469,6 +477,8 @@ class ReaderActivity : BaseActivity() {
             chapterTitle = state.currentChapter?.chapter?.name,
             navigateUp = onBackPressedDispatcher::onBackPressed,
             onClickTopAppBar = ::openMangaScreen,
+            aiEnabled = upscaleEnabled,
+            onToggleAi = { setUpscaleEnabledFromSettings(!upscaleEnabled) },
             bookmarked = state.bookmarked,
             onToggleBookmarked = viewModel::toggleChapterBookmark,
             onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
@@ -518,6 +528,159 @@ class ReaderActivity : BaseActivity() {
                 menuToggleToast = toast(if (enabled) MR.strings.on else MR.strings.off)
             },
             onClickSettings = viewModel::openSettingsDialog,
+        )
+    }
+
+    private fun setUpscaleEnabledFromSettings(enabled: Boolean) {
+        if (readerPreferences.upscalePagesX2.get() == enabled) {
+            return
+        }
+
+        readerPreferences.upscalePagesX2.set(enabled)
+        viewModel.onUpscaleStateChanged(enabled)
+        if (enabled) {
+            viewModel.prepareCurrentPageForUpscaleReload()
+            viewModel.prepareCurrentChapterForUpscalePrefetch()
+        }
+        viewModel.state.value.viewer?.refreshForImageConfig(
+            forceBlockingCurrentPage = enabled,
+            keepCurrentImageUntilReady = true,
+        )
+        showUpscaleStateToast(enabled)
+    }
+
+    private fun setAiBackendFromSettings(backendMode: ReaderPreferences.AiBackendMode) {
+        val selectedMode = ReaderPreferences.normalizeAiBackendMode(backendMode)
+        if (readerPreferences.selectedAiBackendMode() == selectedMode) {
+            return
+        }
+
+        readerPreferences.setSelectedAiBackendMode(selectedMode)
+        if (!readerPreferences.upscalePagesX2.get()) {
+            return
+        }
+
+        viewModel.onUpscaleStateChanged(true)
+        viewModel.prepareCurrentPageForUpscaleReload()
+        viewModel.prepareCurrentChapterForUpscalePrefetch()
+        viewModel.state.value.viewer?.refreshForImageConfig(
+            forceBlockingCurrentPage = true,
+            keepCurrentImageUntilReady = true,
+        )
+        showUpscaleStateToast(enabled = true)
+    }
+
+    private fun setRemoteAiModelFromSettings(model: ReaderPreferences.RemoteAiModel) {
+        if (readerPreferences.remoteAiModel.get() == model) {
+            return
+        }
+
+        readerPreferences.remoteAiModel.set(model)
+        if (!readerPreferences.upscalePagesX2.get() ||
+            readerPreferences.selectedAiBackendMode() != ReaderPreferences.AiBackendMode.REMOTE
+        ) {
+            return
+        }
+
+        viewModel.onUpscaleStateChanged(true)
+        viewModel.prepareCurrentPageForUpscaleReload()
+        viewModel.prepareCurrentChapterForUpscalePrefetch()
+        viewModel.state.value.viewer?.refreshForImageConfig(
+            forceBlockingCurrentPage = true,
+            keepCurrentImageUntilReady = true,
+        )
+        showUpscaleStateToast(enabled = true)
+    }
+
+    private fun setRemoteAiTargetWidthFromSettings(model: ReaderPreferences.RemoteAiModel, width: Int) {
+        if (readerPreferences.remoteAiTargetWidth(model).get() == width) return
+        readerPreferences.setRemoteAiTargetWidth(model, width)
+        if (!readerPreferences.upscalePagesX2.get() ||
+            readerPreferences.selectedAiBackendMode() != ReaderPreferences.AiBackendMode.REMOTE ||
+            readerPreferences.remoteAiModel.get() != model
+        ) {
+            return
+        }
+
+        viewModel.onUpscaleStateChanged(true)
+        viewModel.prepareCurrentPageForUpscaleReload()
+        viewModel.prepareCurrentChapterForUpscalePrefetch()
+        viewModel.state.value.viewer?.refreshForImageConfig(
+            forceBlockingCurrentPage = true,
+            keepCurrentImageUntilReady = true,
+        )
+        showUpscaleStateToast(enabled = true)
+    }
+
+    private fun setRemoteAiBatchModeFromSettings(mode: ReaderPreferences.RemoteAiBatchMode) {
+        if (readerPreferences.remoteAiBatchMode.get() == mode) {
+            return
+        }
+
+        readerPreferences.remoteAiBatchMode.set(mode)
+        if (!readerPreferences.upscalePagesX2.get() ||
+            readerPreferences.selectedAiBackendMode() != ReaderPreferences.AiBackendMode.REMOTE
+        ) {
+            return
+        }
+
+        viewModel.onUpscaleStateChanged(true)
+        viewModel.prepareCurrentPageForUpscaleReload()
+        viewModel.prepareCurrentChapterForUpscalePrefetch()
+        viewModel.state.value.viewer?.refreshForImageConfig(
+            forceBlockingCurrentPage = true,
+            keepCurrentImageUntilReady = true,
+        )
+        showUpscaleStateToast(enabled = true)
+    }
+
+    private fun setRemoteAiChapterModeFromSettings(mode: ReaderPreferences.RemoteAiChapterMode) {
+        if (readerPreferences.remoteAiChapterMode().get() == mode) {
+            return
+        }
+
+        readerPreferences.remoteAiChapterMode().set(mode)
+        if (!readerPreferences.upscalePagesX2.get() ||
+            readerPreferences.selectedAiBackendMode() != ReaderPreferences.AiBackendMode.REMOTE ||
+            !readerPreferences.remoteAiBatchMode.get().shouldStreamWholeChapter
+        ) {
+            return
+        }
+
+        viewModel.onUpscaleStateChanged(true)
+        viewModel.prepareCurrentPageForUpscaleReload()
+        viewModel.prepareCurrentChapterForUpscalePrefetch()
+        viewModel.state.value.viewer?.refreshForImageConfig(
+            forceBlockingCurrentPage = true,
+            keepCurrentImageUntilReady = true,
+        )
+    }
+
+    private fun showUpscaleStateToast(enabled: Boolean) {
+        menuToggleToast?.cancel()
+        val backendMode = readerPreferences.selectedAiBackendMode()
+        val backendLabel = when (backendMode) {
+            ReaderPreferences.AiBackendMode.GPU -> stringResource(MR.strings.reader_ai_backend_gpu)
+            ReaderPreferences.AiBackendMode.REMOTE -> stringResource(MR.strings.reader_ai_backend_remote)
+            ReaderPreferences.AiBackendMode.CPU,
+            ReaderPreferences.AiBackendMode.NPU,
+            -> stringResource(MR.strings.reader_ai_backend_gpu)
+        }
+        val modelSuffix = if (backendMode == ReaderPreferences.AiBackendMode.REMOTE) {
+            val config = readerPreferences.remoteAiConfig()
+            val width = if (config.targetWidth == 0) {
+                stringResource(MR.strings.reader_ai_target_width_native)
+            } else {
+                stringResource(MR.strings.reader_ai_target_width_pixels, config.targetWidth)
+            }
+            ", ${stringResource(config.model.titleRes)}, $width"
+        } else {
+            ""
+        }
+        menuToggleToast = toast(
+            "${stringResource(MR.strings.pref_reader_upscale_x2)}: " +
+                stringResource(if (enabled) MR.strings.on else MR.strings.off) +
+                " ($backendLabel$modelSuffix)",
         )
     }
 
@@ -691,6 +854,15 @@ class ReaderActivity : BaseActivity() {
      */
     fun onPageSelected(page: ReaderPage) {
         viewModel.onPageSelected(page)
+    }
+
+    fun onWebtoonScrollStateChanged(isScrolling: Boolean) {
+        isScrollingThroughPages = isScrolling
+        viewModel.onWebtoonScrollStateChanged(isScrolling)
+    }
+
+    fun onWebtoonVisiblePagesChanged(visiblePages: List<ReaderPage>) {
+        viewModel.onWebtoonVisiblePagesChanged(visiblePages)
     }
 
     /**

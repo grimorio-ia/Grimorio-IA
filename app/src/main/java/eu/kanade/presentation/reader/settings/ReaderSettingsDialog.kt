@@ -28,6 +28,7 @@ fun ReaderSettingsDialog(
     val tabTitles = listOf(
         stringResource(MR.strings.pref_category_reading_mode),
         stringResource(MR.strings.pref_category_general),
+        "AI",
         stringResource(MR.strings.custom_filter),
     )
     val pagerState = rememberPagerState { tabTitles.size }
@@ -45,7 +46,7 @@ fun ReaderSettingsDialog(
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
 
             LaunchedEffect(pagerState.currentPage) {
-                if (pagerState.currentPage == 2) {
+                if (pagerState.currentPage == 3) {
                     window?.setDimAmount(0f)
                     onHideMenus()
                 } else {
@@ -62,7 +63,8 @@ fun ReaderSettingsDialog(
                 when (page) {
                     0 -> ReadingModePage(viewModel)
                     1 -> GeneralPage(viewModel)
-                    2 -> ColorFilterPage(viewModel)
+                    2 -> AiPage(viewModel)
+                    3 -> ColorFilterPage(viewModel)
                 }
             }
         }

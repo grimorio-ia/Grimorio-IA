@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.IntRange
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
@@ -47,6 +48,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.util.chapter.filterDownloaded
 import eu.kanade.tachiyomi.util.chapter.removeDuplicates
@@ -129,6 +131,7 @@ class ReaderViewModel(
     private val coverCache: CoverCache,
     private val chapterCache: ChapterCache,
     private val downloadCache: DownloadCache,
+    private val readerPageUpscaler: ReaderPageUpscaler,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -141,6 +144,7 @@ class ReaderViewModel(
 
         fun create(@Assisted savedState: SavedStateHandle): ReaderViewModel
     }
+    private val loadedLegacyUpscaleObserverJobs = mutableMapOf<String, Job>()
 
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
@@ -185,6 +189,8 @@ class ReaderViewModel(
             savedState["page_index"] = value
             field = value
         }
+
+    private val progressTracker = ReaderProgressTracker(restoredFromState = chapterPageIndex >= 0)
 
     /**
      * The chapter loader for the loaded manga. It'll be null until [manga] is set.
@@ -321,6 +327,9 @@ class ReaderViewModel(
     }
 
     override fun onCleared() {
+        loadedLegacyUpscaleObserverJobs.values.forEach(Job::cancel)
+        loadedLegacyUpscaleObserverJobs.clear()
+        readerPageUpscaler.cancelReaderWork()
         val currentChapters = state.value.viewerChapters
         if (currentChapters != null) {
             currentChapters.unref()
@@ -329,6 +338,7 @@ class ReaderViewModel(
                 appScope.launch { downloadManager.addDownloadsToStartOfQueue(listOf(it)) }
             }
         }
+        cleanupUpscaleCache(keepOnlyCurrent = true)
     }
 
     /**
@@ -336,6 +346,8 @@ class ReaderViewModel(
      * trigger deletion of the downloaded chapters.
      */
     fun onActivityFinish() {
+        readerPageUpscaler.invalidateRemoteWorkScope()
+        cleanupUpscaleCache(keepOnlyCurrent = true)
         deletePendingChapters()
     }
 
@@ -362,6 +374,7 @@ class ReaderViewModel(
                     ::canLoadAhead,
                     manga,
                     source,
+                    readerPreferences,
                 )
 
                 chapterList = loadChapterList()
@@ -383,6 +396,7 @@ class ReaderViewModel(
         loader: ChapterLoader,
         chapter: ReaderChapter,
     ): ViewerChapters {
+        val previousCurrentChapterId = state.value.viewerChapters?.currChapter?.chapter?.id
         loader.loadChapter(chapter)
 
         val chapterPos = chapterList.indexOf(chapter)
@@ -407,6 +421,12 @@ class ReaderViewModel(
                 )
             }
         }
+        if (previousCurrentChapterId != chapter.chapter.id) {
+            readerPageUpscaler.invalidateRemoteWorkScope()
+        }
+        updateUpscaleRetention(previousCurrentChapterId, newChapters)
+        scheduleUpscaleForChapter(newChapters.currChapter)
+        syncLoadedLegacyUpscaleObservers(newChapters)
         return newChapters
     }
 
@@ -524,6 +544,8 @@ class ReaderViewModel(
             }
             return
         }
+        scheduleUpscaleForLoadedCompanionChapter(chapter)
+        syncLoadedLegacyUpscaleObservers(state.value.viewerChapters)
         eventChannel.trySend(Event.ReloadViewerChapters)
     }
 
@@ -560,7 +582,54 @@ class ReaderViewModel(
             downloadNextChapters()
         }
 
+        scheduleUpscaleAroundPage(page)
+
         eventChannel.trySend(Event.PageChanged)
+    }
+
+    fun onWebtoonScrollStateChanged(isScrolling: Boolean) {
+        if (isScrolling || !readerPreferences.upscalePagesX2.get()) {
+            return
+        }
+
+        val currentChapter = state.value.viewerChapters?.currChapter ?: return
+        val pages = currentChapter.pages ?: return
+        if (pages.isEmpty()) {
+            return
+        }
+
+        if (shouldQueueWholeChapterForRemote(currentChapter.chapter.id)) {
+            currentChapter.pageLoader?.queuePages(pages)
+            scheduleUpscaleForChapterFromStart(pages)
+            return
+        }
+
+        val currentPageIndex = (state.value.currentPage - 1)
+            .takeIf { it in pages.indices }
+            ?: currentChapter.requestedPage.coerceIn(0, pages.lastIndex)
+        // Keep background prefetch running during flings and only re-prioritize around the
+        // current page once scrolling settles, so fast scrolls don't fully starve the AI cache.
+        scheduleUpscaleForWholeChapter(pages, currentPageIndex)
+    }
+
+    fun onWebtoonVisiblePagesChanged(visiblePages: List<ReaderPage>) {
+        if (!readerPreferences.upscalePagesX2.get() || visiblePages.isEmpty()) {
+            return
+        }
+
+        val currentChapter = state.value.viewerChapters?.currChapter
+        if (currentChapter != null && shouldQueueWholeChapterForRemote(currentChapter.chapter.id)) {
+            val pages = currentChapter.pages ?: return
+            if (pages.isEmpty()) {
+                return
+            }
+
+            currentChapter.pageLoader?.queuePages(pages)
+            scheduleUpscaleForChapterFromStart(pages)
+            return
+        }
+
+        scheduleUpscaleForVisiblePages(visiblePages)
     }
 
     private fun downloadNextChapters() {
@@ -901,6 +970,470 @@ class ReaderViewModel(
         }
     }
 
+    fun onUpscaleStateChanged(enabled: Boolean) {
+        readerPageUpscaler.cancelReaderWork()
+        if (!enabled) {
+            loadedLegacyUpscaleObserverJobs.values.forEach(Job::cancel)
+            loadedLegacyUpscaleObserverJobs.clear()
+            cleanupUpscaleCache(keepOnlyCurrent = true)
+            return
+        }
+
+        state.value.viewerChapters?.let {
+            updateUpscaleRetention(previousCurrentChapterId = null, viewerChapters = it)
+            scheduleUpscaleForChapter(it.currChapter)
+            syncLoadedLegacyUpscaleObservers(it)
+        }
+    }
+
+    fun prepareCurrentPageForUpscaleReload() {
+        val currentChapter = state.value.viewerChapters?.currChapter ?: return
+        val pages = currentChapter.pages ?: return
+        if (pages.isEmpty()) {
+            return
+        }
+
+        val currentPageIndex = (state.value.currentPage - 1)
+            .takeIf { it in pages.indices }
+            ?: currentChapter.requestedPage.coerceIn(0, pages.lastIndex)
+
+        readerPageUpscaler.requestBlockingReload(pages[currentPageIndex])
+    }
+
+    fun prepareCurrentChapterForUpscalePrefetch() {
+        val currentChapter = state.value.viewerChapters?.currChapter ?: return
+        scheduleUpscaleForChapter(currentChapter)
+    }
+
+    private fun updateUpscaleRetention(
+        previousCurrentChapterId: Long?,
+        viewerChapters: ViewerChapters,
+    ) {
+        val mangaId = manga?.id ?: return
+        val keepChapterIds = buildSet {
+            viewerChapters.currChapter.chapter.id?.let(::add)
+            previousCurrentChapterId?.let(::add)
+            viewerChapters.nextChapter?.chapter?.id?.let(::add)
+        }
+        readerPageUpscaler.retainChapters(mangaId, keepChapterIds)
+    }
+
+    private fun cleanupUpscaleCache(keepOnlyCurrent: Boolean) {
+        val mangaId = manga?.id ?: return
+        val currentChapterId = if (keepOnlyCurrent) {
+            state.value.viewerChapters?.currChapter?.chapter?.id
+        } else {
+            null
+        }
+        readerPageUpscaler.clearTransientChapters(mangaId, currentChapterId)
+    }
+
+    private fun scheduleUpscaleForChapter(chapter: ReaderChapter) {
+        val pages = chapter.pages ?: return
+        if (pages.isEmpty() || !readerPreferences.upscalePagesX2.get()) {
+            return
+        }
+
+        readerPageUpscaler.rememberChapterMetadata(
+            pages = pages,
+            mangaTitle = manga?.title,
+        )
+
+        if (shouldQueueWholeChapterForRemote(chapter)) {
+            if (!readerPreferences.remoteAiDirectDownload.get()) {
+                chapter.pageLoader?.queuePages(pages)
+            }
+            scheduleUpscaleForChapterFromStart(pages)
+            return
+        }
+
+        val currentPageIndex = chapter.requestedPage.coerceIn(0, pages.lastIndex)
+        scheduleUpscaleForWholeChapter(pages, currentPageIndex)
+    }
+
+    private fun scheduleUpscaleForChapterFromStart(pages: List<ReaderPage>) {
+        if (pages.isEmpty() || !readerPreferences.upscalePagesX2.get()) {
+            return
+        }
+
+        readerPageUpscaler.retainScheduledPrefetches(retainedLoadedLegacyUpscalePages(extraPages = pages))
+        readerPageUpscaler.scheduleWholeChapterRemotePrefetch(
+            pages = pages,
+            mangaTitle = manga?.title,
+        )
+    }
+
+    private fun shouldQueueWholeChapterForRemote(
+        chapter: ReaderChapter,
+        requireCurrentChapter: Boolean = false,
+    ): Boolean {
+        return shouldQueueWholeChapterForRemote(
+            chapterId = chapter.chapter.id,
+            requireCurrentChapter = requireCurrentChapter,
+        )
+    }
+
+    private fun shouldQueueWholeChapterForRemote(
+        chapterId: Long?,
+        requireCurrentChapter: Boolean = false,
+    ): Boolean {
+        if (!readerPreferences.upscalePagesX2.get()) {
+            return false
+        }
+        if (readerPreferences.selectedAiBackendMode() != ReaderPreferences.AiBackendMode.REMOTE) {
+            return false
+        }
+        if (!readerPreferences.remoteAiBatchMode.get().shouldQueueWholeChapter) {
+            return false
+        }
+        if (chapterId == null) {
+            return false
+        }
+        return !requireCurrentChapter || chapterId == state.value.viewerChapters?.currChapter?.chapter?.id
+    }
+
+    private fun scheduleUpscaleForLoadedCompanionChapter(chapter: ReaderChapter) {
+        val pages = chapter.pages ?: return
+        if (pages.isEmpty() || !readerPreferences.upscalePagesX2.get()) {
+            return
+        }
+
+        readerPageUpscaler.rememberChapterMetadata(
+            pages = pages,
+            mangaTitle = manga?.title,
+        )
+
+        if (shouldQueueWholeChapterForRemote(chapter, requireCurrentChapter = true)) {
+            chapter.pageLoader?.queuePages(pages)
+            scheduleUpscaleForChapterFromStart(pages)
+            return
+        }
+
+        val currentPageIndex = chapter.requestedPage.coerceIn(0, pages.lastIndex)
+        scheduleUpscaleForWholeChapter(pages, currentPageIndex)
+    }
+
+    private fun scheduleUpscaleAroundPage(page: ReaderPage) {
+        if (!readerPreferences.upscalePagesX2.get()) {
+            return
+        }
+
+        val pages = page.chapter.pages ?: return
+        readerPageUpscaler.rememberChapterMetadata(
+            pages = pages,
+            mangaTitle = manga?.title,
+        )
+        if (shouldQueueWholeChapterForRemote(page.chapter.chapter.id)) {
+            page.chapter.pageLoader?.queuePages(pages)
+            scheduleUpscaleForChapterFromStart(pages)
+            return
+        }
+
+        val currentIndex = page.index.coerceIn(0, pages.lastIndex)
+        scheduleUpscaleForWholeChapter(pages, currentIndex)
+    }
+
+    private fun scheduleUpscaleForWholeChapter(
+        pages: List<ReaderPage>,
+        currentIndex: Int,
+    ) {
+        val prefetchPlan = buildWholeChapterUpscalePlan(pages, currentIndex)
+        val retainedPages = retainedLoadedLegacyUpscalePages(
+            extraPages = prefetchPlan.map(PrefetchRequest::page),
+            anchorChapterId = prefetchPlan.firstOrNull()?.page?.chapter?.chapter?.id,
+        )
+        readerPageUpscaler.retainScheduledPrefetches(retainedPages)
+        (
+            prefetchPlan + loadedLegacyUpscalePages(
+                anchorChapterId = prefetchPlan.firstOrNull()?.page?.chapter?.chapter?.id,
+            ).map { page ->
+                PrefetchRequest(page = page, lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE)
+            }
+            ).distinctBy(PrefetchRequest::page).forEachIndexed { priority, request ->
+            readerPageUpscaler.schedulePrefetch(request.page, priority, request.lane)
+        }
+    }
+
+    private fun scheduleUpscaleForVisiblePages(visiblePages: List<ReaderPage>) {
+        visiblePages
+            .groupBy { it.chapter.chapter.id ?: Long.MIN_VALUE }
+            .values
+            .forEach { group ->
+                val chapterPages = group.firstOrNull()?.chapter?.pages ?: group
+                readerPageUpscaler.rememberChapterMetadata(
+                    pages = chapterPages,
+                    mangaTitle = manga?.title,
+                )
+            }
+        val prefetchPlan = buildVisibleFirstUpscalePlan(visiblePages)
+        if (prefetchPlan.isEmpty()) {
+            return
+        }
+
+        val retainedPages = retainedLoadedLegacyUpscalePages(
+            extraPages = prefetchPlan.map(PrefetchRequest::page),
+            anchorChapterId = prefetchPlan.firstOrNull()?.page?.chapter?.chapter?.id,
+        )
+        readerPageUpscaler.retainScheduledPrefetches(retainedPages)
+        (
+            prefetchPlan + loadedLegacyUpscalePages(
+                anchorChapterId = prefetchPlan.firstOrNull()?.page?.chapter?.chapter?.id,
+            ).map { page ->
+                PrefetchRequest(page = page, lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE)
+            }
+            ).distinctBy(PrefetchRequest::page).forEachIndexed { priority, request ->
+            readerPageUpscaler.schedulePrefetch(request.page, priority, request.lane)
+        }
+    }
+
+    private fun syncLoadedLegacyUpscaleObservers(viewerChapters: ViewerChapters?) {
+        val activePages = loadedLegacyUpscalePages(anchorChapterId = null, viewerChapters = viewerChapters)
+        val activeKeys = activePages.mapTo(mutableSetOf(), ::loadedLegacyObserverKey)
+
+        loadedLegacyUpscaleObserverJobs.entries.removeIf { (key, job) ->
+            if (key in activeKeys) {
+                return@removeIf false
+            }
+            job.cancel()
+            true
+        }
+
+        activePages.forEach { page ->
+            val key = loadedLegacyObserverKey(page)
+            if (loadedLegacyUpscaleObserverJobs.containsKey(key)) {
+                return@forEach
+            }
+
+            if (page.status == Page.State.Ready) {
+                onLoadedLegacyPageReady(page)
+            }
+
+            loadedLegacyUpscaleObserverJobs[key] = page.statusFlow
+                .map { status -> status == Page.State.Ready }
+                .distinctUntilChanged()
+                .onEach { isReady ->
+                    if (isReady) {
+                        onLoadedLegacyPageReady(page)
+                    }
+                }
+                .launchIn(viewModelScope)
+        }
+    }
+
+    private fun onLoadedLegacyPageReady(page: ReaderPage) {
+        if (!readerPreferences.upscalePagesX2.get()) {
+            return
+        }
+
+        val pages = page.chapter.pages ?: return
+        readerPageUpscaler.rememberChapterMetadata(
+            pages = pages,
+            mangaTitle = manga?.title,
+        )
+
+        if (shouldQueueWholeChapterForRemote(page.chapter.chapter.id, requireCurrentChapter = true)) {
+            page.chapter.pageLoader?.queuePages(pages)
+            scheduleUpscaleForChapterFromStart(pages)
+            return
+        }
+
+        readerPageUpscaler.retainScheduledPrefetches(retainedLoadedLegacyUpscalePages(extraPages = listOf(page)))
+        readerPageUpscaler.schedulePrefetch(
+            page = page,
+            priority = page.index,
+            lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE,
+        )
+    }
+
+    private fun retainedLoadedLegacyUpscalePages(
+        extraPages: Collection<ReaderPage> = emptyList(),
+        anchorChapterId: Long? = null,
+    ): List<ReaderPage> {
+        return (extraPages + loadedLegacyUpscalePages(anchorChapterId = anchorChapterId)).distinct()
+    }
+
+    private fun loadedLegacyUpscalePages(
+        anchorChapterId: Long?,
+        viewerChapters: ViewerChapters? = state.value.viewerChapters,
+    ): List<ReaderPage> {
+        val chapters = viewerChapters ?: return emptyList()
+        return buildList {
+            chapters.currChapter
+                .takeIf { it.chapter.id != anchorChapterId }
+                ?.pages
+                ?.takeIf { it.isNotEmpty() }
+                ?.let(::addAll)
+            chapters.nextChapter
+                ?.takeIf { it.chapter.id != anchorChapterId }
+                ?.pages
+                ?.takeIf { it.isNotEmpty() }
+                ?.let(::addAll)
+        }
+    }
+
+    private fun loadedLegacyObserverKey(page: ReaderPage): String {
+        val chapterId = page.chapter.chapter.id ?: Long.MIN_VALUE
+        return "$chapterId:${page.index}"
+    }
+
+    private fun buildVisibleFirstUpscalePlan(visiblePages: List<ReaderPage>): List<PrefetchRequest> {
+        val visiblePagesByChapter = linkedMapOf<ReaderChapter, MutableList<ReaderPage>>()
+        visiblePages.forEach { page ->
+            visiblePagesByChapter.getOrPut(page.chapter) { mutableListOf() }.add(page)
+        }
+
+        return buildList {
+            visiblePagesByChapter.values.forEach { chapterVisiblePages ->
+                val chapterPages = chapterVisiblePages.firstOrNull()?.chapter?.pages ?: return@forEach
+                val orderedVisiblePages = chapterVisiblePages.sortedBy { it.index }
+                orderedVisiblePages.forEach { page ->
+                    add(PrefetchRequest(page = page, lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE))
+                }
+
+                val firstVisibleIndex = orderedVisiblePages.first().index.coerceIn(0, chapterPages.lastIndex)
+                val lastVisibleIndex = orderedVisiblePages.last().index.coerceIn(0, chapterPages.lastIndex)
+                val hasUncachedBeforeVisible = (0 until firstVisibleIndex).any { index ->
+                    !readerPageUpscaler.hasCachedPage(chapterPages[index])
+                }
+                val hasUncachedAfterVisible = ((lastVisibleIndex + 1)..chapterPages.lastIndex).any { index ->
+                    !readerPageUpscaler.hasCachedPage(chapterPages[index])
+                }
+                val shouldUseBidirectionalBootstrap =
+                    orderedVisiblePages.any { !readerPageUpscaler.hasCachedPage(it) } &&
+                        chapterPages.none(readerPageUpscaler::hasCachedPage) &&
+                        firstVisibleIndex > 0 &&
+                        lastVisibleIndex < chapterPages.lastIndex &&
+                        hasUncachedBeforeVisible &&
+                        hasUncachedAfterVisible
+
+                if (shouldUseBidirectionalBootstrap) {
+                    var distance = 1
+                    while (firstVisibleIndex - distance >= 0 || lastVisibleIndex + distance <= chapterPages.lastIndex) {
+                        val nextIndex = lastVisibleIndex + distance
+                        if (nextIndex <= chapterPages.lastIndex) {
+                            add(
+                                PrefetchRequest(
+                                    page = chapterPages[nextIndex],
+                                    lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE,
+                                ),
+                            )
+                        }
+
+                        val previousIndex = firstVisibleIndex - distance
+                        if (previousIndex >= 0) {
+                            add(
+                                PrefetchRequest(
+                                    page = chapterPages[previousIndex],
+                                    lane = ReaderPageUpscaler.REMOTE_SECONDARY_LANE,
+                                ),
+                            )
+                        }
+                        distance++
+                    }
+                    return@forEach
+                }
+
+                for (nextIndex in (lastVisibleIndex + 1)..chapterPages.lastIndex) {
+                    add(
+                        PrefetchRequest(
+                            page = chapterPages[nextIndex],
+                            lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE,
+                        ),
+                    )
+                }
+                for (previousIndex in (firstVisibleIndex - 1) downTo 0) {
+                    add(
+                        PrefetchRequest(
+                            page = chapterPages[previousIndex],
+                            lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE,
+                        ),
+                    )
+                }
+            }
+        }.distinctBy(PrefetchRequest::page)
+    }
+
+    private fun buildWholeChapterUpscalePlan(
+        pages: List<ReaderPage>,
+        currentIndex: Int,
+    ): List<PrefetchRequest> {
+        if (pages.isEmpty()) {
+            return emptyList()
+        }
+
+        val anchorIndex = currentIndex.coerceIn(0, pages.lastIndex)
+        val hasUncachedBeforeAnchor = (0 until anchorIndex).any { index ->
+            !readerPageUpscaler.hasCachedPage(pages[index])
+        }
+        val hasUncachedAfterAnchor = ((anchorIndex + 1)..pages.lastIndex).any { index ->
+            !readerPageUpscaler.hasCachedPage(pages[index])
+        }
+        val shouldUseBidirectionalBootstrap =
+            pages.none(readerPageUpscaler::hasCachedPage) &&
+                anchorIndex > 0 &&
+                anchorIndex < pages.lastIndex &&
+                hasUncachedBeforeAnchor &&
+                hasUncachedAfterAnchor
+
+        return buildList {
+            add(PrefetchRequest(page = pages[anchorIndex], lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE))
+
+            if (shouldUseBidirectionalBootstrap) {
+                var distance = 1
+                while (anchorIndex - distance >= 0 || anchorIndex + distance <= pages.lastIndex) {
+                    val previousIndex = anchorIndex - distance
+                    if (previousIndex >= 0 && !readerPageUpscaler.hasCachedPage(pages[previousIndex])) {
+                        add(
+                            PrefetchRequest(
+                                page = pages[previousIndex],
+                                lane = ReaderPageUpscaler.REMOTE_SECONDARY_LANE,
+                            ),
+                        )
+                    }
+
+                    val nextIndex = anchorIndex + distance
+                    if (nextIndex <= pages.lastIndex && !readerPageUpscaler.hasCachedPage(pages[nextIndex])) {
+                        add(
+                            PrefetchRequest(
+                                page = pages[nextIndex],
+                                lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE,
+                            ),
+                        )
+                    }
+
+                    distance++
+                }
+                return@buildList
+            }
+
+            for (nextIndex in (anchorIndex + 1)..pages.lastIndex) {
+                if (!readerPageUpscaler.hasCachedPage(pages[nextIndex])) {
+                    add(
+                        PrefetchRequest(
+                            page = pages[nextIndex],
+                            lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE,
+                        ),
+                    )
+                }
+            }
+            for (previousIndex in (anchorIndex - 1) downTo 0) {
+                if (!readerPageUpscaler.hasCachedPage(pages[previousIndex])) {
+                    add(
+                        PrefetchRequest(
+                            page = pages[previousIndex],
+                            lane = ReaderPageUpscaler.REMOTE_PRIMARY_LANE,
+                        ),
+                    )
+                }
+            }
+        }.distinctBy(PrefetchRequest::page)
+    }
+
+    private data class PrefetchRequest(
+        val page: ReaderPage,
+        val lane: Int,
+    )
+
     /**
      * Generate a filename for the given [manga] and [page]
      */
@@ -975,6 +1508,7 @@ class ReaderViewModel(
         viewModelScope.launch {
             val result = appScope.async {
                 try {
+                    page.prepareStream?.invoke()
                     val uri = imageSaver.save(
                         image = Image.Page(
                             inputStream = page.stream!!,
@@ -1012,6 +1546,7 @@ class ReaderViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 destDir.deleteRecursively()
+                page.prepareStream?.invoke()
                 val uri = imageSaver.save(
                     image = Image.Page(
                         inputStream = page.stream!!,
@@ -1034,12 +1569,10 @@ class ReaderViewModel(
         val page = (state.value.dialog as? Dialog.PageActions)?.page
         if (page?.status != Page.State.Ready) return
         val manga = manga ?: return
-        val stream = page.stream ?: return
-
         viewModelScope.launch {
             val result = appScope.async {
                 try {
-                    manga.editCover(coverManager, stream(), updateManga, coverCache)
+                    manga.editCover(coverManager, page.openStream(), updateManga, coverCache)
                     if (manga.isLocal() || manga.favorite) {
                         SetAsCoverResult.Success
                     } else {
@@ -1143,6 +1676,9 @@ class ReaderViewModel(
         data class SavedImage(val result: SaveImageResult) : Event
         data class ShareImage(val uri: Uri, val page: ReaderPage) : Event
         data class CopyImage(val uri: Uri) : Event
+    }
+
+    private companion object {
     }
 }
 

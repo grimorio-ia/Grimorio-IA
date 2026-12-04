@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import com.android.build.api.variant.ApplicationVariant
 import com.android.build.api.variant.BuildConfigField
 import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
@@ -31,11 +32,21 @@ if (Config.includeTelemetry) {
 
 val keystorePropertiesFile = layout.settingsDirectory.file("keystore.properties").asFile
 
+
+val googleDriveOAuth = JsonSlurper().parse(rootProject.file("google-drive-oauth.json")) as Map<*, *>
+fun googleDriveConfig(key: String): String = (googleDriveOAuth[key] as? String).orEmpty().also {
+    require(it.matches(Regex("[A-Za-z0-9._-]*"))) { "Invalid Google Drive OAuth configuration: $key" }
+}
+
 android {
     namespace = "eu.kanade.tachiyomi"
 
     defaultConfig {
-        applicationId = "app.mihon"
+        applicationId = "app.mihon.remote"
+
+        buildConfigField("String", "GOOGLE_DRIVE_PROJECT_NUMBER", "\"${googleDriveConfig("projectNumber")}\"")
+        buildConfigField("String", "GOOGLE_DRIVE_PROJECT_ID", "\"${googleDriveConfig("projectId")}\"")
+        buildConfigField("String", "GOOGLE_DRIVE_ANDROID_CLIENT_ID", "\"${googleDriveConfig("androidClientId")}\"")
 
         versionCode = 39
         versionName = "0.21.3"
@@ -134,6 +145,10 @@ android {
 
     packaging {
         jniLibs {
+
+            // The ARM64 upscaler is executed from Android's installed, non-writable library directory.
+            useLegacyPackaging = true
+            keepDebugSymbols += setOf("**/libgrimorio_realsr_exec.so", "**/libncnn.so")
             keepDebugSymbols += listOf(
                 "libandroidx.graphics.path",
                 "libarchive-jni",
@@ -203,6 +218,10 @@ baselineProfile {
 
 dependencies {
     baselineProfile(projects.baselineProfile)
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
+    testImplementation("app.cash.sqldelight:sqlite-driver:${libs.versions.sqldelight.get()}")
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
 
     implementation(projects.i18n)
     implementation(projects.icons.customMaterialSymbols)

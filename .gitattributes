@@ -22,3 +22,8 @@
 *.woff binary
 *.pyc binary
 *.swp binary
+
+# AI models and runtime binaries
+/app/src/main/assets/ai/** binary
+/app/src/main/assets/ml/** binary
+/app/src/main/jniLibs/** binary

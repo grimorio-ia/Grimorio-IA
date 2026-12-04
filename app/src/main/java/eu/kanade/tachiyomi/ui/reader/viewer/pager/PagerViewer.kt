@@ -443,6 +443,34 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         return false
     }
 
+    override fun refreshForImageConfig(
+        forceBlockingCurrentPage: Boolean,
+        keepCurrentImageUntilReady: Boolean,
+    ) {
+        val pageHolders = pager.children
+            .filterIsInstance(PagerPageHolder::class.java)
+            .toList()
+        if (pageHolders.isNotEmpty()) {
+            pageHolders.forEach { holder ->
+                holder.reloadImage(
+                    forceBlocking = forceBlockingCurrentPage,
+                    seamless = keepCurrentImageUntilReady,
+                )
+            }
+            return
+        }
+
+        val currentHolder = (currentPage as? ReaderPage)?.let(::getPageHolder)
+        if (currentHolder != null) {
+            currentHolder.reloadImage(
+                forceBlocking = forceBlockingCurrentPage,
+                seamless = keepCurrentImageUntilReady,
+            )
+        } else {
+            refreshAdapter()
+        }
+    }
+
     fun onPageSplit(currentPage: ReaderPage, newPage: InsertPage) {
         activity.runOnUiThread {
             // Need to insert on UI thread else images will go blank

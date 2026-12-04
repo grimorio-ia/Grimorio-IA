@@ -16,6 +16,7 @@ import tachiyomi.i18n.MR
 @SingleIn(AppScope::class)
 class ReaderPreferences(
     preferenceStore: PreferenceStore,
+    private val devicePortraitWidth: () -> Int,
 ) {
 
     // region General
@@ -97,6 +98,69 @@ class ReaderPreferences(
     val cropBordersWebtoon: Preference<Boolean> = preferenceStore.getBoolean("crop_borders_webtoon", false)
 
     val webtoonSidePadding: Preference<Int> = preferenceStore.getInt("webtoon_side_padding", WEBTOON_PADDING_MIN)
+
+    val upscalePagesX2: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_ai_x4", false)
+    val aiBackendMode: Preference<AiBackendMode> = preferenceStore.getEnum("pref_reader_ai_backend", AiBackendMode.GPU)
+    val remoteAiBaseUrl: Preference<String> = preferenceStore.getString("pref_reader_ai_remote_url", "")
+    val remoteAiToken: Preference<String> = preferenceStore.getString("pref_reader_ai_remote_token", "")
+    val remoteAiModel: Preference<RemoteAiModel> =
+        preferenceStore.getEnum("pref_reader_ai_remote_model", RemoteAiModel.FAST)
+    val remoteAiFastTargetWidth: Preference<Int> =
+        preferenceStore.getInt("pref_reader_ai_remote_fast_target_width", AI_TARGET_WIDTH_AUTO)
+    val remoteAiDetailedTargetWidth: Preference<Int> =
+        preferenceStore.getInt("pref_reader_ai_remote_detailed_target_width", AI_TARGET_WIDTH_AUTO)
+    val remoteAiBatchMode: Preference<RemoteAiBatchMode> =
+        preferenceStore.getEnum("pref_reader_ai_remote_batch_mode", RemoteAiBatchMode.SINGLE)
+    private val remoteAiChapterModePreference: Preference<RemoteAiChapterMode> =
+        preferenceStore.getEnum("pref_reader_ai_remote_chapter_mode", RemoteAiChapterMode.CLASSIC)
+    val remoteAiDirectDownload: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_reader_ai_remote_direct_download", false)
+    val remoteAiDiscoveredBaseUrl: Preference<String> =
+        preferenceStore.getString(Preference.appStateKey("reader_ai_remote_discovered_url"), "")
+    val remoteAiInternetBaseUrl: Preference<String> =
+        preferenceStore.getString(Preference.appStateKey("reader_ai_internet_url"), "")
+    val remoteAiInternetAccess: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_reader_ai_internet_access", false)
+
+    fun remoteAiChapterMode(): Preference<RemoteAiChapterMode> = remoteAiChapterModePreference
+
+    fun remoteAiTargetWidth(model: RemoteAiModel): Preference<Int> = when (model) {
+        RemoteAiModel.FAST -> remoteAiFastTargetWidth
+        RemoteAiModel.DETAILED -> remoteAiDetailedTargetWidth
+    }
+
+    fun remoteAiConfig(model: RemoteAiModel = remoteAiModel.get()): RemoteAiConfig {
+        val storedWidth = remoteAiTargetWidth(model).get()
+        val width = storedWidth.takeIf(::isValidAiTargetWidth) ?: model.defaultTargetWidth
+        return RemoteAiConfig(model, if (width == AI_TARGET_WIDTH_AUTO) remoteAiAutoTargetWidth(model) else width)
+    }
+
+    fun remoteAiAutoTargetWidth(model: RemoteAiModel): Int {
+        val multiplier = if (model == RemoteAiModel.DETAILED) 3 else 1
+        return (devicePortraitWidth().toLong() * multiplier)
+            .coerceIn(AI_TARGET_WIDTH_MIN.toLong(), AI_TARGET_WIDTH_MAX.toLong()).toInt()
+    }
+
+    fun setRemoteAiTargetWidth(model: RemoteAiModel, width: Int) {
+        require(isValidAiTargetWidth(width)) { "Target width must be Auto, native, or a supported pixel width" }
+        remoteAiTargetWidth(model).set(width)
+    }
+
+    fun selectedAiBackendMode(): AiBackendMode {
+        return normalizeAiBackendMode(aiBackendMode.get())
+    }
+
+    fun setSelectedAiBackendMode(mode: AiBackendMode) {
+        aiBackendMode.set(normalizeAiBackendMode(mode))
+    }
+
+    fun migrateLegacyAiBackendMode() {
+        val storedMode = aiBackendMode.get()
+        val normalizedMode = normalizeAiBackendMode(storedMode)
+        if (storedMode != normalizedMode) {
+            aiBackendMode.set(normalizedMode)
+        }
+    }
 
     val readerHideThreshold: Preference<ReaderHideThreshold> = preferenceStore.getEnum(
         "reader_hide_threshold",
@@ -223,11 +287,127 @@ class ReaderPreferences(
         LOWEST(47),
     }
 
+    enum class AiBackendMode(
+        val titleRes: StringResource,
+    ) {
+        CPU(MR.strings.reader_ai_backend_cpu),
+        GPU(MR.strings.reader_ai_backend_gpu),
+        NPU(MR.strings.reader_ai_backend_npu),
+        REMOTE(MR.strings.reader_ai_backend_remote),
+    }
+
+    enum class RemoteAiModel(
+        val titleRes: StringResource,
+        val companionModelName: String,
+        val cacheKey: String,
+        val companionScale: Int,
+        val defaultTargetWidth: Int,
+    ) {
+        FAST(
+            titleRes = MR.strings.reader_ai_remote_model_fast,
+            companionModelName = "realesr-animevideov3",
+            cacheKey = "fast",
+            companionScale = 2,
+            defaultTargetWidth = AI_TARGET_WIDTH_AUTO,
+        ),
+        DETAILED(
+            titleRes = MR.strings.reader_ai_remote_model_detailed,
+            companionModelName = "realesrgan-x4plus-anime",
+            cacheKey = "detailed-native4",
+            companionScale = 4,
+            defaultTargetWidth = AI_TARGET_WIDTH_AUTO,
+        ),
+    }
+
+    data class RemoteAiConfig(val model: RemoteAiModel, val targetWidth: Int) {
+        init {
+            require(targetWidth == 0 || targetWidth in AI_TARGET_WIDTH_MIN..AI_TARGET_WIDTH_MAX)
+        }
+
+        // Keep original-size inference results separate from legacy outputs
+        // generated after reducing the input to targetWidth / model scale.
+        val cacheKey: String get() = "${model.cacheKey}-native-input-v2-w$targetWidth"
+    }
+
+    enum class RemoteAiChapterMode(
+        val titleRes: StringResource,
+        val descriptionRes: StringResource,
+        val requestValue: String,
+    ) {
+        CLASSIC(
+            titleRes = MR.strings.reader_ai_remote_chapter_mode_classic,
+            descriptionRes = MR.strings.reader_ai_remote_chapter_mode_classic_summary,
+            requestValue = "classic",
+        ),
+        PARALLEL(
+            titleRes = MR.strings.reader_ai_remote_chapter_mode_parallel,
+            descriptionRes = MR.strings.reader_ai_remote_chapter_mode_parallel_summary,
+            requestValue = "parallel",
+        ),
+    }
+
+    enum class RemoteAiBatchMode(
+        val titleRes: StringResource,
+        val requestBatchSize: Int,
+        val shouldQueueWholeChapter: Boolean,
+        val shouldStreamWholeChapter: Boolean = false,
+    ) {
+        SINGLE(
+            titleRes = MR.strings.reader_ai_remote_batch_mode_single,
+            requestBatchSize = 1,
+            shouldQueueWholeChapter = false,
+        ),
+        FOUR(
+            titleRes = MR.strings.reader_ai_remote_batch_mode_four,
+            requestBatchSize = 4,
+            shouldQueueWholeChapter = false,
+        ),
+        CHAPTER(
+            titleRes = MR.strings.reader_ai_remote_batch_mode_chapter,
+            requestBatchSize = 4,
+            shouldQueueWholeChapter = true,
+        ),
+        CHAPTER_STREAM(
+            titleRes = MR.strings.reader_ai_remote_batch_mode_chapter_stream,
+            requestBatchSize = 1,
+            shouldQueueWholeChapter = true,
+            shouldStreamWholeChapter = true,
+        ),
+    }
+
     companion object {
+        const val AI_TARGET_WIDTH_AUTO = -1
+        const val AI_TARGET_WIDTH_MIN = 64
+        const val AI_TARGET_WIDTH_MAX = 16384
+
+        fun isValidAiTargetWidth(width: Int): Boolean =
+            width == AI_TARGET_WIDTH_AUTO || width == 0 || width in AI_TARGET_WIDTH_MIN..AI_TARGET_WIDTH_MAX
+
+        fun parseAiTargetWidth(value: String): Int? = value.trim()
+            .takeIf { it.matches(Regex("[0-9]+")) }
+            ?.toIntOrNull()
+            ?.takeIf(::isValidAiTargetWidth)
+
         const val WEBTOON_PADDING_MIN = 0
         const val WEBTOON_PADDING_MAX = 25
 
         const val MILLI_CONVERSION = 100
+
+        val SelectableAiBackendModes = listOf(
+            AiBackendMode.GPU,
+            AiBackendMode.REMOTE,
+        )
+
+        fun normalizeAiBackendMode(mode: AiBackendMode): AiBackendMode {
+            return when (mode) {
+                AiBackendMode.CPU,
+                AiBackendMode.NPU,
+                -> AiBackendMode.GPU
+                AiBackendMode.GPU,
+                AiBackendMode.REMOTE,
+                -> mode
+            }
+        }
 
         val TapZones = listOf(
             MR.strings.label_default,

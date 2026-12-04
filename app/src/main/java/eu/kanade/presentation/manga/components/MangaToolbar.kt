@@ -70,6 +70,7 @@ fun MangaToolbar(
                     expanded = downloadExpanded,
                     onDismissRequest = onDismissRequest,
                     onDownloadClicked = onClickDownload,
+                    showAiActions = true,
                 )
             }
 

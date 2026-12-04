@@ -2,6 +2,9 @@ package mihon.app.di
 
 import android.content.Context
 import dev.zacsweers.metro.AppScope
+import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.data.download.ai.AiDownloadQueue
+import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metrox.viewmodel.MetroViewModelFactory
@@ -97,6 +100,10 @@ interface AppGraph : ViewModelGraph {
     val crashLogUtil: CrashLogUtil
 
     val downloadManager: DownloadManager
+
+    val downloadProvider: DownloadProvider
+    val aiDownloadQueue: AiDownloadQueue
+    val readerPageUpscaler: ReaderPageUpscaler
 
     val updateChecker: AppUpdateChecker
 

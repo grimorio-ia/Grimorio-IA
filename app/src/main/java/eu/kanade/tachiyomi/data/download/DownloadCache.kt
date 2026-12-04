@@ -8,6 +8,8 @@ import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.data.download.ai.AI_DOWNLOAD_DIRECTORY
+import eu.kanade.tachiyomi.data.download.ai.aiArchives
 import eu.kanade.tachiyomi.source.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -134,16 +136,23 @@ class DownloadCache(
      * @param mangaTitle the title of the manga to query.
      * @param sourceId the id of the source of the chapters.
      */
-    fun getDownloadedChapterIds(chapters: List<Chapter>, mangaTitle: String, sourceId: Long): Set<Long> {
+    fun getDownloadedChapterIds(
+        chapters: List<Chapter>,
+        mangaTitle: String,
+        sourceId: Long,
+        includeAi: Boolean = true,
+    ): Set<Long> {
         renewCache()
 
         val mangaDir = rootDownloadsDir.sourceDirs[sourceId]?.mangaDirs?.get(provider.getMangaDirName(mangaTitle))
-        if (mangaDir == null || mangaDir.chapterDirs.isEmpty()) return emptySet()
+        if (mangaDir == null) return emptySet()
+        val downloaded = if (includeAi) mangaDir.chapterDirs + mangaDir.aiChapterDirs else mangaDir.chapterDirs
+        if (downloaded.isEmpty()) return emptySet()
 
         return chapters
             .filter { chapter ->
                 provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
-                    .any { it in mangaDir.chapterDirs }
+                    .any { it in downloaded }
             }
             .mapTo(HashSet()) { it.id }
     }
@@ -163,6 +172,7 @@ class DownloadCache(
         chapterUrl: String,
         mangaTitle: String,
         sourceId: Long,
+        includeAi: Boolean = true,
     ): Boolean {
         renewCache()
 
@@ -174,10 +184,22 @@ class DownloadCache(
                     chapterName,
                     chapterScanlator,
                     chapterUrl,
-                ).any { it in mangaDir.chapterDirs }
+                ).any { it in mangaDir.chapterDirs } ||
+                    (
+                        includeAi &&
+                            provider.getChapterDirName(chapterName, chapterScanlator, chapterUrl) in
+                            mangaDir.aiChapterDirs
+                        )
             }
         }
         return false
+    }
+
+    fun isChapterAiDownloaded(chapter: Chapter, manga: Manga): Boolean {
+        renewCache()
+        val mangaDir = rootDownloadsDir.sourceDirs[manga.source]?.mangaDirs?.get(provider.getMangaDirName(manga.title))
+        return provider.getChapterDirName(chapter.name, chapter.scanlator, chapter.url) in
+            mangaDir?.aiChapterDirs.orEmpty()
     }
 
     /**
@@ -189,7 +211,7 @@ class DownloadCache(
         // The disk index stores a folder shared by several ids once per id
         return rootDownloadsDir.sourceDirs.values.distinctBy { it.dir?.uri }.sumOf { sourceDir ->
             sourceDir.mangaDirs.values.sumOf { mangaDir ->
-                mangaDir.chapterDirs.size
+                (mangaDir.chapterDirs + mangaDir.aiChapterDirs).size
             }
         }
     }
@@ -206,7 +228,7 @@ class DownloadCache(
         if (sourceDir != null) {
             val mangaDir = sourceDir.mangaDirs[provider.getMangaDirName(manga.title)]
             if (mangaDir != null) {
-                return mangaDir.chapterDirs.size
+                return (mangaDir.chapterDirs + mangaDir.aiChapterDirs).size
             }
         }
         return 0
@@ -240,7 +262,7 @@ class DownloadCache(
      * @param mangaUniFile the directory of the manga.
      * @param manga the manga of the chapter.
      */
-    suspend fun addChapter(chapterDirName: String, mangaUniFile: UniFile, manga: Manga) {
+    suspend fun addChapter(chapterDirName: String, mangaUniFile: UniFile, manga: Manga, enhanced: Boolean = false) {
         rootDownloadsDirMutex.withLock {
             // Retrieve the cached source directory or cache a new one
             var sourceDir = rootDownloadsDir.sourceDirs[manga.source]
@@ -260,7 +282,11 @@ class DownloadCache(
             }
 
             // Save the chapter directory
-            mangaDir.chapterDirs += chapterDirName
+            if (enhanced) {
+                mangaDir.aiChapterDirs += chapterDirName
+            } else {
+                mangaDir.chapterDirs += chapterDirName
+            }
         }
 
         notifyChanges()
@@ -415,6 +441,7 @@ class DownloadCache(
                             val chapterDirs = mangaDir.dir?.listFiles().orEmpty()
                                 .mapNotNull {
                                     when {
+                                        it.name == AI_DOWNLOAD_DIRECTORY -> null
                                         // Ignore incomplete downloads
                                         it.name?.endsWith(Downloader.TMP_DIR_SUFFIX) == true -> null
                                         // Folder of images
@@ -428,6 +455,11 @@ class DownloadCache(
                                 .toSet()
 
                             mangaDir.chapterDirs = chapterDirs
+                            mangaDir.aiChapterDirs =
+                                mangaDir.dir?.findFile(AI_DOWNLOAD_DIRECTORY)?.listFiles().orEmpty()
+                                    .filter { it.isDirectory && it.aiArchives().isNotEmpty() }
+                                    .mapNotNull { it.name }
+                                    .toSet()
                         }
                     }
                 }
@@ -515,6 +547,8 @@ private class MangaDirectory(
     // Replaced rather than changed in place, so the lock-free lookups always read a consistent set
     @Volatile
     var chapterDirs: Set<String> = emptySet(),
+    @Volatile
+    var aiChapterDirs: Set<String> = emptySet(),
 )
 
 private object UniFileAsStringSerializer : KSerializer<UniFile?> {

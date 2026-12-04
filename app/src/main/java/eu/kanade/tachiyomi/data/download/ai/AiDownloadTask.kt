@@ -1,0 +1,68 @@
+package eu.kanade.tachiyomi.data.download.ai
+
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import kotlinx.serialization.Serializable
+
+internal const val LOCAL_GPU_SCALE = 2
+
+// Keep X4 readable for archives and queue entries created by the previous preview.
+@Serializable
+internal enum class LocalAiScale(val factor: Int) {
+    X2(LOCAL_GPU_SCALE),
+    X4(4),
+}
+
+@Serializable
+internal enum class AiOutput(val extension: String) {
+    JPEG("jpg"),
+    PNG("png"),
+    WEBP("webp"),
+    ;
+
+    companion object {
+        val localFormats = listOf(JPEG, PNG)
+    }
+}
+
+@Serializable
+internal data class AiDownloadSettings(
+    val remote: Boolean,
+    val model: ReaderPreferences.RemoteAiModel,
+    val width: Int,
+    val output: AiOutput = AiOutput.JPEG,
+    val keepOriginal: Boolean = true,
+    val reuse: Boolean = true,
+    val localScale: LocalAiScale = LocalAiScale.X2,
+) {
+    val scale: Int get() = if (remote) model.companionScale else localScale.factor
+
+    fun forDownload(): AiDownloadSettings = if (!remote && localScale != LocalAiScale.X2) {
+        copy(localScale = LocalAiScale.X2)
+    } else {
+        this
+    }
+}
+
+@Serializable
+internal enum class AiTaskState { QUEUED, PAUSED, WAITING, FAILED, COMPLETE }
+
+internal enum class AiStage { ORIGINALS, PROCESSING, RECEIVING, ARCHIVING, VALIDATING, COMPLETE }
+
+@Serializable
+internal data class AiDownloadTask(
+    val id: String,
+    val mangaId: Long,
+    val chapterId: Long,
+    val title: String,
+    val chapter: String,
+    val settings: AiDownloadSettings,
+    val state: AiTaskState = AiTaskState.QUEUED,
+    val error: String? = null,
+    val revision: Long = 0,
+    val originalAvailable: Boolean? = null,
+)
+
+internal data class AiProgress(val id: String, val stage: AiStage, val done: Int = 0, val total: Int = 0)
+
+@Serializable
+internal data class AiArchiveMetadata(val settings: AiDownloadSettings, val pipeline: String?, val pageCount: Int)

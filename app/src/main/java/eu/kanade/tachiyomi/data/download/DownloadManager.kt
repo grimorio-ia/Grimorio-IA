@@ -4,6 +4,9 @@ import android.content.Context
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.data.download.ai.AiDownloadQueue
+import eu.kanade.tachiyomi.data.download.ai.aiChapterDirectory
+import eu.kanade.tachiyomi.data.download.ai.findAiArchive
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
@@ -51,6 +54,7 @@ class DownloadManager(
     private val downloadPreferences: DownloadPreferences,
     private val downloader: Downloader,
     private val pendingDeleter: DownloadPendingDeleter,
+    private val aiDownloadQueue: AiDownloadQueue,
 ) {
 
     val queueState
@@ -208,8 +212,9 @@ class DownloadManager(
         chapterUrl: String,
         mangaTitle: String,
         sourceId: Long,
+        includeAi: Boolean = true,
     ): Boolean {
-        return cache.isChapterDownloaded(chapterName, chapterScanlator, chapterUrl, mangaTitle, sourceId)
+        return cache.isChapterDownloaded(chapterName, chapterScanlator, chapterUrl, mangaTitle, sourceId, includeAi)
     }
 
     /**
@@ -227,7 +232,8 @@ class DownloadManager(
         mangaTitle: String,
         source: Source,
     ): Boolean {
-        return provider.findChapterDir(chapterName, chapterScanlator, chapterUrl, mangaTitle, source) != null
+        return provider.findChapterDir(chapterName, chapterScanlator, chapterUrl, mangaTitle, source) != null ||
+            provider.findAiArchive(mangaTitle, chapterName, chapterScanlator, chapterUrl, source) != null
     }
 
     /**
@@ -266,7 +272,7 @@ class DownloadManager(
      * @param manga the manga of the chapters.
      * @param source the source of the chapters.
      */
-    suspend fun deleteChapters(chapters: List<Chapter>, manga: Manga, source: Source) {
+    suspend fun deleteChapters(chapters: List<Chapter>, manga: Manga, source: Source, deleteAi: Boolean = true) {
         withContext(Dispatchers.IO) {
             val filteredChapters = getChaptersToDelete(chapters, manga)
             if (filteredChapters.isEmpty()) {
@@ -274,10 +280,13 @@ class DownloadManager(
             }
 
             downloader.dequeue(filteredChapters)
+            if (deleteAi) aiDownloadQueue.removeChapters(filteredChapters.map { it.id }.toSet())
 
             val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
             chapterDirs.forEach { it.delete() }
+            if (deleteAi) filteredChapters.forEach { provider.aiChapterDirectory(manga, it, source)?.delete() }
             cache.removeChapters(filteredChapters, manga)
+            if (deleteAi) cache.invalidateCache()
 
             // Delete manga directory if empty
             if (mangaDir?.listFiles()?.isEmpty() == true) {
@@ -297,6 +306,7 @@ class DownloadManager(
         withContext(Dispatchers.IO) {
             if (removeQueued) {
                 downloader.removeFromQueue(manga)
+                aiDownloadQueue.removeManga(manga.id)
             }
             provider.findMangaDir(manga.title, source)?.delete()
             cache.removeManga(manga)
@@ -327,7 +337,7 @@ class DownloadManager(
         val pendingChapters = pendingDeleter.getPendingChapters()
         for ((manga, chapters) in pendingChapters) {
             val source = sourceManager.get(manga.source) ?: continue
-            deleteChapters(chapters, manga, source)
+            deleteChapters(chapters, manga, source, deleteAi = false)
         }
     }
 
@@ -399,6 +409,11 @@ class DownloadManager(
      */
     suspend fun renameChapter(source: Source, manga: Manga, oldChapter: Chapter, newChapter: Chapter) =
         withContext(Dispatchers.IO) {
+            val oldAiDirectory = provider.aiChapterDirectory(manga, oldChapter, source)
+            if (oldAiDirectory != null) {
+                val aiName = provider.getChapterDirName(newChapter.name, newChapter.scanlator, newChapter.url)
+                if (oldAiDirectory.name != aiName && oldAiDirectory.renameTo(aiName)) cache.invalidateCache()
+            }
             val oldNames = provider.getValidChapterDirNames(oldChapter.name, oldChapter.scanlator, oldChapter.url)
             val mangaDir = provider.getMangaDir(manga.title, source).getOrElse { e ->
                 logcat(LogPriority.ERROR, e) {

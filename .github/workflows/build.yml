@@ -1,5 +1,6 @@
 name: Build & Test
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - '**'
@@ -12,6 +13,7 @@ on:
   push:
     branches:
       - main
+      - port/ai-features
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -44,12 +46,12 @@ jobs:
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
-      - name: Check code format
-        run: ./gradlew spotlessCheck
-
       - name: Run unit tests
         id: unit_tests
         run: ./gradlew testDebugUnitTest
+
+      - name: Check code format
+        run: ./gradlew spotlessCheck
 
       - name: Verify SQLDelight migrations
         run: ./gradlew verifySqlDelightMigration

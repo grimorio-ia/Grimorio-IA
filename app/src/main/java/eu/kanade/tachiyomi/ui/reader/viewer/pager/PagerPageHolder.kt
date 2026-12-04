@@ -3,30 +3,36 @@ package eu.kanade.tachiyomi.ui.reader.viewer.pager
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.LayoutInflater
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.core.view.isVisible
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
-import okio.Buffer
 import okio.BufferedSource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
+import uy.kohesive.injekt.injectLazy
 
 /**
  * View of the ViewPager that contains a page of a chapter.
@@ -38,6 +44,8 @@ class PagerPageHolder(
     val page: ReaderPage,
 ) : ReaderPageImageView(readerThemedContext), ViewPagerAdapter.PositionableView {
 
+    private val pageUpscaler: ReaderPageUpscaler by injectLazy()
+
     /**
      * Item that identifies this view. Needed by the adapter to not recreate views.
      */
@@ -48,6 +56,7 @@ class PagerPageHolder(
      * Loading progress bar to indicate the current progress.
      */
     private var progressIndicator: ReaderProgressIndicator? = null // = ReaderProgressIndicator(readerThemedContext)
+    private var progressContainer: FrameLayout? = null
 
     /**
      * Error layout to show when the image fails to load.
@@ -60,6 +69,11 @@ class PagerPageHolder(
      * Job for loading the page and processing changes to the page's status.
      */
     private var loadJob: Job? = null
+    private var cacheWatchJob: Job? = null
+    private var aiProgressJob: Job? = null
+    private var forceBlockingReload = false
+    private var forceUpscaleReload = false
+    private var keepCurrentImageUntilReady = false
 
     init {
         loadJob = scope.launch { loadPageAndProcessStatus() }
@@ -73,12 +87,51 @@ class PagerPageHolder(
         super.onDetachedFromWindow()
         loadJob?.cancel()
         loadJob = null
+        cacheWatchJob?.cancel()
+        cacheWatchJob = null
+        aiProgressJob?.cancel()
+        aiProgressJob = null
+    }
+
+    fun reloadImage(
+        forceBlocking: Boolean,
+        seamless: Boolean = false,
+        retryUpscale: Boolean = false,
+    ) {
+        forceBlockingReload = forceBlocking
+        forceUpscaleReload = retryUpscale
+        keepCurrentImageUntilReady = seamless
+        loadJob?.cancel()
+        cacheWatchJob?.cancel()
+        cacheWatchJob = null
+        initProgressIndicator()
+        if (!seamless) {
+            recycle()
+            progressIndicator?.show()
+        } else {
+            progressContainer?.isVisible = true
+            progressIndicator?.show()
+        }
+        removeErrorLayout()
+        loadJob = scope.launch {
+            if (page.status == Page.State.Ready) {
+                setImage()
+            } else {
+                loadPageAndProcessStatus()
+            }
+        }
     }
 
     private fun initProgressIndicator() {
+        if (progressContainer == null) {
+            progressContainer = FrameLayout(context).apply {
+                isVisible = false
+            }
+            addView(progressContainer, MATCH_PARENT, MATCH_PARENT)
+        }
         if (progressIndicator == null) {
             progressIndicator = ReaderProgressIndicator(context)
-            addView(progressIndicator)
+            progressContainer?.addView(progressIndicator)
         }
     }
 
@@ -118,6 +171,7 @@ class PagerPageHolder(
      */
     private fun setQueued() {
         initProgressIndicator()
+        progressContainer?.isVisible = true
         progressIndicator?.show()
         removeErrorLayout()
     }
@@ -127,6 +181,7 @@ class PagerPageHolder(
      */
     private fun setLoading() {
         initProgressIndicator()
+        progressContainer?.isVisible = true
         progressIndicator?.show()
         removeErrorLayout()
     }
@@ -136,6 +191,7 @@ class PagerPageHolder(
      */
     private fun setDownloading() {
         initProgressIndicator()
+        progressContainer?.isVisible = true
         progressIndicator?.show()
         removeErrorLayout()
     }
@@ -146,10 +202,30 @@ class PagerPageHolder(
     private suspend fun setImage() {
         progressIndicator?.setProgress(0)
 
-        val streamFn = page.stream ?: return
+        val blockingReload = forceBlockingReload
+        forceBlockingReload = false
+        val retryUpscale = forceUpscaleReload
+        forceUpscaleReload = false
+        val seamlessReload = keepCurrentImageUntilReady
+        keepCurrentImageUntilReady = false
+        val requireUpscaledImage = pageUpscaler.isEnabled() && !page.chapter.isAiEnhanced
+        if (requireUpscaledImage) startAiProgress()
+        val cacheAvailableBeforeLoad = pageUpscaler.hasCachedPage(page)
 
         try {
-            val buffer = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
+            val buffer = withContext(Dispatchers.IO) {
+                if (requireUpscaledImage) {
+                    pageUpscaler.processPage(
+                        page = page,
+                        allowBlocking = blockingReload || requireUpscaledImage,
+                        schedulePrefetchOnMiss = !(blockingReload || requireUpscaledImage),
+                        fallbackToSourceOnFailure = !requireUpscaledImage,
+                        forceReload = retryUpscale,
+                    )
+                } else {
+                    page.openStream().use { Buffer().readFrom(it) }
+                }
+            }
             // Splitting, merging and sampling the background decode the image, which is CPU work
             val (source, isAnimated, background) = withContext(Dispatchers.Default) {
                 val source = process(item, buffer)
@@ -177,13 +253,124 @@ class PagerPageHolder(
                     pageBackground = background
                 }
                 removeErrorLayout()
+                stopAiProgress()
+            }
+            val cacheAvailableAfterLoad = pageUpscaler.hasCachedPage(page)
+            if ((blockingReload || requireUpscaledImage) && pageUpscaler.isEnabled() && !cacheAvailableAfterLoad) {
+                showAiFailureToast()
+            } else if (!blockingReload && !requireUpscaledImage && pageUpscaler.isEnabled()) {
+                if (cacheAvailableAfterLoad) {
+                    reloadImage(forceBlocking = false, seamless = true)
+                } else if (!cacheAvailableBeforeLoad) {
+                    awaitUpscaledImageAndReload()
+                }
             }
         } catch (e: Throwable) {
-            logcat(LogPriority.ERROR, e)
+            if (e is CancellationException) throw e
+            if (e !is ReaderPageUpscaler.WholeChapterPagePendingException) {
+                logcat(LogPriority.ERROR, e)
+            }
             withContext(Dispatchers.Main) {
-                setError(e)
+                if (e is ReaderPageUpscaler.WholeChapterPagePendingException && pageUpscaler.isEnabled()) {
+                    if (seamlessReload) {
+                        progressContainer?.isVisible = false
+                        progressIndicator?.hide()
+                    }
+                    awaitUpscaledImageAndReload()
+                    return@withContext
+                }
+                if (seamlessReload && requireUpscaledImage) {
+                    progressContainer?.isVisible = false
+                    progressIndicator?.hide()
+                    showAiFailureToast()
+                } else {
+                    stopAiProgress()
+                    setError(e)
+                }
             }
         }
+    }
+
+    private fun awaitUpscaledImageAndReload() {
+        cacheWatchJob?.cancel()
+        cacheWatchJob = scope.launch {
+            repeat(1_200) {
+                if (!pageUpscaler.isEnabled()) {
+                    return@launch
+                }
+                if (pageUpscaler.hasCachedPage(page)) {
+                    reloadImage(forceBlocking = false, seamless = true)
+                    return@launch
+                }
+                if (pageUpscaler.progress(page).value.stage == ReaderPageUpscaler.UpscaleStage.FAILED) {
+                    stopAiProgress()
+                    setError(
+                        IllegalStateException(
+                            pageUpscaler.consumeLastFailureMessage()
+                                ?: context.stringResource(MR.strings.reader_ai_failed),
+                        ),
+                    )
+                    return@launch
+                }
+                delay(500)
+            }
+        }
+    }
+
+    private fun showAiFailureToast() {
+        val message = pageUpscaler.consumeLastFailureMessage()
+            ?: context.stringResource(MR.strings.reader_ai_failed)
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun startAiProgress() {
+        initProgressIndicator()
+        aiProgressJob?.cancel()
+        progressContainer?.animate()?.cancel()
+        progressContainer?.apply {
+            alpha = 0f
+            isVisible = true
+            animate().alpha(1f).setDuration(AI_PROGRESS_FADE_IN_MS).start()
+        }
+        aiProgressJob = scope.launch {
+            pageUpscaler.progress(page).collectLatest { progress ->
+                val label = context.stringResource(
+                    when (progress.stage) {
+                        ReaderPageUpscaler.UpscaleStage.WAITING -> MR.strings.reader_ai_progress_waiting
+                        ReaderPageUpscaler.UpscaleStage.PREPARING -> MR.strings.reader_ai_progress_preparing
+                        ReaderPageUpscaler.UpscaleStage.UPLOADING_TO_PC -> MR.strings.reader_ai_progress_uploading_pc
+                        ReaderPageUpscaler.UpscaleStage.DOWNLOADING_TO_PC ->
+                            MR.strings.reader_ai_progress_downloading_pc
+                        ReaderPageUpscaler.UpscaleStage.UPSCALING -> MR.strings.reader_ai_progress_upscaling
+                        ReaderPageUpscaler.UpscaleStage.DOWNLOADING_TO_PHONE ->
+                            MR.strings.reader_ai_progress_downloading_phone
+                        ReaderPageUpscaler.UpscaleStage.READY -> MR.strings.reader_ai_progress_ready
+                        ReaderPageUpscaler.UpscaleStage.FAILED -> MR.strings.reader_ai_progress_failed
+                    },
+                )
+                progressContainer?.isVisible = true
+                progressIndicator?.setAiProgress(
+                    status = label,
+                    progress = progress.percent,
+                    indeterminate = progress.indeterminate || progress.stage in INDETERMINATE_AI_STAGES,
+                )
+            }
+        }
+    }
+
+    private fun stopAiProgress() {
+        aiProgressJob?.cancel()
+        aiProgressJob = null
+        progressContainer?.animate()?.cancel()
+        progressContainer?.animate()
+            ?.alpha(0f)
+            ?.setDuration(AI_PROGRESS_FADE_OUT_MS)
+            ?.withEndAction {
+                progressIndicator?.clearAiProgress()
+                progressContainer?.isVisible = false
+                progressContainer?.alpha = 1f
+            }
+            ?.start()
     }
 
     private fun process(page: ReaderPage, imageSource: BufferedSource): BufferedSource {
@@ -247,12 +434,14 @@ class PagerPageHolder(
      * Called when the page has an error.
      */
     private fun setError(error: Throwable?) {
+        progressContainer?.isVisible = false
         progressIndicator?.hide()
         showErrorLayout(error)
     }
 
     override fun onImageLoaded() {
         super.onImageLoaded()
+        progressContainer?.isVisible = false
         progressIndicator?.hide()
     }
 
@@ -277,7 +466,12 @@ class PagerPageHolder(
             errorLayout = ReaderErrorBinding.inflate(LayoutInflater.from(context), this, true)
             errorLayout?.actionRetry?.viewer = viewer
             errorLayout?.actionRetry?.setOnClickListener {
-                page.chapter.pageLoader?.retryPage(page)
+                if (page.status == Page.State.Ready && pageUpscaler.isEnabled()) {
+                    reloadImage(forceBlocking = true, retryUpscale = true)
+                } else {
+                    page.chapter.pageLoader?.retryPage(page)
+                    reloadImage(forceBlocking = false)
+                }
             }
         }
 
@@ -308,5 +502,13 @@ class PagerPageHolder(
     private fun removeErrorLayout() {
         errorLayout?.root?.isVisible = false
         errorLayout = null
+    }
+
+    private companion object {
+        const val AI_PROGRESS_FADE_IN_MS = 180L
+        const val AI_PROGRESS_FADE_OUT_MS = 280L
+        val INDETERMINATE_AI_STAGES = setOf(
+            ReaderPageUpscaler.UpscaleStage.WAITING,
+        )
     }
 }

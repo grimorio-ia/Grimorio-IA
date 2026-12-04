@@ -1,9 +1,15 @@
 package mihon.app.di
 
+import android.app.Application
+import android.content.Context
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.data.download.ai.AiDownloadQueue
+import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +27,18 @@ import tachiyomi.core.common.util.system.logcat
 
 @BindingContainer
 object AppBindings {
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providesAiDownloadQueue(context: Context): AiDownloadQueue = AiDownloadQueue(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providesReaderPageUpscaler(
+        context: Context,
+        readerPreferences: ReaderPreferences,
+        networkHelper: NetworkHelper,
+    ): ReaderPageUpscaler = ReaderPageUpscaler(context.applicationContext as Application, readerPreferences, networkHelper)
 
     @Provides
     @SingleIn(AppScope::class)

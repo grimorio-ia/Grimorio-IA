@@ -2,12 +2,14 @@ package eu.kanade.presentation.manga.components
 
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -16,6 +18,7 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -26,6 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.tachiyomi.data.download.model.Download
 import me.saket.swipe.SwipeableActionsBox
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -64,6 +68,7 @@ fun MangaChapterListItem(
     onDownloadClick: ((ChapterDownloadAction) -> Unit)?,
     onChapterSwipe: (LibraryPreferences.ChapterSwipeAction) -> Unit,
     modifier: Modifier = Modifier,
+    aiDownloaded: Boolean = false,
 ) {
     val start = getSwipeAction(
         action = chapterSwipeStartAction,
@@ -171,6 +176,45 @@ fun MangaChapterListItem(
                 }
             }
 
+            if (downloadIndicatorEnabled && onDownloadClick != null) {
+                var expanded by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { expanded = true }) {
+                        Icon(
+                            MaterialSymbols.Rounded.AutoFixHigh,
+                            stringResource(if (aiDownloaded) MR.strings.ai_offline else MR.strings.ai_download),
+                            tint = if (aiDownloaded) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                        )
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        DropdownMenuItem(
+                            text = {
+                                val label = when {
+                                    aiDownloaded -> MR.strings.ai_reprocess
+                                    downloadStateProvider() == Download.State.DOWNLOADED -> {
+                                        MR.strings.ai_enhance_existing
+                                    }
+                                    else -> MR.strings.ai_download
+                                }
+                                Text(stringResource(label))
+                            },
+                            onClick = {
+                                expanded = false
+                                onDownloadClick(ChapterDownloadAction.AI)
+                            },
+                        )
+                        if (aiDownloaded) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(MR.strings.ai_share_cbz)) },
+                                onClick = {
+                                    expanded = false
+                                    onDownloadClick(ChapterDownloadAction.SHARE_AI)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             ChapterDownloadIndicator(
                 enabled = downloadIndicatorEnabled,
                 modifier = Modifier.padding(start = 4.dp),

@@ -61,9 +61,14 @@ class WebtoonRecyclerView @JvmOverloads constructor(
 
     var tapListener: ((MotionEvent) -> Unit)? = null
     var longTapListener: ((MotionEvent) -> Boolean)? = null
+    var scrollStateListener: ((Boolean) -> Unit)? = null
 
     private var isManuallyScrolling = false
     private var tapDuringManualScroll = false
+    private var isScrollInProgress = false
+
+    val isInteractionInProgress: Boolean
+        get() = isScrollInProgress || isManuallyScrolling || isZooming || scrollState != SCROLL_STATE_IDLE
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         halfWidth = MeasureSpec.getSize(widthSpec) / 2
@@ -100,6 +105,12 @@ class WebtoonRecyclerView @JvmOverloads constructor(
         val totalItemCount = layoutManager?.itemCount ?: 0
         atLastPosition = visibleItemCount > 0 && lastVisibleItemPosition == totalItemCount - 1
         atFirstPosition = firstVisibleItemPosition == 0
+
+        val isScrolling = state != SCROLL_STATE_IDLE
+        if (isScrollInProgress != isScrolling) {
+            isScrollInProgress = isScrolling
+            scrollStateListener?.invoke(isScrolling)
+        }
 
         if (state == SCROLL_STATE_IDLE) {
             isManuallyScrolling = false

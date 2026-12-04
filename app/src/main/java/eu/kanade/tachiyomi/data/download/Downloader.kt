@@ -393,7 +393,7 @@ class Downloader(
                             context.stringResource(MR.strings.app_name),
                         ),
                         WARNING_NOTIF_TIMEOUT_MS,
-                        NotificationHandler.openUrl(context, LibraryUpdateNotifier.HELP_WARNING_URL),
+                        null,
                     )
                 }
                 return true
@@ -714,27 +714,11 @@ class Downloader(
         chapter: Chapter,
         source: HttpSource,
     ) {
-        val categories = getCategories.await(manga.id).map { it.name.trim() }.takeUnless { it.isEmpty() }
-        val urls = getTracks.await(manga.id)
-            .mapNotNull { track ->
-                track.remoteUrl.takeUnless { url -> url.isBlank() }?.trim()
-            }
-            .plus(source.getChapterUrl(chapter.toSChapter()).trim())
-            .distinct()
-
-        val comicInfo = getComicInfo(
-            manga,
-            chapter,
-            urls,
-            categories,
-            source.name,
-        )
-
+        val comicInfo = downloadComicInfo(manga, chapter, source, getCategories, getTracks, xml)
         // Remove the old file
         dir.findFile(COMIC_INFO_FILE)?.delete()
         dir.createFile(COMIC_INFO_FILE)!!.openOutputStream().use {
-            val comicInfoString = xml.encodeToString(ComicInfo.serializer(), comicInfo)
-            it.write(comicInfoString.toByteArray())
+            it.write(comicInfo)
         }
     }
 
@@ -849,6 +833,23 @@ class Downloader(
         const val CHAPTERS_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 15
         private const val DOWNLOADS_QUEUED_WARNING_THRESHOLD = 30
     }
+}
+
+internal suspend fun downloadComicInfo(
+    manga: Manga,
+    chapter: Chapter,
+    source: HttpSource,
+    getCategories: GetCategories = Injekt.get(),
+    getTracks: GetTracks = Injekt.get(),
+    xml: XML = Injekt.get(),
+): ByteArray {
+    val categories = getCategories.await(manga.id).map { it.name.trim() }.takeUnless { it.isEmpty() }
+    val urls = getTracks.await(manga.id)
+        .mapNotNull { track -> track.remoteUrl.takeUnless { it.isBlank() }?.trim() }
+        .plus(source.getChapterUrl(chapter.toSChapter()).trim())
+        .distinct()
+    val comicInfo = getComicInfo(manga, chapter, urls, categories, source.name)
+    return xml.encodeToString(ComicInfo.serializer(), comicInfo).toByteArray()
 }
 
 // Arbitrary minimum required space to start a download: 200 MB

@@ -2,6 +2,14 @@ package mihon.app.di.injekt
 
 import android.app.Application
 import android.content.Context
+import eu.kanade.tachiyomi.data.cache.ChapterCache
+import eu.kanade.tachiyomi.data.download.DownloadCache
+import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.data.download.ai.AiDownloadQueue
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
+import tachiyomi.domain.source.service.SourceManager
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.serialization.json.Json
@@ -30,6 +38,14 @@ class MetroInjektRegistrar(
         ProtoBuf::class.java to { graph.protoBuf },
         XML::class.java to { graph.xml },
 
+        ChapterCache::class.java to { graph.chapterCache },
+        DownloadCache::class.java to { graph.downloadCache },
+        DownloadManager::class.java to { graph.downloadManager },
+        DownloadProvider::class.java to { graph.downloadProvider },
+        AiDownloadQueue::class.java to { graph.aiDownloadQueue },
+        ReaderPreferences::class.java to { graph.readerPreferences },
+        ReaderPageUpscaler::class.java to { graph.readerPageUpscaler },
+        SourceManager::class.java to { graph.sourceManager },
         NetworkHelper::class.java to { graph.networkHelper },
         JavaScriptEngine::class.java to { graph.javaScriptEngine },
     )
