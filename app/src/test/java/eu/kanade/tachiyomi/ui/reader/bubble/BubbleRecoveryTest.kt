@@ -15,7 +15,7 @@ class BubbleRecoveryTest {
         val scan = checkNotNull(BubbleRecovery.plan(primary, .73f) { it == missed.box })
 
         assertEquals(BubbleBox(0f, 0f, .55f, 1f), scan.window)
-        assertEquals(listOf(missed.box), scan.candidates)
+        assertEquals(listOf(missed), scan.candidates)
         assertEquals(
             listOf(existing, confirmed),
             BubbleRecovery.merge(primary, scan, listOf(adjacent, confirmed, confirmed.copy(score = .53f))),
@@ -35,6 +35,19 @@ class BubbleRecoveryTest {
                 error("No candidate should reach the contour check")
             },
         )
+    }
+
+    @Test
+    fun keepsNearThresholdTextWithAConfirmedOutlineAndAnAlmostIdenticalSecondDetection() {
+        val candidate = text(BubbleBox(.70f, .14f, .90f, .29f), .39f)
+        val sameText = text(BubbleBox(.71f, .14f, .90f, .29f), .28f)
+        val adjacent = text(BubbleBox(.77f, .14f, .97f, .29f), .37f)
+        val primary = listOf(candidate)
+        val scan = checkNotNull(BubbleRecovery.plan(primary, .73f) { true })
+
+        assertEquals(listOf(sameText), BubbleRecovery.merge(primary, scan, listOf(adjacent, sameText)))
+        assertEquals(emptyList<BubbleDetection>(), BubbleRecovery.merge(primary, scan, listOf(adjacent)))
+        assertNull(BubbleRecovery.plan(primary, .73f) { false })
     }
 
     private fun text(box: BubbleBox, score: Float) = BubbleDetection(BubbleKind.TEXT, box, score)
