@@ -100,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.9.1' 'torchvision==0.24.1'
-          python -m pip install 'rfdetr[tflite]==1.13.0' 'onnxruntime==1.24.4'
+          python -m pip install 'rfdetr[tflite]==1.13.0' 'onnx2tf==2.4.2' 'onnxruntime==1.24.3'
           python companion/reader-ai-server/prepare_bubble_android.py app/src/main/assets/bubble_zoom
           mkdir -p build/android-validation
           cp app/src/main/assets/bubble_zoom/BUILD_INFO.json build/android-validation/bubble-model.json
