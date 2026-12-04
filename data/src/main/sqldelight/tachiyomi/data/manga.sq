@@ -32,6 +32,61 @@ CREATE TABLE manga(
 
 CREATE INDEX manga_user_favorite_at_index ON manga(user_favorite_at) WHERE user_favorite_at IS NOT NULL;
 
+CREATE TRIGGER history_sync_library_update AFTER UPDATE OF user_favorite_at ON manga
+WHEN (new.user_favorite_at IS NOT NULL) != (old.user_favorite_at IS NOT NULL) AND coalesce((SELECT applying FROM history_sync_library_guard WHERE slot = 1), 0) = 0 AND new.source_id = old.source_id AND new.remote_url = old.remote_url
+BEGIN
+    UPDATE history_sync_library_meta
+    SET logical_clock = max(logical_clock + 1, CAST(strftime('%s','now') AS INTEGER) * 1000)
+    WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1);
+    INSERT INTO history_sync_library_outbox(account_key,manga_id,source_id,manga_url,manga_title,date_added,included,event_clock)
+    SELECT S.account_key, new.id, new.source_id, new.remote_url, new.remote_title, coalesce(new.user_favorite_at, old.user_favorite_at, 0), (new.user_favorite_at IS NOT NULL), S.logical_clock
+    FROM history_sync_library_meta S
+    WHERE S.account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1);
+END;
+
+CREATE TRIGGER history_sync_library_route AFTER UPDATE OF source_id,remote_url ON manga
+WHEN (new.source_id != old.source_id OR new.remote_url != old.remote_url) AND coalesce((SELECT applying FROM history_sync_library_guard WHERE slot = 1), 0) = 0
+BEGIN
+    UPDATE history_sync_library_meta
+    SET logical_clock = max(logical_clock + 1, CAST(strftime('%s','now') AS INTEGER) * 1000)
+    WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1) AND (old.user_favorite_at IS NOT NULL) = 1;
+    INSERT INTO history_sync_library_outbox(account_key,manga_id,source_id,manga_url,manga_title,date_added,included,event_clock)
+    SELECT S.account_key, old.id, old.source_id, old.remote_url, old.remote_title, coalesce(old.user_favorite_at, 0), 0, S.logical_clock
+    FROM history_sync_library_meta S
+    WHERE S.account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1) AND (old.user_favorite_at IS NOT NULL) = 1;
+    UPDATE history_sync_library_meta
+    SET logical_clock = max(logical_clock + 1, CAST(strftime('%s','now') AS INTEGER) * 1000)
+    WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1) AND (new.user_favorite_at IS NOT NULL) = 1;
+    INSERT INTO history_sync_library_outbox(account_key,manga_id,source_id,manga_url,manga_title,date_added,included,event_clock)
+    SELECT S.account_key, new.id, new.source_id, new.remote_url, new.remote_title, coalesce(new.user_favorite_at, 0), 1, S.logical_clock
+    FROM history_sync_library_meta S
+    WHERE S.account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1) AND (new.user_favorite_at IS NOT NULL) = 1;
+END;
+
+CREATE TRIGGER history_sync_library_insert AFTER INSERT ON manga
+WHEN (new.user_favorite_at IS NOT NULL) = 1 AND coalesce((SELECT applying FROM history_sync_library_guard WHERE slot = 1), 0) = 0
+BEGIN
+    UPDATE history_sync_library_meta
+    SET logical_clock = max(logical_clock + 1, CAST(strftime('%s','now') AS INTEGER) * 1000)
+    WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1);
+    INSERT INTO history_sync_library_outbox(account_key,manga_id,source_id,manga_url,manga_title,date_added,included,event_clock)
+    SELECT S.account_key, new.id, new.source_id, new.remote_url, new.remote_title, coalesce(new.user_favorite_at, 0), 1, S.logical_clock
+    FROM history_sync_library_meta S
+    WHERE S.account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1);
+END;
+
+CREATE TRIGGER history_sync_library_delete AFTER DELETE ON manga
+WHEN (old.user_favorite_at IS NOT NULL) = 1 AND coalesce((SELECT applying FROM history_sync_library_guard WHERE slot = 1), 0) = 0
+BEGIN
+    UPDATE history_sync_library_meta
+    SET logical_clock = max(logical_clock + 1, CAST(strftime('%s','now') AS INTEGER) * 1000)
+    WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1);
+    INSERT INTO history_sync_library_outbox(account_key,manga_id,source_id,manga_url,manga_title,date_added,included,event_clock)
+    SELECT S.account_key, old.id, old.source_id, old.remote_url, old.remote_title, coalesce(old.user_favorite_at, 0), 0, S.logical_clock
+    FROM history_sync_library_meta S
+    WHERE S.account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1);
+END;
+
 getMangaById:
 SELECT
     id, source_id, remote_url, remote_title, remote_author, remote_artist, remote_description,

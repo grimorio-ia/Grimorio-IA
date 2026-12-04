@@ -59,7 +59,11 @@ class HistoryRepositoryImpl(
 
     override suspend fun resetHistory(historyId: Long) {
         try {
-            database.historyQueries.resetHistoryById(historyId)
+            database.transaction {
+                val chapterIds = listOfNotNull(database.historySyncQueries.getHistoryChapterById(historyId).awaitAsOneOrNull())
+                database.historyQueries.resetHistoryById(historyId)
+                recordSyncHistory(chapterIds, null)
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }
@@ -67,7 +71,11 @@ class HistoryRepositoryImpl(
 
     override suspend fun resetHistoryByMangaId(mangaId: Long) {
         try {
-            database.historyQueries.resetHistoryByMangaId(mangaId)
+            database.transaction {
+                val chapterIds = database.historySyncQueries.getMangaHistoryChapterIds(mangaId).awaitAsList()
+                database.historyQueries.resetHistoryByMangaId(mangaId)
+                recordSyncHistory(chapterIds, null)
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }
@@ -75,7 +83,11 @@ class HistoryRepositoryImpl(
 
     override suspend fun deleteAllHistory(): Boolean {
         return try {
-            database.historyQueries.removeAllHistory()
+            database.transaction {
+                val chapterIds = database.historySyncQueries.getHistoryChapterIds().awaitAsList()
+                database.historyQueries.removeAllHistory()
+                recordSyncHistory(chapterIds, null)
+            }
             true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
@@ -89,13 +101,31 @@ class HistoryRepositoryImpl(
 
     override suspend fun upsertHistory(historyUpdate: HistoryUpdate) {
         try {
-            database.historyQueries.upsert(
-                chapterId = historyUpdate.chapterId,
-                readAt = historyUpdate.readAt,
-                readDuration = historyUpdate.sessionReadDuration,
-            )
+            database.transaction {
+                database.historyQueries.upsert(
+                    chapterId = historyUpdate.chapterId,
+                    readAt = historyUpdate.readAt,
+                    readDuration = historyUpdate.sessionReadDuration,
+                )
+                recordSyncHistory(listOf(historyUpdate.chapterId), historyUpdate.readAt.toEpochMilliseconds())
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
+        }
+    }
+
+    private suspend fun recordSyncHistory(chapters: List<Long>, readAt: Long?) {
+        if (chapters.isEmpty() || database.historySyncQueries.getMeta().awaitAsOneOrNull()?.active_account.isNullOrEmpty()) return
+        database.historySyncQueries.bumpClock(System.currentTimeMillis())
+        chapters.forEach { chapterId ->
+            database.historySyncQueries.recordChange(
+                progressPage = null,
+                progressTotal = null,
+                completionRead = null,
+                historyChanged = true,
+                historyLastRead = readAt,
+                chapterId = chapterId,
+            )
         }
     }
 }

@@ -15,8 +15,8 @@ import tachiyomi.data.Database
 import tachiyomi.data.History_sync_outbox
 import tachiyomi.domain.source.service.SourceManager
 import java.net.URI
-import java.util.Date
 import java.util.UUID
+import kotlin.time.Instant
 
 /** Local actions and their stamps enter the SQL outbox in the native write
  * transaction. Network work never runs while a database transaction is held. */
@@ -202,14 +202,13 @@ class HistorySyncLocalStore(
                     val chapter = matches.single().chapter
                     val lastPage = (record.progress.page - 1).coerceAtLeast(0)
                     if (chapter.read != record.completion.read || chapter.lastPage != lastPage) {
-                        database.historySyncQueries.applyChapter(record.completion.read, lastPage, chapter.id)
-                        database.historySyncQueries.finishApplyingChapter(chapter.id)
+                        database.historySyncQueries.applyChapter(record.completion.read, lastPage.toInt(), chapter.id)
                     }
                     val lastRead = record.history.lastReadAt?.takeIf { it > 0 }
                     if (chapter.lastRead?.takeIf { it > 0 } != lastRead) {
                         // Replacing the date preserves existing time_read; do
                         // not call native upsert, which adds session duration.
-                        database.historySyncQueries.applyHistory(chapter.id, Date(lastRead ?: 0))
+                        database.historySyncQueries.applyHistory(lastRead = lastRead?.let(Instant::fromEpochMilliseconds), chapterId = chapter.id)
                     }
                     applied += 1
                 }
@@ -248,7 +247,7 @@ class HistorySyncLocalStore(
                 page,
                 date,
             ->
-            LocalChapter(id, manga, source, mangaUrl, chapterUrl, title, name, read, page, date?.time)
+            LocalChapter(id, manga, source, mangaUrl, chapterUrl, title, name, read, page, date?.toEpochMilliseconds())
         }.awaitAsList()
         val pending = database.historySyncQueries.getPending().awaitAsList()
         val records = database.historySyncQueries.getRecords().awaitAsList().map {

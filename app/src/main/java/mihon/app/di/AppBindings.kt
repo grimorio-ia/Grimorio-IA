@@ -7,6 +7,10 @@ import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.data.download.ai.AiDownloadQueue
+import eu.kanade.tachiyomi.data.historysync.HistorySyncCredentialStore
+import eu.kanade.tachiyomi.data.historysync.HistorySyncLocalStore
+import eu.kanade.tachiyomi.data.historysync.HistorySyncManager
+import eu.kanade.tachiyomi.data.historysync.HistorySyncPreferences
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
@@ -23,10 +27,28 @@ import mihon.telemetry.TelemetryConfig
 import nl.adaptivity.xmlutil.XmlDeclMode
 import nl.adaptivity.xmlutil.core.XmlVersion
 import nl.adaptivity.xmlutil.serialization.XML
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.Database
+import tachiyomi.domain.source.service.SourceManager
 
 @BindingContainer
 object AppBindings {
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providesHistorySyncManager(
+        context: Context,
+        database: Database,
+        preferenceStore: PreferenceStore,
+        sourceManager: SourceManager,
+    ): HistorySyncManager = HistorySyncManager(
+        context,
+        database,
+        HistorySyncPreferences(preferenceStore),
+        HistorySyncCredentialStore(context),
+        HistorySyncLocalStore(database, sourceManager),
+    )
 
     @Provides
     @SingleIn(AppScope::class)

@@ -17,6 +17,7 @@ import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
 import tachiyomi.domain.chapter.model.ChapterSummary
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import java.util.UUID
 import kotlin.time.Instant
 
 @Inject
@@ -92,6 +93,12 @@ class ChapterRepositoryImpl(
     private suspend fun partialUpdate(vararg chapterUpdates: ChapterUpdate) {
         database.transaction {
             chapterUpdates.forEach { chapterUpdate ->
+                val syncActive = database.historySyncQueries.getMeta().awaitAsOneOrNull()?.active_account?.isNotEmpty() == true
+                val previous = if (syncActive && (chapterUpdate.read != null || chapterUpdate.lastPageRead != null)) {
+                    database.chapterQueries.getChapterById(chapterUpdate.id).awaitAsOneOrNull()
+                } else {
+                    null
+                }
                 database.chapterQueries.update(
                     userRead = chapterUpdate.read,
                     userBookmark = chapterUpdate.bookmark,
@@ -99,6 +106,31 @@ class ChapterRepositoryImpl(
                     stateDateFetch = chapterUpdate.dateFetch,
                     id = chapterUpdate.id,
                 )
+                if (previous != null) {
+                    // Finishing a re-read is a new completion intent even if
+                    // the local flag is already true. Ordinary cached flags
+                    // and metadata updates must not refresh this register.
+                    val finishedReading = chapterUpdate.read == true && chapterUpdate.syncProgressPage != null &&
+                        chapterUpdate.syncProgressPage == chapterUpdate.syncTotalPages
+                    val completion = chapterUpdate.read?.takeIf {
+                        it != previous.user_read || (!it && chapterUpdate.syncProgressPage == 0L) || finishedReading
+                    }
+                    val progress = chapterUpdate.syncProgressPage ?: chapterUpdate.lastPageRead
+                        ?.takeIf { it != previous.user_last_page_read }
+                        ?.let { if (it > 0) it.toLong() + 1 else 0L }
+                    if (completion != null || progress != null) {
+                        database.historySyncQueries.initialize(UUID.randomUUID().toString())
+                        database.historySyncQueries.bumpClock(System.currentTimeMillis())
+                        database.historySyncQueries.recordChange(
+                            progressPage = progress,
+                            progressTotal = chapterUpdate.syncTotalPages,
+                            completionRead = completion,
+                            historyChanged = false,
+                            historyLastRead = null,
+                            chapterId = chapterUpdate.id,
+                        )
+                    }
+                }
             }
         }
     }

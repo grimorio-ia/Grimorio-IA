@@ -1,0 +1,105 @@
+import kotlin.Boolean;
+
+CREATE TABLE history_sync_library_meta (
+    account_key TEXT NOT NULL PRIMARY KEY,
+    logical_clock INTEGER NOT NULL DEFAULT 0,
+    seeded INTEGER AS Boolean NOT NULL DEFAULT 0
+);
+
+CREATE TABLE history_sync_library_records (
+    account_key TEXT NOT NULL,
+    id TEXT NOT NULL,
+    json TEXT NOT NULL,
+    PRIMARY KEY(account_key, id)
+);
+
+-- Binding survives native deletion and extension removal, so a removal retains
+-- the exact portable identity that was previously published.
+CREATE TABLE history_sync_library_bindings (
+    account_key TEXT NOT NULL,
+    manga_id INTEGER NOT NULL,
+    source_id INTEGER NOT NULL,
+    manga_url TEXT NOT NULL,
+    json TEXT NOT NULL,
+    PRIMARY KEY(account_key, manga_id)
+);
+
+CREATE TABLE history_sync_library_outbox (
+    _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    account_key TEXT NOT NULL,
+    manga_id INTEGER NOT NULL,
+    source_id INTEGER NOT NULL,
+    manga_url TEXT NOT NULL,
+    manga_title TEXT NOT NULL,
+    date_added INTEGER NOT NULL,
+    included INTEGER AS Boolean NOT NULL,
+    event_clock INTEGER NOT NULL
+);
+
+CREATE TABLE history_sync_library_guard (
+    slot INTEGER NOT NULL PRIMARY KEY CHECK(slot = 1),
+    applying INTEGER AS Boolean NOT NULL DEFAULT 0
+);
+
+initializeAccount:
+INSERT OR IGNORE INTO history_sync_library_meta(account_key)
+SELECT active_account FROM history_sync_meta WHERE slot = 1 AND active_account != '';
+
+getMeta:
+SELECT * FROM history_sync_library_meta
+WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1);
+
+observeClock:
+UPDATE history_sync_library_meta SET logical_clock = max(logical_clock, :observed), seeded = 1
+WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1);
+
+getRecords:
+SELECT * FROM history_sync_library_records
+WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1) ORDER BY id;
+
+putRecord:
+INSERT INTO history_sync_library_records(account_key,id,json)
+SELECT active_account,:id,:json FROM history_sync_meta WHERE slot = 1 AND active_account != ''
+ON CONFLICT(account_key,id) DO UPDATE SET json = excluded.json;
+
+getBindings:
+SELECT * FROM history_sync_library_bindings
+WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1) ORDER BY manga_id;
+
+putBinding:
+INSERT INTO history_sync_library_bindings(account_key,manga_id,source_id,manga_url,json)
+SELECT active_account,:mangaId,:sourceId,:mangaUrl,:json FROM history_sync_meta WHERE slot = 1 AND active_account != ''
+ON CONFLICT(account_key,manga_id) DO UPDATE SET source_id = excluded.source_id, manga_url = excluded.manga_url, json = excluded.json;
+
+getPending:
+SELECT * FROM history_sync_library_outbox
+WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1) ORDER BY _id;
+
+removePending:
+DELETE FROM history_sync_library_outbox WHERE _id = :id
+AND account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1);
+
+getPendingCount:
+SELECT (SELECT count(*) FROM history_sync_outbox WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1))
+     + (SELECT count(*) FROM history_sync_library_outbox WHERE account_key = (SELECT active_account FROM history_sync_meta WHERE slot = 1));
+
+getLocalMangas:
+SELECT id, source_id, remote_url, remote_title, coalesce(user_favorite_at, 0) AS date_added,
+       user_favorite_at IS NOT NULL AS favorite
+FROM manga ORDER BY id;
+
+setApplying:
+INSERT INTO history_sync_library_guard(slot, applying) VALUES (1, :applying)
+ON CONFLICT(slot) DO UPDATE SET applying = excluded.applying;
+
+applyMembership:
+UPDATE manga SET user_favorite_at = :favoriteAt
+WHERE id = :mangaId AND (user_favorite_at IS NOT NULL) = :expected;
+
+insertMaterialized:
+INSERT INTO manga(source_id, remote_url, remote_title, remote_artist, remote_author, remote_description,
+                  remote_genre, remote_status, remote_cover, remote_update_strategy, remote_memo,
+                  user_notes, user_reader_flags, user_chapter_flags, state_chapter_fetch_interval, state_initialized)
+VALUES (:source, :url, :title, :artist, :author, :description, :genre, :status, :thumbnailUrl,
+        :updateStrategy, :memo, '', 0, 0, 0, 1)
+RETURNING id;

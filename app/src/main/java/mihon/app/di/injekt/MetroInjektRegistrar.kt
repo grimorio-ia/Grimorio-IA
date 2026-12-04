@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.download.ai.AiDownloadQueue
+import eu.kanade.tachiyomi.data.historysync.HistorySyncManager
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
 import tachiyomi.domain.source.service.SourceManager
@@ -43,6 +44,7 @@ class MetroInjektRegistrar(
         DownloadManager::class.java to { graph.downloadManager },
         DownloadProvider::class.java to { graph.downloadProvider },
         AiDownloadQueue::class.java to { graph.aiDownloadQueue },
+        HistorySyncManager::class.java to { graph.historySyncManager },
         ReaderPreferences::class.java to { graph.readerPreferences },
         ReaderPageUpscaler::class.java to { graph.readerPageUpscaler },
         SourceManager::class.java to { graph.sourceManager },

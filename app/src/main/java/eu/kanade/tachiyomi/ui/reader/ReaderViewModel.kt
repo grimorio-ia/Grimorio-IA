@@ -769,6 +769,8 @@ class ReaderViewModel(
                     ChapterUpdate(chapter.id) {
                         read = chapter.read
                         lastPageRead = chapter.lastPageRead
+                        syncProgressPage = chapter.lastPageRead.toLong() + 1
+                        syncTotalPages = readerChapter.pages?.size?.toLong()
                     },
                 )
             }

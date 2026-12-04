@@ -19,6 +19,7 @@ import tachiyomi.data.History_sync_library_outbox
 import tachiyomi.domain.source.service.SourceManager
 import java.net.URI
 import java.util.UUID
+import kotlin.time.Instant
 
 /** The SQL outbox captures native intent in the same transaction as favorite.
  * Resolution and network requests happen outside the optimistic commit. */
@@ -266,13 +267,21 @@ internal class HistorySyncLibraryStateStore(
     }
 
     private suspend fun applyNative(native: Native, included: Boolean, dateAdded: Long?) {
-        database.historySyncLibraryQueries.applyMembership(
-            included,
-            if (included) dateAdded?.takeIf { it > 0 } ?: native.dateAdded.takeIf { it > 0 } ?: now() else 0,
-            native.id,
-            native.favorite,
-        )
-        database.historySyncLibraryQueries.finishApplying(native.id)
+        val favoriteAt = if (included) {
+            Instant.fromEpochMilliseconds(dateAdded?.takeIf { it > 0 } ?: native.dateAdded.takeIf { it > 0 } ?: now())
+        } else {
+            null
+        }
+        database.historySyncLibraryQueries.setApplying(true)
+        try {
+            database.historySyncLibraryQueries.applyMembership(
+                favoriteAt = favoriteAt,
+                mangaId = native.id,
+                expected = native.favorite,
+            )
+        } finally {
+            database.historySyncLibraryQueries.setApplying(false)
+        }
     }
 
     private fun entry(native: Native, previous: Binding?, writer: String): HistorySyncLibraryEntry {
@@ -391,11 +400,20 @@ internal class HistorySyncLibraryStateStore(
                 ).awaitAsOne()
                 val native = Native(id, fetched.source.id, manga.url, manga.title, 0, false)
                 fetched.chapters.forEachIndexed { order, chapter ->
-                    database.chaptersQueries.insert(
-                        id, chapter.url, chapter.name, chapter.scanlator, false, false, 0,
-                        chapter.chapter_number.toDouble(), order.toLong(), now(), chapter.date_upload,
-                        0, chapter.memo,
-                    )
+                    database.chapterQueries.insertReturningId(
+                        mangaId = id,
+                        remoteUrl = chapter.url,
+                        remoteName = chapter.name,
+                        remoteScanlator = chapter.scanlator,
+                        remoteChapterNumber = chapter.chapter_number.toDouble(),
+                        remoteDateUpload = chapter.date_upload.takeIf { it > 0 }?.let(Instant::fromEpochMilliseconds),
+                        remoteOrder = order.toLong(),
+                        remoteMemo = chapter.memo,
+                        userRead = false,
+                        userBookmark = false,
+                        userLastPageRead = 0,
+                        stateDateFetch = Instant.fromEpochMilliseconds(now()),
+                    ).awaitAsOneOrNull()
                 }
                 database.historySyncLibraryQueries.putBinding(
                     id,
