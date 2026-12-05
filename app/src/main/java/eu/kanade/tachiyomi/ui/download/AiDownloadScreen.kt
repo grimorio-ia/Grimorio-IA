@@ -86,6 +86,7 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
     var keepOriginal by remember { mutableStateOf(true) }
     var reuse by remember { mutableStateOf(true) }
     var wholeChapter by remember { mutableStateOf(false) }
+    var receiveWhileProcessing by remember { mutableStateOf(false) }
     var prepareBubbles by remember { mutableStateOf(false) }
     var prepareBubbleContours by remember { mutableStateOf(false) }
     val outputFormats = if (remote) AiOutput.entries else AiOutput.localFormats
@@ -109,6 +110,9 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
                         AiChoice(stringResource(option.titleRes), model == option) { model = option }
                     }
                     AiToggle(stringResource(MR.strings.ai_download_whole_chapter), wholeChapter) { wholeChapter = it }
+                    AiToggle(stringResource(MR.strings.ai_download_receive_early), receiveWhileProcessing) {
+                        receiveWhileProcessing = it
+                    }
                     Text(stringResource(MR.strings.ai_width), style = MaterialTheme.typography.titleSmall)
                     AiChoice(stringResource(MR.strings.ai_native), selectedWidth == 0) { selectedWidth = 0 }
                     presets.drop(1).forEach { preset ->
@@ -176,6 +180,7 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
                             wholeChapter = remote && wholeChapter,
                             prepareBubbles = prepareBubbles,
                             prepareBubbleContours = prepareBubbles && prepareBubbleContours,
+                            receiveWhileProcessing = remote && receiveWhileProcessing,
                         ),
                     )
                 },

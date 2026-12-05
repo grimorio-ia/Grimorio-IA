@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.upscale
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import eu.kanade.tachiyomi.data.download.ai.AiDownloadBatchStatus
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -150,7 +151,7 @@ class RemotePageUpscaler(
 
     internal data class DownloadEndpoint(val baseUrl: String, val pipeline: String?)
 
-    internal fun downloadBatchCompleted(job: StartedChapterJob): Boolean? {
+    internal fun downloadBatchStatus(job: StartedChapterJob): AiDownloadBatchStatus? {
         downloadConnectionLost = false
         val request = Request.Builder().url("${job.baseUrl}/api/upscale-chapter/${job.jobId}/status")
         readerPreferences.remoteAiToken.get().trim().takeIf(String::isNotEmpty)
@@ -164,8 +165,19 @@ class RemotePageUpscaler(
                 }
                 val status = JSONObject(response.body.string())
                 when (status.optString("state")) {
-                    "completed" -> true
-                    "running" -> false
+                    "completed" -> AiDownloadBatchStatus(completed = true)
+                    "running" -> {
+                        val ready = status.optJSONArray("ready_indices")
+                        val readyPages = buildSet {
+                            if (ready != null) {
+                                for (index in 0 until ready.length()) {
+                                    val page = ready.optInt(index, -1)
+                                    if (page >= 0) add(page)
+                                }
+                            }
+                        }
+                        AiDownloadBatchStatus(completed = false, readyPages = readyPages)
+                    }
                     "cancelled" -> {
                         downloadConnectionLost = true
                         null

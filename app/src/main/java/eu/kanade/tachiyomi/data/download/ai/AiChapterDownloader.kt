@@ -331,16 +331,28 @@ internal class AiChapterDownloader(
                     remoteInFlight = true
                     val job = remoteCall(remote) { remote.startDownloadBatch(endpoint, upload, metadata, config) }
                         ?: remoteFailure(remote)
-                    awaitBatchCompletion(remote, job)
-                    remoteInFlight = false
-                    for (page in batch) {
-                        val bytes = receivePage(remote, job, page.index) {
-                            report(task, AiStage.RECEIVING, done, sources.size)
-                        }
-                        pendingOutput.writeBytes(bytes)
-                        accept(page)
-                        report(task, AiStage.RECEIVING, ++done, sources.size)
-                    }
+                    val pagesByIndex = batch.associateBy { it.index }
+                    receiveAiDownloadBatch(
+                        pageIndexes = pagesByIndex.keys,
+                        receiveWhileProcessing = settings.receiveWhileProcessing,
+                        readStatus = {
+                            val status = remoteCall(remote) { remote.downloadBatchStatus(job) } ?: remoteFailure(remote)
+                            if (status.completed) {
+                                remoteInFlight = false
+                            } else {
+                                report(task, AiStage.PROCESSING, done, sources.size)
+                            }
+                            status
+                        },
+                        receive = { index ->
+                            val bytes = receivePage(remote, job, index) {
+                                report(task, AiStage.RECEIVING, done, sources.size)
+                            }
+                            pendingOutput.writeBytes(bytes)
+                            accept(pagesByIndex.getValue(index))
+                            report(task, AiStage.RECEIVING, ++done, sources.size)
+                        },
+                    )
                 }
             } else {
                 for (page in missing) {
@@ -375,14 +387,6 @@ internal class AiChapterDownloader(
             bytes += size
         }
         if (batch.isNotEmpty()) yield(batch.toList())
-    }
-
-    private suspend fun awaitBatchCompletion(remote: RemotePageUpscaler, job: RemotePageUpscaler.StartedChapterJob) {
-        repeat(1200) {
-            if (remoteCall(remote) { remote.downloadBatchCompleted(job) } ?: remoteFailure(remote)) return
-            delay(500)
-        }
-        error("Timed out waiting for Companion inference")
     }
 
     private suspend fun receivePage(

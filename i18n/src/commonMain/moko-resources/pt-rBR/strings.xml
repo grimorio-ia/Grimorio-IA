@@ -1070,6 +1070,7 @@
     <string name="ai_failed">Falha no download</string>
     <string name="ai_no_chapters">Nenhum capítulo corresponde a esta opção de download</string>
     <string name="ai_download_whole_chapter">Processar capítulo inteiro quando possível</string>
+    <string name="ai_download_receive_early">Receber páginas enquanto o PC processa</string>
     <string name="reader_ai_local_prefetch">Adiantamento de páginas</string>
     <string name="reader_ai_local_eight">8 páginas</string>
     <string name="reader_ai_local_sixteen">16 páginas</string>

@@ -1241,6 +1241,7 @@
     <string name="ai_failed">Download failed</string>
     <string name="ai_no_chapters">No chapters match this download option</string>
     <string name="ai_download_whole_chapter">Process whole chapter when possible</string>
+    <string name="ai_download_receive_early">Receive pages while the PC is processing</string>
     <string name="reader_ai_local_prefetch">Prepare pages ahead</string>
     <string name="reader_ai_local_eight">8 pages</string>
     <string name="reader_ai_local_sixteen">16 pages</string>
