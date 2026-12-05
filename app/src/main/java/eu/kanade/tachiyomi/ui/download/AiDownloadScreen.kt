@@ -87,8 +87,6 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
     var reuse by remember { mutableStateOf(true) }
     var wholeChapter by remember { mutableStateOf(false) }
     var receiveWhileProcessing by remember { mutableStateOf(false) }
-    var prepareBubbles by remember { mutableStateOf(false) }
-    var prepareBubbleContours by remember { mutableStateOf(false) }
     val outputFormats = if (remote) AiOutput.entries else AiOutput.localFormats
     val output = selectedOutput.takeIf { it in outputFormats } ?: AiOutput.JPEG
     val width = when {
@@ -153,14 +151,6 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
                     AiChoice(label, output == format) { selectedOutput = format }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                AiToggle(stringResource(MR.strings.reader_bubble_prepare_offline), prepareBubbles) {
-                    prepareBubbles = it
-                }
-                if (prepareBubbles) {
-                    AiToggle(stringResource(MR.strings.reader_bubble_contour_offline), prepareBubbleContours) {
-                        prepareBubbleContours = it
-                    }
-                }
                 AiToggle(stringResource(MR.strings.ai_keep_originals), keepOriginal) { keepOriginal = it }
                 AiToggle(stringResource(MR.strings.ai_reuse), reuse) { reuse = it }
             }
@@ -178,8 +168,6 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
                             keepOriginal = keepOriginal,
                             reuse = reuse,
                             wholeChapter = remote && wholeChapter,
-                            prepareBubbles = prepareBubbles,
-                            prepareBubbleContours = prepareBubbles && prepareBubbleContours,
                             receiveWhileProcessing = remote && receiveWhileProcessing,
                         ),
                     )

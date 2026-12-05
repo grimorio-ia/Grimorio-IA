@@ -15,8 +15,6 @@ import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
-import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
-import eu.kanade.tachiyomi.ui.reader.bubble.BubblePreparationWorker
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
 import eu.kanade.tachiyomi.util.storage.saveTo
@@ -357,8 +355,6 @@ class Downloader(
         manga: Manga,
         chapters: List<Chapter>,
         autoStart: Boolean,
-        bubbleBackend: BubbleBackend? = null,
-        prepareBubbleContours: Boolean = false,
     ): Boolean {
         if (chapters.isEmpty()) return false
 
@@ -366,20 +362,7 @@ class Downloader(
         val wasEmpty = queueState.value.isEmpty()
         val chaptersToQueue = withContext(Dispatchers.IO) {
             val downloadedChapterIds = provider.findDownloadedChapterIds(chapters, manga, source)
-            val queued = queueState.value.associateBy { it.chapter.id }
-            if (bubbleBackend != null) {
-                chapters.distinctBy { it.id }.forEach { chapter ->
-                    val existing = queued[chapter.id]
-                    if (chapter.id in downloadedChapterIds || existing?.status == Download.State.DOWNLOADED) {
-                        enqueueBubblePreparation(chapter.id, bubbleBackend, prepareBubbleContours)
-                    } else if (existing != null) {
-                        existing.bubbleBackend = bubbleBackend
-                        existing.prepareBubbleContours = existing.prepareBubbleContours || prepareBubbleContours
-                        store.updateBubbleBackend(existing)
-                    }
-                }
-            }
-            val queuedChapterIds = queued.keys
+            val queuedChapterIds = queueState.value.mapTo(HashSet()) { it.chapter.id }
             chapters
                 // Filter out those already downloaded.
                 .filter { it.id !in downloadedChapterIds }
@@ -389,12 +372,7 @@ class Downloader(
                 // Filter out those already enqueued.
                 .filter { it.id !in queuedChapterIds }
                 // Create a download for each one.
-                .map {
-                    Download(source, manga, it).apply {
-                        this.bubbleBackend = bubbleBackend
-                        this.prepareBubbleContours = prepareBubbleContours
-                    }
-                }
+                .map { Download(source, manga, it) }
                 .toList()
         }
 
@@ -465,7 +443,7 @@ class Downloader(
         if (mangaDir.findFile("$chapterDirname.cbz") != null || mangaDir.findFile(chapterDirname) != null) {
             mangaDir.findFile(chapterDirname + TMP_DIR_SUFFIX)?.delete()
             cache.addChapter(chapterDirname, mangaDir, download.manga)
-            completeDownload(download)
+            download.status = Download.State.DOWNLOADED
             return
         }
 
@@ -535,28 +513,13 @@ class Downloader(
 
             DiskUtil.createNoMediaFile(tmpDir, context)
 
-            completeDownload(download)
+            download.status = Download.State.DOWNLOADED
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             // If the page list threw, it will resume here
             logcat(LogPriority.ERROR, error)
             download.status = Download.State.ERROR
             notifier.onError(error.message, download.chapter.name, download.manga.title, download.manga.id)
-        }
-    }
-
-    private fun completeDownload(download: Download) {
-        download.status = Download.State.DOWNLOADED
-        download.bubbleBackend?.let {
-            enqueueBubblePreparation(download.chapter.id, it, download.prepareBubbleContours)
-        }
-    }
-
-    private fun enqueueBubblePreparation(chapterId: Long, backend: BubbleBackend, includeContours: Boolean) {
-        runCatching {
-            BubblePreparationWorker.enqueue(context, chapterId, enhanced = false, backend, includeContours)
-        }.onFailure { error ->
-            logcat(LogPriority.WARN, error) { "Could not enqueue Bubble Zoom preparation" }
         }
     }
 

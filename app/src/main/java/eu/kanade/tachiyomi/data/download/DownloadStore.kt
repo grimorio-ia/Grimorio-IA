@@ -7,7 +7,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.online.HttpSource
-import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import tachiyomi.domain.chapter.interactor.GetChapter
@@ -46,22 +45,6 @@ class DownloadStore(
     fun addAll(downloads: List<Download>) {
         preferences.edit {
             downloads.forEach { putString(getKey(it), serialize(it)) }
-        }
-    }
-
-    internal fun updateBubbleBackend(download: Download) {
-        val key = getKey(download)
-        val current = preferences.getString(key, null)?.let(::deserialize) ?: return
-        preferences.edit {
-            putString(
-                key,
-                json.encodeToString(
-                    current.copy(
-                        bubbleBackend = download.bubbleBackend?.name,
-                        prepareBubbleContours = download.prepareBubbleContours,
-                    ),
-                ),
-            )
         }
     }
 
@@ -117,18 +100,13 @@ class DownloadStore(
         val downloads = mutableListOf<Download>()
         if (objs.isNotEmpty()) {
             val cachedManga = mutableMapOf<Long, Manga?>()
-            for ((mangaId, chapterId, _, engine, contours) in objs) {
+            for ((mangaId, chapterId) in objs) {
                 val manga = cachedManga.getOrPut(mangaId) {
                     getManga.await(mangaId)
                 } ?: continue
                 val source = sourceManager.get(manga.source) as? HttpSource ?: continue
                 val chapter = getChapter.await(chapterId) ?: continue
-                downloads.add(
-                    Download(source, manga, chapter).apply {
-                        bubbleBackend = BubbleBackend.entries.firstOrNull { it.name == engine }
-                        prepareBubbleContours = contours
-                    },
-                )
+                downloads.add(Download(source, manga, chapter))
             }
         }
 
@@ -147,8 +125,6 @@ class DownloadStore(
             download.manga.id,
             download.chapter.id,
             counter++,
-            download.bubbleBackend?.name,
-            download.prepareBubbleContours,
         )
         return json.encodeToString(obj)
     }
@@ -179,6 +155,4 @@ private data class DownloadObject(
     val mangaId: Long,
     val chapterId: Long,
     val order: Int,
-    val bubbleBackend: String? = null,
-    val prepareBubbleContours: Boolean = false,
 )

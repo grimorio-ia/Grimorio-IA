@@ -77,7 +77,6 @@ fun MangaBottomActionMenu(
     onMarkAsUnreadClicked: (() -> Unit)? = null,
     onMarkPreviousAsReadClicked: (() -> Unit)? = null,
     onDownloadClicked: (() -> Unit)? = null,
-    onDownloadWithBubbles: (() -> Unit)? = null,
     onDeleteClicked: (() -> Unit)? = null,
     onAiClicked: (() -> Unit)? = null,
 ) {
@@ -95,7 +94,6 @@ fun MangaBottomActionMenu(
             val haptic = LocalHapticFeedback.current
             val confirm = remember { mutableStateListOf(false, false, false, false, false, false, false, false) }
             var resetJob by remember { mutableStateOf<Job?>(null) }
-            var downloadMenu by remember { mutableStateOf(false) }
             val onLongClickItem: (Int) -> Unit = { toConfirmIndex ->
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 confirm.indices.forEach { i -> confirm[i] = i == toConfirmIndex }
@@ -165,27 +163,7 @@ fun MangaBottomActionMenu(
                         icon = MaterialSymbols.Rounded.Download,
                         toConfirm = confirm[5],
                         onLongClick = { onLongClickItem(5) },
-                        onClick = {
-                            if (onDownloadWithBubbles != null) downloadMenu = true else onDownloadClicked()
-                        },
-                        content = {
-                            DropdownMenu(expanded = downloadMenu, onDismissRequest = { downloadMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(MR.strings.action_download)) },
-                                    onClick = {
-                                        downloadMenu = false
-                                        onDownloadClicked()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(MR.strings.reader_bubble_download_and_prepare)) },
-                                    onClick = {
-                                        downloadMenu = false
-                                        onDownloadWithBubbles?.invoke()
-                                    },
-                                )
-                            }
-                        },
+                        onClick = onDownloadClicked,
                     )
                 }
                 if (onDeleteClicked != null) {

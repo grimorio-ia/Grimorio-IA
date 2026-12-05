@@ -74,7 +74,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
-import mihon.app.di.appGraph
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.source.interactor.UpdateMangaFromRemote
@@ -727,14 +726,6 @@ class MangaViewModel(
         }
     }
 
-    internal fun downloadChaptersWithBubbles(chapters: List<Chapter>, includeContours: Boolean) {
-        val manga = manga ?: return
-        appScope.launch(Dispatchers.IO) {
-            val backend = context.appGraph.readerPreferences.bubbleBackend.get()
-            downloadManager.downloadChaptersWithBubbles(manga, chapters, backend, includeContours)
-        }
-    }
-
     fun runChapterDownloadActions(
         items: List<ChapterList.Item>,
         action: ChapterDownloadAction,
@@ -758,7 +749,6 @@ class MangaViewModel(
                 deleteChapters(items.map { it.chapter })
             }
             ChapterDownloadAction.AI -> aiSelection.value = items.map { it.chapter }
-            ChapterDownloadAction.START_WITH_BUBBLES,
             ChapterDownloadAction.PREPARE_ORIGINAL_BUBBLES,
             ChapterDownloadAction.PREPARE_AI_BUBBLES,
             ChapterDownloadAction.SAVE_ORIGINAL,

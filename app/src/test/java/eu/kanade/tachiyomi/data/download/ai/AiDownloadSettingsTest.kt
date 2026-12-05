@@ -21,6 +21,30 @@ class AiDownloadSettingsTest {
     }
 
     @Test
+    fun `an archive created with bundled bubble preparation is still readable`() {
+        val stored = """
+            {
+                "settings": {
+                    "remote": true,
+                    "model": "DETAILED",
+                    "width": 0,
+                    "prepareBubbles": true,
+                    "prepareBubbleContours": true,
+                    "receiveWhileProcessing": true
+                },
+                "pipeline": "test",
+                "pageCount": 12
+            }
+        """.trimIndent()
+
+        val archive = Json.decodeFromString<AiArchiveMetadata>(stored)
+
+        assertEquals(12, archive.pageCount)
+        assertTrue(archive.settings.receiveWhileProcessing)
+        assertEquals(4, archive.settings.scale)
+    }
+
+    @Test
     fun `existing local tasks retain 2x JPEG`() {
         val stored = """{"remote":false,"model":"FAST","width":0}"""
 

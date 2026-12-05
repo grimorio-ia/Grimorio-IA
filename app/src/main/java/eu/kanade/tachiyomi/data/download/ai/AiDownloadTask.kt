@@ -1,7 +1,9 @@
 package eu.kanade.tachiyomi.data.download.ai
 
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 
 internal const val LOCAL_GPU_SCALE = 2
 
@@ -24,6 +26,9 @@ internal enum class AiOutput(val extension: String) {
     }
 }
 
+// Older archives and queues can contain settings for bundled Bubble Zoom preparation.
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 internal data class AiDownloadSettings(
     val remote: Boolean,
@@ -34,8 +39,6 @@ internal data class AiDownloadSettings(
     val reuse: Boolean = true,
     val localScale: LocalAiScale = LocalAiScale.X2,
     val wholeChapter: Boolean = false,
-    val prepareBubbles: Boolean = false,
-    val prepareBubbleContours: Boolean = false,
     val receiveWhileProcessing: Boolean = false,
 ) {
     val scale: Int get() = if (remote) model.companionScale else localScale.factor

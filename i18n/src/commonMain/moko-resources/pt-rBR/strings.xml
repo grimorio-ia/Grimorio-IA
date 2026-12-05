@@ -1147,7 +1147,6 @@
     <string name="reader_bubble_hint_prev">Toque à esquerda para voltar</string>
     <string name="reader_bubble_hint_next">Toque à direita para avançar</string>
     <string name="reader_bubble_hint_menu">Toque no centro para abrir os controles do leitor.</string>
-    <string name="reader_bubble_download_and_prepare">Baixar original e preparar os balões</string>
     <string name="reader_export_save_cbz">Salvar CBZ…</string>
     <string name="reader_export_save_series">Salvar mangá completo…</string>
     <string name="reader_export_edition">Edição</string>

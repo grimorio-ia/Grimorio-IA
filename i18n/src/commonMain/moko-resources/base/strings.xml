@@ -1318,7 +1318,6 @@
     <string name="reader_bubble_hint_prev">Tap left to go back</string>
     <string name="reader_bubble_hint_next">Tap right to advance</string>
     <string name="reader_bubble_hint_menu">Tap the center to show reader controls.</string>
-    <string name="reader_bubble_download_and_prepare">Download original and prepare balloons</string>
     <string name="reader_export_save_cbz">Save CBZ…</string>
     <string name="reader_export_save_series">Save complete series…</string>
     <string name="reader_export_edition">Edition</string>
