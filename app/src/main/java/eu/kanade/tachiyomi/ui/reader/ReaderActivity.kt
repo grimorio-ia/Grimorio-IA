@@ -392,13 +392,17 @@ class ReaderActivity : BaseActivity() {
                     onHideMenus = { setMenuVisibility(false) },
                     viewModel = settingsviewModel,
                     bubblesPrepared = prepared != null,
+                    missingContours = prepared?.pages?.any { it.contours == null } == true,
+                    contourStatus = bubbleZoom.contourStatus,
                 )
             }
             ReaderViewModel.Dialog.BubbleZoomSetup -> {
                 BubbleZoomSetupDialog(
                     preferences = readerPreferences,
                     prepared = prepared != null,
+                    missingContours = prepared?.pages?.any { it.contours == null } == true,
                     enabled = bubbleZoom.backend != null,
+                    contourStatus = bubbleZoom.contourStatus,
                     onDismiss = onDismissRequest,
                     onEnable = {
                         onDismissRequest()

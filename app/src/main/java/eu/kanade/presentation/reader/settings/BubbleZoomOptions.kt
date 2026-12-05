@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleContourStatus
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.SettingsChipRow
@@ -28,7 +29,12 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 
 @Composable
-internal fun BubbleZoomOptions(preferences: ReaderPreferences, prepared: Boolean) {
+internal fun BubbleZoomOptions(
+    preferences: ReaderPreferences,
+    prepared: Boolean,
+    missingContours: Boolean,
+    contourStatus: BubbleContourStatus?,
+) {
     val backend by preferences.bubbleBackend.collectAsState()
     val mode by preferences.bubblePreparation.collectAsState()
     val level by preferences.bubbleZoomLevel.collectAsState()
@@ -40,7 +46,8 @@ internal fun BubbleZoomOptions(preferences: ReaderPreferences, prepared: Boolean
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
-    } else {
+    }
+    if (!prepared || (contourAi && missingContours)) {
         SettingsChipRow(MR.strings.reader_bubble_engine) {
             BubbleBackend.entries.forEach { candidate ->
                 FilterChip(
@@ -60,6 +67,8 @@ internal fun BubbleZoomOptions(preferences: ReaderPreferences, prepared: Boolean
                 )
             }
         }
+    }
+    if (!prepared) {
         SettingsChipRow(MR.strings.reader_bubble_processing) {
             ReaderPreferences.BubblePreparation.entries.forEach { candidate ->
                 FilterChip(
@@ -92,6 +101,15 @@ internal fun BubbleZoomOptions(preferences: ReaderPreferences, prepared: Boolean
         offline = false,
         onChange = { preferences.bubbleContourAi.set(it) },
     )
+    if (contourAi && contourStatus != null) {
+        val status = when (contourStatus) {
+            BubbleContourStatus.PREPARING -> MR.strings.reader_bubble_contour_preparing
+            BubbleContourStatus.APPLIED -> MR.strings.reader_bubble_contour_applied
+            BubbleContourStatus.STANDARD -> MR.strings.reader_bubble_contour_standard
+            BubbleContourStatus.UNAVAILABLE -> MR.strings.reader_bubble_contour_unavailable
+        }
+        Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable
@@ -123,7 +141,9 @@ internal fun BubbleContourSwitch(checked: Boolean, offline: Boolean, onChange: (
 internal fun BubbleZoomSetupDialog(
     preferences: ReaderPreferences,
     prepared: Boolean,
+    missingContours: Boolean,
     enabled: Boolean,
+    contourStatus: BubbleContourStatus?,
     onDismiss: () -> Unit,
     onEnable: () -> Unit,
     onDisable: () -> Unit,
@@ -136,7 +156,7 @@ internal fun BubbleZoomSetupDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                BubbleZoomOptions(preferences, prepared)
+                BubbleZoomOptions(preferences, prepared, missingContours, contourStatus)
             }
         },
         confirmButton = {

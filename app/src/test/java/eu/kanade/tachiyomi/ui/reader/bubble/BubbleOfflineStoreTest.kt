@@ -11,8 +11,10 @@ class BubbleOfflineStoreTest {
         val stored = """{"version":1,"revision":"original","pages":[{"fingerprint":"page","regions":[]}]}"""
         val chapter = Json.decodeFromString<PreparedBubbleChapter>(stored)
         assertEquals(emptyList<BubbleDetection>(), chapter.regions(0, "page"))
-        assertEquals(emptyList<PreparedBubbleContour>(), chapter.contours(0, "page"))
+        assertNull(chapter.contours(0, "page"))
         assertNull(chapter.pages.single().contours)
+        val inspected = chapter.copy(pages = listOf(chapter.pages.single().copy(contours = emptyList())))
+        assertEquals(emptyList<PreparedBubbleContour>(), inspected.contours(0, "page"))
     }
 
     @Test
@@ -26,8 +28,8 @@ class BubbleOfflineStoreTest {
         )
         val saved = Json.decodeFromString<PreparedBubbleChapter>(Json.encodeToString(chapter))
         assertEquals(listOf(cutout), saved.contours(0, "image"))
-        assertEquals(emptyList<PreparedBubbleContour>(), saved.contours(0, "changed"))
-        assertEquals(emptyList<PreparedBubbleContour>(), saved.contours(1, "image"))
+        assertNull(saved.contours(0, "changed"))
+        assertNull(saved.contours(1, "image"))
     }
 
     @Test

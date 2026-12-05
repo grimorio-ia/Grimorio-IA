@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 
+internal enum class BubbleContourStatus { PREPARING, APPLIED, STANDARD, UNAVAILABLE }
+
 internal class BubbleZoomState {
     var page by mutableStateOf<ReaderPage?>(null)
         private set
@@ -14,6 +16,8 @@ internal class BubbleZoomState {
     var index by mutableIntStateOf(0)
         private set
     var count by mutableStateOf<Int?>(null)
+        private set
+    var contourStatus by mutableStateOf<BubbleContourStatus?>(null)
         private set
 
     private var showLastOnNextPage = false
@@ -39,8 +43,16 @@ internal class BubbleZoomState {
         if (this.page === page && this.backend == backend) {
             this.count = count
             val last = (count - 1).coerceAtLeast(0)
-            index = if (selectingLast) last else index.coerceAtMost(last)
+            val next = if (selectingLast) last else index.coerceAtMost(last)
+            if (next != index || count == 0) contourStatus = null
+            index = next
             selectingLast = false
+        }
+    }
+
+    fun reportContour(page: ReaderPage, backend: BubbleBackend, index: Int, status: BubbleContourStatus?) {
+        if (this.page === page && this.backend == backend && this.index == index) {
+            contourStatus = status
         }
     }
 
@@ -48,6 +60,7 @@ internal class BubbleZoomState {
         val size = count ?: return page != null
         if (index + 1 >= size) return false
         index++
+        contourStatus = null
         return true
     }
 
@@ -55,6 +68,7 @@ internal class BubbleZoomState {
         if (count == null && page != null) return
         if (index > 0) {
             index--
+            contourStatus = null
             return
         }
         showLastOnNextPage = true
@@ -64,5 +78,6 @@ internal class BubbleZoomState {
     private fun reset() {
         index = 0
         count = null
+        contourStatus = null
     }
 }

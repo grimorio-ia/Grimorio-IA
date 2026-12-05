@@ -1117,6 +1117,10 @@
     <string name="reader_bubble_contour_ai">Recorte aprimorado com IA</string>
     <string name="reader_bubble_contour_offline">Incluir recortes aprimorados com IA</string>
     <string name="reader_bubble_contour_description">Refina o contorno quando o recorte padrão é retangular.</string>
+    <string name="reader_bubble_contour_preparing">Preparando o recorte deste balão</string>
+    <string name="reader_bubble_contour_applied">Este balão usa o recorte aprimorado com IA</string>
+    <string name="reader_bubble_contour_standard">Este balão usa o recorte padrão</string>
+    <string name="reader_bubble_contour_unavailable">IA indisponível. Este balão usa o recorte padrão.</string>
     <string name="reader_bubble_zoom_low">Baixo</string>
     <string name="reader_bubble_zoom_standard">Padrão</string>
     <string name="reader_bubble_zoom_high">Alto</string>

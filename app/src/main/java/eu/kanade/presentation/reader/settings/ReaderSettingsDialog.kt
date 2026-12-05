@@ -14,17 +14,20 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import eu.kanade.presentation.components.TabbedDialog
 import eu.kanade.presentation.components.TabbedDialogPaddings
+import eu.kanade.tachiyomi.ui.reader.bubble.BubbleContourStatus
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
-fun ReaderSettingsDialog(
+internal fun ReaderSettingsDialog(
     onDismissRequest: () -> Unit,
     onShowMenus: () -> Unit,
     onHideMenus: () -> Unit,
     viewModel: ReaderSettingsViewModel,
     bubblesPrepared: Boolean = false,
+    missingContours: Boolean = false,
+    contourStatus: BubbleContourStatus? = null,
 ) {
     val tabTitles = listOf(
         stringResource(MR.strings.pref_category_reading_mode),
@@ -68,7 +71,7 @@ fun ReaderSettingsDialog(
                     1 -> GeneralPage(viewModel)
                     2 -> AiPage(viewModel)
                     3 -> ColorFilterPage(viewModel)
-                    4 -> BubbleZoomOptions(viewModel.preferences, bubblesPrepared)
+                    4 -> BubbleZoomOptions(viewModel.preferences, bubblesPrepared, missingContours, contourStatus)
                 }
             }
         }

@@ -9,6 +9,29 @@ import org.junit.jupiter.api.Test
 
 class BubbleZoomStateTest {
     @Test
+    fun `a background contour cannot set the status of a different balloon`() {
+        val page = ReaderPage(0)
+        val engine = BubbleBackend.LOCAL_GPU
+        val state = BubbleZoomState()
+        state.selectBackend(engine)
+        state.selectPage(page)
+        state.setResult(page, engine, 2)
+        state.reportContour(page, engine, 0, BubbleContourStatus.PREPARING)
+        assertEquals(BubbleContourStatus.PREPARING, state.contourStatus)
+
+        assertTrue(state.advance())
+        assertNull(state.contourStatus)
+        state.reportContour(page, engine, 0, BubbleContourStatus.APPLIED)
+        assertNull(state.contourStatus)
+        state.reportContour(page, engine, 1, BubbleContourStatus.STANDARD)
+        assertEquals(BubbleContourStatus.STANDARD, state.contourStatus)
+
+        state.selectPage(ReaderPage(1))
+        state.reportContour(page, engine, 1, BubbleContourStatus.APPLIED)
+        assertNull(state.contourStatus)
+    }
+
+    @Test
     fun `advancement waits for analysis and hands off after the final speech`() {
         val page = ReaderPage(0)
         val state = BubbleZoomState()

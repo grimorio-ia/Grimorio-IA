@@ -22,8 +22,8 @@ internal data class PreparedBubbleChapter(
     fun regions(index: Int, fingerprint: String): List<BubbleDetection>? =
         pages.getOrNull(index)?.takeIf { it.fingerprint == fingerprint }?.regions
 
-    fun contours(index: Int, fingerprint: String): List<PreparedBubbleContour> =
-        pages.getOrNull(index)?.takeIf { it.fingerprint == fingerprint }?.contours.orEmpty()
+    fun contours(index: Int, fingerprint: String): List<PreparedBubbleContour>? =
+        pages.getOrNull(index)?.takeIf { it.fingerprint == fingerprint }?.contours
 }
 
 internal class BubbleOfflineStore(context: Context) {

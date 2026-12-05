@@ -102,5 +102,6 @@ private fun renderContour(page: Bitmap, window: BubbleBox, mask: Bitmap): Bubble
             x2.toFloat() / page.width,
             y2.toFloat() / page.height,
         ),
+        refinedByAi = true,
     )
 }

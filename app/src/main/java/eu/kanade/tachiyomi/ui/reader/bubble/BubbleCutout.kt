@@ -8,7 +8,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-internal data class BubbleCutout(val bitmap: Bitmap, val bounds: BubbleBox)
+internal data class BubbleCutout(val bitmap: Bitmap, val bounds: BubbleBox, val refinedByAi: Boolean = false)
 
 internal fun hasBubbleOutline(page: Bitmap, text: BubbleBox): Boolean =
     sampleBubbleMask(page, text, horizontalPadding = 1.3f, verticalPadding = 1.65f) != null
