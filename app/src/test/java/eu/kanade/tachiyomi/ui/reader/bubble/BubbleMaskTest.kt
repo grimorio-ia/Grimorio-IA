@@ -13,6 +13,20 @@ class BubbleMaskTest {
     private val interior = BubbleEdges(false, false, false, false)
 
     @Test
+    fun `AI contour excludes disconnected artwork around the main balloon`() {
+        val pixels = IntArray(width * height) { 0xFF000000.toInt() }
+        for (y in 18..41) {
+            for (x in 24..55) pixels[y * width + x] = -1
+        }
+        for (y in 4..7) {
+            for (x in 30..44) pixels[y * width + x] = -1
+        }
+        val mask = checkNotNull(contourAroundText(pixels, width, height, text))
+        assertTrue(mask[29 * width + 37])
+        assertFalse(mask[5 * width + 37])
+    }
+
+    @Test
     fun `closed irregular balloon keeps lettering and tail apart from the page`() {
         val pixels = balloon()
         val mask = checkNotNull(BubbleMask.find(pixels, width, height, text, interior))

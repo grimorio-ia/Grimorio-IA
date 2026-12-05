@@ -22,7 +22,7 @@ internal data class PreparedBubbleContour(val text: BubbleBox, val window: Bubbl
         if (info.outWidth != CONTOUR_SIZE || info.outHeight != CONTOUR_SIZE) return null
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
         return try {
-            renderContour(page, window, bitmap)
+            renderContour(page, window, text, bitmap)
         } finally {
             bitmap.recycle()
         }
@@ -48,17 +48,25 @@ internal fun encodeContour(mask: Bitmap): String {
     return Base64.getEncoder().encodeToString(out.toByteArray())
 }
 
-private fun renderContour(page: Bitmap, window: BubbleBox, mask: Bitmap): BubbleCutout? {
+private fun renderContour(page: Bitmap, window: BubbleBox, text: BubbleBox, mask: Bitmap): BubbleCutout? {
     if (BubbleBox.read(window.left, window.top, window.right, window.bottom) != window) return null
+    val textL = ((text.left - window.left) / window.width * CONTOUR_SIZE).toInt().coerceIn(0, CONTOUR_SIZE - 1)
+    val textT = ((text.top - window.top) / window.height * CONTOUR_SIZE).toInt().coerceIn(0, CONTOUR_SIZE - 1)
+    val textR = ceil((text.right - window.left) / window.width * CONTOUR_SIZE).toInt().coerceIn(textL + 1, CONTOUR_SIZE)
+    val textB = ceil(
+        (text.bottom - window.top) / window.height * CONTOUR_SIZE,
+    ).toInt().coerceIn(textT + 1, CONTOUR_SIZE)
     val pixels = IntArray(CONTOUR_SIZE * CONTOUR_SIZE)
     mask.getPixels(pixels, 0, CONTOUR_SIZE, 0, 0, CONTOUR_SIZE, CONTOUR_SIZE)
+    val included = contourAroundText(pixels, CONTOUR_SIZE, CONTOUR_SIZE, BubbleIntBounds(textL, textT, textR, textB))
+        ?: return null
     var left = CONTOUR_SIZE
     var top = CONTOUR_SIZE
     var right = 0
     var bottom = 0
     var filled = 0
-    pixels.forEachIndexed { index, color ->
-        if ((color and 255) > 127) {
+    included.forEachIndexed { index, kept ->
+        if (kept) {
             val x = index % CONTOUR_SIZE
             val y = index / CONTOUR_SIZE
             left = minOf(left, x)
@@ -91,7 +99,7 @@ private fun renderContour(page: Bitmap, window: BubbleBox, mask: Bitmap): Bubble
         val row = ((y + y1 - y0) * CONTOUR_SIZE / h) * CONTOUR_SIZE
         for (x in 0 until resultWidth) {
             val column = (x + x1 - x0) * CONTOUR_SIZE / w
-            if ((pixels[row + column] and 255) <= 127) result[y * resultWidth + x] = 0
+            if (!included[row + column]) result[y * resultWidth + x] = 0
         }
     }
     return BubbleCutout(
@@ -104,4 +112,32 @@ private fun renderContour(page: Bitmap, window: BubbleBox, mask: Bitmap): Bubble
         ),
         refinedByAi = true,
     )
+}
+
+internal fun contourAroundText(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+    text: BubbleIntBounds,
+): BooleanArray? {
+    val visited = BooleanArray(pixels.size)
+    val queue = IntArray(pixels.size)
+    val minimumCoverage = text.width * text.height * .85f
+    for (y in text.top until text.bottom) {
+        for (x in text.left until text.right) {
+            val start = y * width + x
+            if (visited[start] || (pixels[start] and 255) <= 127) continue
+            val size = BubbleMask.flood(start, width, height, visited, queue) { (pixels[it] and 255) > 127 }
+            val coverage = (0 until size).count {
+                val position = queue[it]
+                position % width in text.left until text.right && position / width in text.top until text.bottom
+            }
+            if (coverage >= minimumCoverage) {
+                return BooleanArray(pixels.size).also { mask ->
+                    for (i in 0 until size) mask[queue[i]] = true
+                }
+            }
+        }
+    }
+    return null
 }

@@ -225,7 +225,7 @@ internal data class BubbleMask(val bounds: BubbleIntBounds, val included: Boolea
             return BubbleMask(expanded, included)
         }
 
-        private inline fun flood(
+        internal inline fun flood(
             seed: Int,
             width: Int,
             height: Int,

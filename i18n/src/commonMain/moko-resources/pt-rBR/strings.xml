@@ -1114,8 +1114,8 @@
     <string name="download_enable_notifications">Ativar notificações de download</string>
     <string name="reader_bubble_zoom">Zoom dos Balões</string>
     <string name="reader_bubble_zoom_level">Nível do zoom nos balões</string>
-    <string name="reader_bubble_contour_ai">Recorte aprimorado com IA</string>
-    <string name="reader_bubble_contour_offline">Incluir recortes aprimorados com IA</string>
+    <string name="reader_bubble_contour_ai">Recorte aprimorado com IA (beta)</string>
+    <string name="reader_bubble_contour_offline">Incluir recortes aprimorados com IA (beta)</string>
     <string name="reader_bubble_contour_description">Refina o contorno quando o recorte padrão é retangular.</string>
     <string name="reader_bubble_contour_preparing">Preparando o recorte deste balão</string>
     <string name="reader_bubble_contour_applied">Este balão usa o recorte aprimorado com IA</string>
