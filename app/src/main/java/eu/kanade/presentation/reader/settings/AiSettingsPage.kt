@@ -60,15 +60,7 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
     }
 
     if (aiBackendMode == ReaderPreferences.AiBackendMode.REMOTE) {
-        SettingsChipRow(MR.strings.pref_reader_ai_remote_model) {
-            ReaderPreferences.RemoteAiModel.entries.forEach { model ->
-                FilterChip(
-                    selected = remoteAiModel == model,
-                    onClick = { viewModel.setRemoteAiModel(model) },
-                    label = { Text(stringResource(model.titleRes)) },
-                )
-            }
-        }
+        RemoteAiModelSelector(remoteAiModel, viewModel::setRemoteAiModel)
         AiTargetWidthSettings(
             preferences = viewModel.preferences,
             onWidthChanged = viewModel::setRemoteAiTargetWidth,
@@ -102,6 +94,22 @@ internal fun ColumnScope.AiPage(viewModel: ReaderSettingsViewModel) {
             value = remoteAiToken,
             onChange = viewModel.preferences.remoteAiToken::set,
         )
+    }
+}
+
+@Composable
+internal fun RemoteAiModelSelector(
+    selected: ReaderPreferences.RemoteAiModel,
+    onModelSelected: (ReaderPreferences.RemoteAiModel) -> Unit,
+) {
+    SettingsChipRow(MR.strings.pref_reader_ai_remote_model) {
+        ReaderPreferences.RemoteAiModel.entries.forEach { model ->
+            FilterChip(
+                selected = selected == model,
+                onClick = { onModelSelected(model) },
+                label = { Text(stringResource(model.titleRes)) },
+            )
+        }
     }
 }
 

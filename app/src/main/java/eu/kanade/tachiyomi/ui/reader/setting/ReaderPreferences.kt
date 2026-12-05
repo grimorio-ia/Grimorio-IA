@@ -96,7 +96,6 @@ class ReaderPreferences(
     val webtoonSidePadding: Preference<Int> = preferenceStore.getInt("webtoon_side_padding", WEBTOON_PADDING_MIN)
 
     val upscalePagesX2: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_ai_x4", false)
-    val aiButtonSetupComplete: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_ai_button_setup", false)
     val bubbleZoomHintSeen: Preference<Boolean> = preferenceStore.getBoolean(
         "reader_bubble_zoom_navigation_hint_seen",
         false,

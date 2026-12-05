@@ -27,7 +27,7 @@ fun ReaderTopBar(
     chapterTitle: String?,
     navigateUp: () -> Unit,
     aiEnabled: Boolean,
-    onToggleAi: (() -> Unit)?,
+    onOpenAiOptions: (() -> Unit)?,
     bookmarked: Boolean,
     onToggleBookmarked: () -> Unit,
     onOpenReaderSettings: (() -> Unit)?,
@@ -45,9 +45,9 @@ fun ReaderTopBar(
         subtitle = chapterTitle,
         navigateUp = navigateUp,
         actions = {
-            if (onToggleAi != null) {
+            if (onOpenAiOptions != null) {
                 TextButton(
-                    onClick = onToggleAi,
+                    onClick = onOpenAiOptions,
                     interactionSource = remember { MutableInteractionSource() },
                 ) {
                     Text(

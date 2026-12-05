@@ -21,12 +21,16 @@ import tachiyomi.presentation.core.i18n.stringResource
 @Composable
 internal fun ReaderAiSetupDialog(
     preferences: ReaderPreferences,
+    enabled: Boolean,
     onDismiss: () -> Unit,
-    onActivate: () -> Unit,
+    onApply: (settingsChanged: Boolean) -> Unit,
+    onDisable: () -> Unit,
 ) {
     var backend by rememberSaveable { mutableStateOf(preferences.selectedAiBackendMode()) }
     var localMode by rememberSaveable { mutableStateOf(preferences.localAiPrefetchMode.get()) }
     var remoteMode by rememberSaveable { mutableStateOf(preferences.remoteAiBatchMode.get()) }
+    var remoteModel by rememberSaveable { mutableStateOf(preferences.remoteAiModel.get()) }
+    var remoteChapterMode by rememberSaveable { mutableStateOf(preferences.remoteAiChapterMode().get()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -40,26 +44,45 @@ internal fun ReaderAiSetupDialog(
                 if (backend == ReaderPreferences.AiBackendMode.GPU) {
                     LocalAiPrefetchSelector(localMode) { localMode = it }
                 } else {
+                    RemoteAiModelSelector(remoteModel) { remoteModel = it }
                     RemoteAiBatchSelector(remoteMode) { remoteMode = it }
+                    if (remoteMode.shouldStreamWholeChapter) {
+                        AiChapterModeSelector(remoteChapterMode) { remoteChapterMode = it }
+                    }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = {
+                val backendChanged = preferences.selectedAiBackendMode() != backend
+                val modeChanged = if (backend == ReaderPreferences.AiBackendMode.GPU) {
+                    localMode != preferences.localAiPrefetchMode.get()
+                } else {
+                    val chapterModeChanged = remoteMode.shouldStreamWholeChapter &&
+                        remoteChapterMode != preferences.remoteAiChapterMode().get()
+                    remoteModel != preferences.remoteAiModel.get() ||
+                        remoteMode != preferences.remoteAiBatchMode.get() ||
+                        chapterModeChanged
+                }
                 preferences.setSelectedAiBackendMode(backend)
                 if (backend == ReaderPreferences.AiBackendMode.GPU) {
                     preferences.localAiPrefetchMode.set(localMode)
                 } else {
+                    preferences.remoteAiModel.set(remoteModel)
                     preferences.remoteAiBatchMode.set(remoteMode)
+                    if (remoteMode.shouldStreamWholeChapter) {
+                        preferences.remoteAiChapterMode().set(remoteChapterMode)
+                    }
                 }
-                preferences.aiButtonSetupComplete.set(true)
-                onActivate()
+                onApply(backendChanged || modeChanged)
             }) {
-                Text(stringResource(MR.strings.reader_ai_setup_activate))
+                Text(stringResource(if (enabled) MR.strings.action_ok else MR.strings.reader_ai_setup_activate))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) }
+            TextButton(onClick = if (enabled) onDisable else onDismiss) {
+                Text(stringResource(if (enabled) MR.strings.action_disable else MR.strings.action_cancel))
+            }
         },
     )
 }

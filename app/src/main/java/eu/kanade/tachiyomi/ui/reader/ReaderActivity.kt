@@ -415,12 +415,22 @@ class ReaderActivity : BaseActivity() {
                 )
             }
             ReaderViewModel.Dialog.AiSetup -> {
+                val upscaleEnabled by readerPreferences.upscalePagesX2.collectAsState()
                 ReaderAiSetupDialog(
                     preferences = readerPreferences,
+                    enabled = upscaleEnabled,
                     onDismiss = onDismissRequest,
-                    onActivate = {
+                    onApply = { settingsChanged ->
                         onDismissRequest()
-                        setUpscaleEnabledFromSettings(true)
+                        if (!upscaleEnabled) {
+                            setUpscaleEnabledFromSettings(true)
+                        } else if (settingsChanged) {
+                            refreshReaderUpscale(enabled = true)
+                        }
+                    },
+                    onDisable = {
+                        onDismissRequest()
+                        setUpscaleEnabledFromSettings(false)
                     },
                 )
             }
@@ -605,7 +615,7 @@ class ReaderActivity : BaseActivity() {
             navigateUp = onBackPressedDispatcher::onBackPressed,
             onClickTopAppBar = ::openMangaScreen,
             aiEnabled = upscaleEnabled,
-            onToggleAi = ::onAiButtonClicked
+            onOpenAiOptions = viewModel::openAiSetupDialog
                 .takeUnless { state.currentChapter?.isAiEnhanced == true },
             bookmarked = state.bookmarked,
             onToggleBookmarked = viewModel::toggleChapterBookmark,
@@ -663,22 +673,16 @@ class ReaderActivity : BaseActivity() {
         )
     }
 
-    private fun onAiButtonClicked() {
-        if (readerPreferences.upscalePagesX2.get()) {
-            setUpscaleEnabledFromSettings(false)
-        } else if (readerPreferences.aiButtonSetupComplete.get()) {
-            setUpscaleEnabledFromSettings(true)
-        } else {
-            viewModel.openAiSetupDialog()
-        }
-    }
-
     private fun setUpscaleEnabledFromSettings(enabled: Boolean) {
         if (readerPreferences.upscalePagesX2.get() == enabled) {
             return
         }
 
         readerPreferences.upscalePagesX2.set(enabled)
+        refreshReaderUpscale(enabled)
+    }
+
+    private fun refreshReaderUpscale(enabled: Boolean) {
         viewModel.onUpscaleStateChanged(enabled)
         if (enabled) {
             viewModel.prepareCurrentPageForUpscaleReload()
