@@ -108,7 +108,9 @@ SUPPORTED_CHAPTER_MODES = ("classic", "parallel")
 CHAPTER_STREAM_POLL_SECONDS = 0.2
 CHAPTER_STREAM_HEARTBEAT_SECONDS = 15.0
 INTERNET_TUNNEL_START_TIMEOUT_SECONDS = 45.0
-GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/Ranennder/Mihon-AI/releases/latest"
+GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/MarildoScopell/Grimorio-IA/releases/latest"
+# Private releases require an authenticated download from the Releases page.
+AUTO_UPDATE_ENABLED = False
 COMPANION_RELEASE_ASSET_SUFFIX = "-windows.exe"
 AUTO_UPDATE_CONNECT_TIMEOUT_SECONDS = 8
 AUTO_UPDATE_DOWNLOAD_TIMEOUT_SECONDS = 300
@@ -1927,7 +1929,7 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
                 "model_profiles": SUPPORTED_MODELS,
                 "target_width": {"native": 0, "minimum": MIN_TARGET_WIDTH, "maximum": MAX_TARGET_WIDTH},
                 "companion_release_tag": current_release_tag,
-                "auto_update_enabled": current_release_tag is not None,
+                "auto_update_enabled": AUTO_UPDATE_ENABLED and current_release_tag is not None,
             }
             if parsed.query == "download_pipeline=1":
                 payload["download_pipeline"] = self.server.download_pipeline()
@@ -4851,7 +4853,7 @@ def _launch_windows_self_replace(
 
 
 def _maybe_perform_self_update(*, skip_self_update: bool) -> bool:
-    if skip_self_update or os.name != "nt" or not getattr(sys, "frozen", False):
+    if not AUTO_UPDATE_ENABLED or skip_self_update or os.name != "nt" or not getattr(sys, "frozen", False):
         return False
 
     current_tag = _detect_current_release_tag()

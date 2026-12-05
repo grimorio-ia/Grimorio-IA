@@ -1,99 +1,39 @@
-# Grimório IA
-
-Leitor Android com aprimoramento de imagem por IA, baseado no [Mihon v0.21.3](https://github.com/mihonapp/mihon/releases/tag/v0.21.3).
-Os recursos de IA foram adaptados do [Grimório IA anterior](https://github.com/MarildoScopell/Mihon-AI) e do [Mihon AI](https://github.com/Ranennder/Mihon-AI).
-
-- Ative **IA** no leitor para aprimorar as páginas com a GPU do aparelho ou com o **Remote PC**.
-- Use a varinha na lista de capítulos para baixar um CBZ aprimorado. Na GPU local, a escala é de 2×. O download oferece JPG e PNG e pode manter o original.
-- No modo **Remote PC**, abra o Companion no Windows e emparelhe o aplicativo Android. Os arquivos ficam na seção de releases com acesso ao repositório.
-
-[Pré-releases privadas](https://github.com/MarildoScopell/Grimorio-IA/releases) · [Companion para Windows](./companion/reader-ai-server/README.md) · [Licença](./LICENSE)
-
-## Projeto base
-
 <div align="center">
-
-<a href="https://mihon.app">
-    <img src="./.github/assets/logo.png" alt="Mihon logo" title="Mihon logo" width="80"/>
-</a>
-
-# Mihon [App](#)
-
-### Full-featured reader
-Discover and read manga, webtoons, comics, and more – easier than ever on your Android device.
-
-[![Discord server](https://img.shields.io/discord/1195734228319617024.svg?label=&labelColor=6A7EC2&color=7389D8&logo=discord&logoColor=FFFFFF)](https://discord.gg/mihon)
-[![GitHub downloads](https://img.shields.io/github/downloads/mihonapp/mihon/total?label=downloads&labelColor=27303D&color=0D1117&logo=github&logoColor=FFFFFF&style=flat)](https://mihon.app/download)
-
-[![CI](https://img.shields.io/github/actions/workflow/status/mihonapp/mihon/build.yml?labelColor=27303D)](https://github.com/mihonapp/mihon/actions/workflows/build_push.yml)
-[![License: Apache-2.0](https://img.shields.io/github/license/mihonapp/mihon?labelColor=27303D&color=0877d2)](/LICENSE)
-[![Translation status](https://img.shields.io/weblate/progress/mihon?labelColor=27303D&color=946300)](https://hosted.weblate.org/engage/mihon/)
-
-## Download
-
-[![Mihon Stable](https://img.shields.io/github/release/mihonapp/mihon.svg?maxAge=3600&label=Stable&labelColor=06599d&color=043b69)](https://mihon.app/download)
-[![Mihon Beta](https://img.shields.io/github/v/release/mihonapp/mihon-preview.svg?maxAge=3600&label=Beta&labelColor=2c2c47&color=1c1c39)](https://mihon.app/download)
-
-*Requires Android 8.0 or higher.*
-
-## Features
-
-<div align="left">
-
-* Local reading of content.
-* A configurable reader with multiple viewers, reading directions and other settings.
-* Tracker support: [MangaBaka](https://mangabaka.org), [MyAnimeList](https://myanimelist.net/), [AniList](https://anilist.co/), [Kitsu](https://kitsu.app/), [MangaUpdates](https://mangaupdates.com), [Shikimori](https://shikimori.one), [Bangumi](https://bgm.tv/), and [Hikka](https://hikka.io/) support.
-* Categories to organize your library.
-* Light and dark themes.
-* Schedule updating your library for new chapters.
-* Create backups locally to read offline or to your desired cloud service.
-* Plus much more...
-
+  <img src=".github/assets/grimorio-ia.png" alt="Mascote do Grimório IA, um gato com chapéu de mago lendo um livro" width="152">
+  <h1>Grimório IA</h1>
+  <p>Leitor Android para mangás, HQs e webtoons, com ampliação de imagem, zoom nos balões e exportação para e-readers.</p>
+  <p><a href="https://github.com/MarildoScopell/Grimorio-IA/releases/latest"><strong>Baixar a versão oficial</strong></a> · <a href="#recursos">Recursos</a> · <a href="#créditos">Créditos</a></p>
 </div>
 
-## Contributing
+## Downloads
 
-[Code of conduct](./CODE_OF_CONDUCT.md) · [Contributing guide](./CONTRIBUTING.md)
+Na [página da versão oficial](https://github.com/MarildoScopell/Grimorio-IA/releases/latest), escolha o **APK** para Android 8.0 ou superior em aparelhos ARM64. Para usar a GPU do computador, baixe também o **Companion** para Windows de 64 bits. Os arquivos ficam disponíveis para contas com acesso a este repositório privado.
 
-Pull requests are welcome. For major changes, please open an issue first to discuss what you would like to change.
+Abra o capítulo e toque em **IA** na barra do leitor para escolher **GPU local (Vulkan)** ou **PC remoto**. Para usar o PC, abra o Companion no Windows e conecte os dois aparelhos à mesma rede Wi-Fi. O Android pode encontrar o Companion automaticamente. Se precisar, informe o endereço exibido pelo Companion nas configurações de IA.
 
-Before reporting a new issue, take a look at the [FAQ](https://mihon.app/docs/faq/general), the [changelog](https://mihon.app/changelogs/) and the already opened [issues](https://github.com/mihonapp/mihon/issues); if you got any questions, join our [Discord server](https://discord.gg/mihon).
+## Recursos
 
+| Recurso | Como funciona |
+| --- | --- |
+| Biblioteca e leitura | Organize séries por categoria, leia arquivos locais e capítulos baixados e ajuste a direção de leitura. A base é o Mihon 0.21.3. |
+| Ampliação de imagem durante a leitura | Use a GPU do celular ou do PC. Na GPU local, escolha adiantar 4, 8 ou 16 páginas, o capítulo inteiro ou usar fluxo contínuo. No PC, escolha o modelo e o modo de processamento do capítulo. |
+| Downloads com IA | A varinha na lista de capítulos baixa um CBZ aprimorado. A GPU local usa ampliação de 2×. Escolha JPG ou PNG e decida se quer guardar também o original. No modo PC, a opção **Receber páginas enquanto o PC processa** permite receber os resultados à medida que ficam prontos. |
+| Zoom dos Balões | Use o botão de balão no leitor para ativar a ampliação e ajustar o zoom. Toque à direita para avançar e à esquerda para voltar. O **Recorte aprimorado com IA** é beta. Para ler offline sem reanalisar, prepare o zoom pelo menu do capítulo já baixado. |
+| Exportação para e-readers | Exporte capítulos originais ou aprimorados com perfis para aparelhos como Bigme, BOOX, Kobo, Kindle, PocketBook e XTEink. O perfil define os formatos e ajustes disponíveis. Você também pode salvar em uma pasta escolhida no Android. |
 
-### Repositories
+## Créditos
 
-[![mihonapp/website - GitHub](https://github-stats-extended.vercel.app/api/pin/?username=mihonapp&repo=website&bg_color=161B22&text_color=c9d1d9&title_color=0877d2&icon_color=0877d2&border_radius=8&hide_border=true&description_lines_count=2)](https://github.com/mihonapp/website/)
-[![mihonapp/bitmap.kt - GitHub](https://github-stats-extended.vercel.app/api/pin/?username=mihonapp&repo=bitmap.kt&bg_color=161B22&text_color=c9d1d9&title_color=0877d2&icon_color=0877d2&border_radius=8&hide_border=true&description_lines_count=2)](https://github.com/mihonapp/bitmap.kt/)
+- **Tachiyomi e Mihon** — Javier Tomás, projeto de código aberto Mihon e seus colaboradores. O Grimório IA é um derivado independente do [Mihon 0.21.3](https://github.com/mihonapp/mihon/releases/tag/v0.21.3). [Colaboradores do Mihon](https://github.com/mihonapp/mihon/graphs/contributors)
+- **Ampliação por IA e Companion** — recursos adaptados do [Mihon AI de Ranennder](https://github.com/Ranennder/Mihon-AI) e da [versão anterior do Grimório IA](https://github.com/MarildoScopell/Mihon-AI). A ampliação usa [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) e [NCNN](https://github.com/Tencent/ncnn).
+- **Exportação para e-readers** — integração adaptada do [MihonNooir](https://github.com/toshio2011/mihon-nooir/tree/v1.0.22), de Toshio e colaboradores, com perfis baseados no [MangaPoint](https://github.com/W1seGit/MangaPoint).
+- **Zoom dos Balões** — detecção com o [RF-DETR Medium treinado por forkger](https://huggingface.co/forkger/manga-panel-rfdetr). Recorte opcional com [MobileSAM exportado por Moonbox](https://huggingface.co/moonbox-dev/MobileSAM-ONNX) no Android e [SAM 2.1 da Meta exportado pela ONNX Community](https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX) no Companion.
 
-### Credits
+## Licença
 
-Thank you to all the people who have contributed!
+O código do projeto está sob a [licença Apache 2.0](./LICENSE). O código e os modelos de terceiros seguem suas respectivas licenças. O [aviso do MihonNooir](./app/src/main/assets/licenses/mihon-nooir.txt) acompanha a integração de exportação.
 
-<a href="https://github.com/mihonapp/mihon/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=mihonapp/mihon" alt="Mihon app contributors" title="Mihon app contributors" width="800"/>
-</a>
+© 2015 Javier Tomás · © 2024 Mihon Open Source Project
 
-### Disclaimer
+O Grimório IA é um leitor. O projeto não hospeda obras e não tem vínculo com os provedores de conteúdo.
 
-The developer(s) of this application does not have any affiliation with the content providers available, and this application hosts zero content.
-
-### License
-
-<pre>
-Copyright © 2015 Javier Tomás
-Copyright © 2024 Mihon Open Source Project
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-</pre>
-
-</div>
+[Guia do Companion](./companion/reader-ai-server/README.md) · [Como contribuir](./CONTRIBUTING.md) · [Código de conduta](./CODE_OF_CONDUCT.md)

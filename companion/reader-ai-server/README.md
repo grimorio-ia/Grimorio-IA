@@ -1,4 +1,6 @@
-# Mihon AI Companion
+# Grimório IA Companion
+
+O executável para Windows está nas [Releases do Grimório IA](https://github.com/MarildoScopell/Grimorio-IA/releases/latest). Entre no GitHub com uma conta que tenha acesso ao repositório para instalar ou atualizar o Companion.
 
 Small HTTP server for `Mihon AI` remote upscale mode.
 

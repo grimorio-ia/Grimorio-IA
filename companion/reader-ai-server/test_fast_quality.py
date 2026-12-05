@@ -298,10 +298,21 @@ class FastOutputQualityTests(unittest.TestCase):
                 companion._process_single_request_in_workspace(self.config, workspace, self.request(), None)
         run.assert_called_once()
 
+    def test_private_companion_does_not_contact_an_update_server(self):
+        with (
+            patch.object(companion.os, "name", "nt"),
+            patch.object(companion.sys, "frozen", True, create=True),
+            patch.object(companion, "_detect_current_release_tag", return_value="v1.0.0"),
+            patch.object(companion, "_fetch_latest_release_payload") as fetch,
+        ):
+            self.assertFalse(companion._maybe_perform_self_update(skip_self_update=False))
+        fetch.assert_not_called()
+
     @unittest.skipUnless(companion.os.name == "nt", "Windows-only updater")
     def test_companion_prerelease_never_installs_an_older_or_equal_latest_release(self):
         for latest in ("v0.1.29", "v0.1.30"):
             with self.subTest(latest=latest), \
+                    patch.object(companion, "AUTO_UPDATE_ENABLED", True), \
                     patch.object(companion.sys, "frozen", True, create=True), \
                     patch.object(companion, "_detect_current_release_tag", return_value="v0.1.30"), \
                     patch.object(companion, "_fetch_latest_release_payload", return_value={"tag_name": latest}), \
