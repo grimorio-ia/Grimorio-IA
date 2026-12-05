@@ -18,7 +18,6 @@ data class Download(
     val manga: Manga,
     val chapter: Chapter,
 ) {
-    @Volatile
     @Transient
     private val _pagesFlow = MutableStateFlow<List<Page>?>(null)
 
