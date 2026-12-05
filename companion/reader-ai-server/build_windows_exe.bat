@@ -37,6 +37,8 @@ set "BUBBLE_MODEL_DIR=%TEMP%\grimorio-bubble-model"
 if defined GRIMORIO_BUBBLE_MODEL_DIR set "BUBBLE_MODEL_DIR=%GRIMORIO_BUBBLE_MODEL_DIR%"
 call %PYTHON_CMD% prepare_bubble_model.py "%BUBBLE_MODEL_DIR%"
 if errorlevel 1 exit /b 1
+call %PYTHON_CMD% prepare_contour_model.py companion "%BUBBLE_MODEL_DIR%\contour"
+if errorlevel 1 exit /b 1
 
 call %PYTHON_CMD% -m pip install --upgrade pip pillow pyinstaller onnxruntime-directml==1.24.4
 if errorlevel 1 exit /b 1

@@ -21,6 +21,7 @@ data class Download(
 ) {
     @Volatile
     internal var bubbleBackend: BubbleBackend? = null
+    internal var prepareBubbleContours: Boolean = false
 
     @Transient
     private val _pagesFlow = MutableStateFlow<List<Page>?>(null)

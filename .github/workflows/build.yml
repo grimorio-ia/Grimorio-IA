@@ -118,6 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           python -u companion/reader-ai-server/prepare_bubble_android.py app/src/main/assets/bubble_zoom
+          python -u companion/reader-ai-server/prepare_contour_model.py mobile app/src/main/assets/bubble_contour
           mkdir -p build/android-validation
           cp app/src/main/assets/bubble_zoom/BUILD_INFO.json build/android-validation/bubble-model.json
 

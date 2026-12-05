@@ -102,6 +102,7 @@ class ReaderPreferences(
         false,
     )
     internal val bubbleBackend = preferenceStore.getEnum("reader_bubble_backend", BubbleBackend.LOCAL_GPU)
+    val bubbleContourAi: Preference<Boolean> = preferenceStore.getBoolean("reader_bubble_contour_ai", false)
     internal val bubblePreparation = preferenceStore.getEnum("reader_bubble_preparation", BubblePreparation.ON_DEMAND)
     val bubbleZoomLevel: Preference<BubbleZoomLevel> =
         preferenceStore.getEnum("pref_reader_bubble_zoom_level", BubbleZoomLevel.STANDARD)

@@ -341,6 +341,7 @@ class ReaderActivity : BaseActivity() {
             val viewer = state.viewer
             if (bubbleZoom.backend != null && bubbleReaderVisible && viewer != null) {
                 val zoomLevel by readerPreferences.bubbleZoomLevel.collectAsState()
+                val contourAi by readerPreferences.bubbleContourAi.collectAsState()
                 val preparation by readerPreferences.bubblePreparation.collectAsState()
                 ReaderBubbleZoom(
                     state = bubbleZoom,
@@ -348,6 +349,7 @@ class ReaderActivity : BaseActivity() {
                     rightToLeft = viewer is R2LPagerViewer,
                     moving = bubblePageMoving,
                     zoomLevel = zoomLevel,
+                    contourAi = contourAi,
                     preparation = preparation,
                     prepared = prepared,
                     observationView = composeOverlay,

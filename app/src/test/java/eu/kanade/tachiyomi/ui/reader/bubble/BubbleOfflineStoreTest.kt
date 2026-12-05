@@ -1,10 +1,35 @@
 package eu.kanade.tachiyomi.ui.reader.bubble
 
+import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class BubbleOfflineStoreTest {
+    @Test
+    fun oldOfflineMetadataStillLoadsWithoutContours() {
+        val stored = """{"version":1,"revision":"original","pages":[{"fingerprint":"page","regions":[]}]}"""
+        val chapter = Json.decodeFromString<PreparedBubbleChapter>(stored)
+        assertEquals(emptyList<BubbleDetection>(), chapter.regions(0, "page"))
+        assertEquals(emptyList<PreparedBubbleContour>(), chapter.contours(0, "page"))
+        assertNull(chapter.pages.single().contours)
+    }
+
+    @Test
+    fun persistedContourIsBoundToTheMatchingPageFingerprint() {
+        val box = BubbleBox(.1f, .2f, .3f, .4f)
+        val cutout = PreparedBubbleContour(box, BubbleBox(0f, 0f, .5f, .6f), "encoded-mask")
+        val chapter = PreparedBubbleChapter(
+            version = 1,
+            revision = "enhanced",
+            pages = listOf(PreparedBubblePage("image", emptyList(), listOf(cutout))),
+        )
+        val saved = Json.decodeFromString<PreparedBubbleChapter>(Json.encodeToString(chapter))
+        assertEquals(listOf(cutout), saved.contours(0, "image"))
+        assertEquals(emptyList<PreparedBubbleContour>(), saved.contours(0, "changed"))
+        assertEquals(emptyList<PreparedBubbleContour>(), saved.contours(1, "image"))
+    }
+
     @Test
     fun preparedPageUsesOnlyItsMatchingImageAndKeepsAnEmptyResult() {
         val region = BubbleDetection(BubbleKind.TEXT, BubbleBox(.1f, .2f, .3f, .4f), .95f)

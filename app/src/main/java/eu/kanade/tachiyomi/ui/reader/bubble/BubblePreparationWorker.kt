@@ -46,6 +46,7 @@ class BubblePreparationWorker(context: Context, parameters: WorkerParameters) : 
         val chapter = graph.getChapter.await(inputData.getLong(CHAPTER, -1)) ?: return@withContext Result.failure()
         val manga = graph.getManga.await(chapter.mangaId) ?: return@withContext Result.failure()
         val enhanced = inputData.getBoolean(ENHANCED, false)
+        val includeContours = inputData.getBoolean(CONTOURS, false)
         val backend = BubbleBackend.entries.firstOrNull { it.name == inputData.getString(BACKEND) }
             ?: return@withContext Result.failure()
         val source = graph.sourceManager.getOrStub(manga.source)
@@ -66,22 +67,41 @@ class BubblePreparationWorker(context: Context, parameters: WorkerParameters) : 
                 val pages = loader.getPages()
                 val revision = checkNotNull(readerChapter.bubbleDownloadRevision)
                 val store = BubbleOfflineStore(applicationContext)
-                if (store.read(chapter.id, enhanced, revision)?.pages?.size != pages.size) {
-                    val prepared = pages.map { page ->
+                val existing = store.read(chapter.id, enhanced, revision)?.pages?.takeIf { it.size == pages.size }
+                val prepared = existing ?: pages.map { page ->
+                    ensureActive()
+                    page.chapter = readerChapter
+                    val loaded = analyzer.loadPage(page, null)
+                    try {
+                        PreparedBubblePage(
+                            loaded.fingerprint,
+                            analyzer.analyze(page, loaded, backend, cacheResult = false),
+                        )
+                    } finally {
+                        loaded.bitmap.recycle()
+                    }
+                }
+                ensureActive()
+                if (existing == null) {
+                    store.write(chapter.id, enhanced, revision, prepared)
+                }
+                if (includeContours && prepared.any { it.contours == null }) {
+                    val withContours = pages.zip(prepared).map { (page, saved) ->
+                        if (saved.contours != null) return@map saved
                         ensureActive()
                         page.chapter = readerChapter
                         val loaded = analyzer.loadPage(page, null)
                         try {
-                            PreparedBubblePage(
-                                loaded.fingerprint,
-                                analyzer.analyze(page, loaded, backend, cacheResult = false),
-                            )
+                            check(loaded.fingerprint == saved.fingerprint) { "The chapter changed during preparation" }
+                            val contours = BubbleLayout.readingOrder(saved.regions, rightToLeft = false)
+                                .mapNotNull { analyzer.prepareContour(loaded.bitmap, it, backend) }
+                            saved.copy(contours = contours)
                         } finally {
                             loaded.bitmap.recycle()
                         }
                     }
                     ensureActive()
-                    store.write(chapter.id, enhanced, revision, prepared)
+                    store.write(chapter.id, enhanced, revision, withContours)
                 }
                 Result.success()
             } catch (cancelled: CancellationException) {
@@ -107,6 +127,7 @@ class BubblePreparationWorker(context: Context, parameters: WorkerParameters) : 
         private const val CHAPTER = "chapter"
         private const val ENHANCED = "enhanced"
         private const val BACKEND = "backend"
+        private const val CONTOURS = "contours"
         private val workerLock = Mutex()
 
         private fun workName(chapterId: Long, enhanced: Boolean) = "bubble-$chapterId-$enhanced"
@@ -114,12 +135,27 @@ class BubblePreparationWorker(context: Context, parameters: WorkerParameters) : 
         fun info(context: Context, chapterId: Long, enhanced: Boolean) =
             WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(workName(chapterId, enhanced))
 
-        fun enqueue(context: Context, chapterId: Long, enhanced: Boolean, backend: BubbleBackend) {
-            val input = workDataOf(CHAPTER to chapterId, ENHANCED to enhanced, BACKEND to backend.name)
+        fun enqueue(
+            context: Context,
+            chapterId: Long,
+            enhanced: Boolean,
+            backend: BubbleBackend,
+            includeContours: Boolean = false,
+        ) {
+            val input = workDataOf(
+                CHAPTER to chapterId,
+                ENHANCED to enhanced,
+                BACKEND to backend.name,
+                CONTOURS to includeContours,
+            )
             val request = OneTimeWorkRequestBuilder<BubblePreparationWorker>().setInputData(input).build()
             WorkManager.getInstance(
                 context,
-            ).enqueueUniqueWork(workName(chapterId, enhanced), ExistingWorkPolicy.KEEP, request)
+            ).enqueueUniqueWork(
+                workName(chapterId, enhanced),
+                if (includeContours) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+                request,
+            )
         }
     }
 }

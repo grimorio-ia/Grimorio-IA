@@ -13,7 +13,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 
-from test_bubble_zoom import dialogue_page
+from test_bubble_zoom import contour_mask, dialogue_page, fetch_contour
 
 
 def verify(executable: Path) -> None:
@@ -54,6 +54,13 @@ def verify(executable: Path) -> None:
                 if payload["version"] != 1 or kinds != {"panel", "text"}:
                     raise RuntimeError(f"Unexpected packaged Bubble Zoom response: {payload!r}")
                 print(f"Packaged inference through {payload['provider']}: {len(payload['regions'])} page regions")
+                status, body = fetch_contour(port, "bubble-zoom-smoke")
+                if status != 200:
+                    raise RuntimeError(f"Packaged contour inference failed with HTTP {status}: {body!r}")
+                with contour_mask(body) as mask:
+                    if mask.size != (192, 192) or mask.getpixel((96, 96)) != 255 or mask.getpixel((0, 0)) != 0:
+                        raise RuntimeError("The packaged contour did not preserve dialogue and drop the background")
+                print("Packaged SAM 2.1 contour inference passed")
             except Exception:
                 log.seek(0)
                 print(log.read())

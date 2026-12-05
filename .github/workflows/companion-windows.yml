@@ -40,7 +40,10 @@ jobs:
           $bubbleModelDir = Join-Path $env:RUNNER_TEMP 'grimorio-bubble-model'
           python prepare_bubble_model.py $bubbleModelDir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python prepare_contour_model.py companion (Join-Path $bubbleModelDir 'contour')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:GRIMORIO_BUBBLE_MODEL = Join-Path $bubbleModelDir 'manga-panel-rfdetr-med-576.onnx'
+          $env:GRIMORIO_CONTOUR_MODEL_DIR = Join-Path $bubbleModelDir 'contour'
           "GRIMORIO_BUBBLE_MODEL_DIR=$bubbleModelDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           python -m unittest discover -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

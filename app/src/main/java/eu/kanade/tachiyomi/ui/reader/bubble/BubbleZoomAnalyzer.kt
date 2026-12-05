@@ -36,6 +36,7 @@ import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 internal enum class BubbleBackend { LOCAL_GPU, COMPANION }
@@ -58,6 +59,7 @@ internal class BubbleZoomAnalyzer(
     private val localExecutor = Executors.newSingleThreadExecutor()
     private val localDispatcher = localExecutor.asCoroutineDispatcher()
     private var localDetector: LocalBubbleDetector? = null
+    private var localContour: MobileBubbleContour? = null
     private var closed = false
 
     fun hasLocalModel(): Boolean = LocalBubbleDetector.isAvailable(app)
@@ -69,8 +71,10 @@ internal class BubbleZoomAnalyzer(
         localExecutor.execute {
             val detector = localDetector
             localDetector = null
+            val contour = localContour
+            localContour = null
             try {
-                detector?.close()
+                contour.use { detector?.close() }
             } catch (error: Exception) {
                 logcat(LogPriority.WARN, error) { "Unable to close Bubble Zoom GPU buffers" }
             }
@@ -170,6 +174,67 @@ internal class BubbleZoomAnalyzer(
             detections
         }
 
+    suspend fun prepareContour(page: Bitmap, text: BubbleBox, backend: BubbleBackend): PreparedBubbleContour? =
+        withContext(Dispatchers.Default) {
+            if (!needsBubbleContour(page, text)) return@withContext null
+            val search = contourSearch(text)
+            val left = floor(search.left * page.width).toInt()
+            val top = floor(search.top * page.height).toInt()
+            val right = ceil(search.right * page.width).toInt()
+            val bottom = ceil(search.bottom * page.height).toInt()
+            val width = right - left
+            val height = bottom - top
+            val roi = BubbleBox.read(
+                (text.left * page.width - left) / width,
+                (text.top * page.height - top) / height,
+                (text.right * page.width - left) / width,
+                (text.bottom * page.height - top) / height,
+            ) ?: return@withContext null
+            val crop = Bitmap.createBitmap(page, left, top, width, height)
+            val scale = minOf(1f, 640f / maxOf(width, height))
+            val image = Bitmap.createScaledBitmap(
+                crop,
+                (width * scale).roundToInt().coerceAtLeast(1),
+                (height * scale).roundToInt().coerceAtLeast(1),
+                true,
+            )
+            try {
+                val mask = when (backend) {
+                    BubbleBackend.LOCAL_GPU -> withContext(localDispatcher) {
+                        contourModelLock.withLock {
+                            val model = localContour ?: MobileBubbleContour.open(app).also { localContour = it }
+                            model.detect(image, roi)
+                        }
+                    }
+                    BubbleBackend.COMPANION -> requestContour(image, roi)
+                }
+                mask?.takeIf { it.length <= MAX_CONTOUR_BYTES }?.let { PreparedBubbleContour(text, search, it) }
+            } finally {
+                if (image !== crop) image.recycle()
+                if (crop !== page) crop.recycle()
+            }
+        }
+
+    private suspend fun requestContour(image: Bitmap, text: BubbleBox): String? = withContext(Dispatchers.IO) {
+        val endpoint = discovery.resolveBaseUrl() ?: throw IOException("Companion was not found")
+        val url = "${endpoint.baseUrl}/api/bubble-contour".toHttpUrlOrNull()
+            ?: throw IOException("Invalid Companion address")
+        val token = preferences.remoteAiToken.get().trim()
+        val request = Request.Builder().url(url)
+            .post(encodeForCompanion(image).toRequestBody("image/jpeg".toMediaType()))
+            .header("X-Bubble-Region", listOf(text.left, text.top, text.right, text.bottom).joinToString(","))
+            .apply { if (token.isNotEmpty()) header("X-Reader-AI-Token", token) }
+            .build()
+        client.newCall(request).await().use { response ->
+            if (!response.isSuccessful) throw IOException("Companion HTTP ${response.code}")
+            val source = response.body.source()
+            if (source.request(MAX_RESPONSE_BYTES + 1)) throw IOException("Contour response too large")
+            val json = JSONObject(source.readUtf8())
+            if (json.optInt("version") != 1) throw IOException("Unsupported contour response")
+            if (json.isNull("mask")) null else json.getString("mask")
+        }
+    }
+
     private suspend fun analyzePage(
         bitmap: Bitmap,
         detect: suspend (Bitmap) -> List<BubbleDetection>,
@@ -251,6 +316,7 @@ internal class BubbleZoomAnalyzer(
     }
 
     companion object {
+        private val contourModelLock = Mutex()
         private const val MAX_PAGE_BYTES = 48L * 1024 * 1024
         private const val MAX_RESPONSE_BYTES = 64L * 1024
 

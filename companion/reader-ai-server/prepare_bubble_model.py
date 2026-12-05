@@ -42,10 +42,12 @@ def blob_hash(path: Path) -> str:
     return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
 
 
-def download(directory: Path, name: str, size: int, digest: str) -> None:
+def download(
+    directory: Path, name: str, size: int, digest: str, *, base_url: str = BASE_URL, sha256: bool | None = None,
+) -> None:
     with tempfile.TemporaryDirectory(dir=directory) as staging:
         temporary = Path(staging) / name
-        with urlopen(f"{BASE_URL}/{name}", timeout=120) as source, temporary.open("wb") as target:
+        with urlopen(f"{base_url}/{name}", timeout=120) as source, temporary.open("wb") as target:
             remaining = size
             while remaining:
                 chunk = source.read(min(1024 * 1024, remaining))
@@ -55,7 +57,9 @@ def download(directory: Path, name: str, size: int, digest: str) -> None:
                 remaining -= len(chunk)
             if source.read(1):
                 raise ValueError(f"Unexpected size for {name}")
-        actual = model_hash(temporary) if name == MODEL_NAME else blob_hash(temporary)
+        if sha256 is None:
+            sha256 = name == MODEL_NAME
+        actual = model_hash(temporary) if sha256 else blob_hash(temporary)
         if actual != digest:
             raise ValueError(f"Checksum mismatch for {name}")
         temporary.replace(directory / name)

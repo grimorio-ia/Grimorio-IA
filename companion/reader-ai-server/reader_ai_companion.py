@@ -42,6 +42,7 @@ from urllib.request import urlopen
 
 from PIL import Image
 
+from bubble_contour import BubbleContourDetector
 from bubble_zoom import MAX_BODY_BYTES as BUBBLE_MAX_BODY_BYTES
 from bubble_zoom import BubbleDetector, BubbleImageError, BubbleUnavailableError
 
@@ -448,6 +449,9 @@ class ReaderAiServer(ThreadingHTTPServer):
         self._subprocess_slot = threading.Semaphore(1)
         self.bubble_detector = BubbleDetector(
             _bundled_root() / "bubble-model" / "manga-panel-rfdetr-med-576.onnx",
+        )
+        self.contour_detector = BubbleContourDetector(
+            Path(os.environ.get("GRIMORIO_CONTOUR_MODEL_DIR") or _bundled_root() / "bubble-model" / "contour"),
         )
         self._gpu_fault_lock = threading.Lock()
         self._gpu_fault: str | None = None
@@ -2104,6 +2108,9 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/bubble-zoom":
             self._handle_bubble_zoom_request(include_candidates=parsed.query == "include_candidates=1")
             return
+        if parsed.path == "/api/bubble-contour":
+            self._handle_bubble_zoom_request(include_candidates=False, contour=True)
+            return
         if parsed.path == "/api/upscale":
             self._handle_single_upscale_request()
             return
@@ -2118,7 +2125,7 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_text(HTTPStatus.NOT_FOUND, "Not found")
 
-    def _handle_bubble_zoom_request(self, *, include_candidates: bool) -> None:
+    def _handle_bubble_zoom_request(self, *, include_candidates: bool, contour: bool = False) -> None:
         # Error responses may leave bytes unread on the connection.
         self.close_connection = True
         if not self._authorize():
@@ -2156,7 +2163,14 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
         try:
             try:
                 self.server.ensure_gpu_available()
-                analysis = self.server.bubble_detector.detect(body, include_candidates=include_candidates)
+                if contour:
+                    try:
+                        box = tuple(float(value) for value in self.headers.get("X-Bubble-Region", "").split(","))
+                    except ValueError as exc:
+                        raise BubbleImageError("Invalid contour text region") from exc
+                    analysis = self.server.contour_detector.detect(body, box)
+                else:
+                    analysis = self.server.bubble_detector.detect(body, include_candidates=include_candidates)
             except BubbleImageError as exc:
                 self._send_text(HTTPStatus.BAD_REQUEST, str(exc))
                 return

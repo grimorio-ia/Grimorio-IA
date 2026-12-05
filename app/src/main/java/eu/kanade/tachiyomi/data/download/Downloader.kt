@@ -358,6 +358,7 @@ class Downloader(
         chapters: List<Chapter>,
         autoStart: Boolean,
         bubbleBackend: BubbleBackend? = null,
+        prepareBubbleContours: Boolean = false,
     ): Boolean {
         if (chapters.isEmpty()) return false
 
@@ -370,9 +371,10 @@ class Downloader(
                 chapters.distinctBy { it.id }.forEach { chapter ->
                     val existing = queued[chapter.id]
                     if (chapter.id in downloadedChapterIds || existing?.status == Download.State.DOWNLOADED) {
-                        enqueueBubblePreparation(chapter.id, bubbleBackend)
+                        enqueueBubblePreparation(chapter.id, bubbleBackend, prepareBubbleContours)
                     } else if (existing != null) {
                         existing.bubbleBackend = bubbleBackend
+                        existing.prepareBubbleContours = existing.prepareBubbleContours || prepareBubbleContours
                         store.updateBubbleBackend(existing)
                     }
                 }
@@ -387,7 +389,12 @@ class Downloader(
                 // Filter out those already enqueued.
                 .filter { it.id !in queuedChapterIds }
                 // Create a download for each one.
-                .map { Download(source, manga, it).apply { this.bubbleBackend = bubbleBackend } }
+                .map {
+                    Download(source, manga, it).apply {
+                        this.bubbleBackend = bubbleBackend
+                        this.prepareBubbleContours = prepareBubbleContours
+                    }
+                }
                 .toList()
         }
 
@@ -540,12 +547,14 @@ class Downloader(
 
     private fun completeDownload(download: Download) {
         download.status = Download.State.DOWNLOADED
-        download.bubbleBackend?.let { enqueueBubblePreparation(download.chapter.id, it) }
+        download.bubbleBackend?.let {
+            enqueueBubblePreparation(download.chapter.id, it, download.prepareBubbleContours)
+        }
     }
 
-    private fun enqueueBubblePreparation(chapterId: Long, backend: BubbleBackend) {
+    private fun enqueueBubblePreparation(chapterId: Long, backend: BubbleBackend, includeContours: Boolean) {
         runCatching {
-            BubblePreparationWorker.enqueue(context, chapterId, enhanced = false, backend = backend)
+            BubblePreparationWorker.enqueue(context, chapterId, enhanced = false, backend, includeContours)
         }.onFailure { error ->
             logcat(LogPriority.WARN, error) { "Could not enqueue Bubble Zoom preparation" }
         }

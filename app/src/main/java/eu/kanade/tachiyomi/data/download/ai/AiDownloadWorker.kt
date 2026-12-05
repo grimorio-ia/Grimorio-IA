@@ -104,6 +104,7 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
                             task.chapterId,
                             enhanced = true,
                             backend = backend,
+                            includeContours = task.settings.prepareBubbleContours,
                         )
                     }.onFailure { error ->
                         logcat(LogPriority.WARN, error) {

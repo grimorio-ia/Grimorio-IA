@@ -40,6 +40,7 @@ import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.MangaCoverDialog
 import eu.kanade.presentation.manga.components.ScanlatorFilterDialog
 import eu.kanade.presentation.manga.components.SetIntervalDialog
+import eu.kanade.presentation.reader.settings.BubbleContourSwitch
 import eu.kanade.presentation.util.AssistContentScreen
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
@@ -115,6 +116,7 @@ class MangaScreen(
         val successState = state as MangaViewModel.State.Success
         val isHttpSource = remember { successState.source is HttpSource }
         val aiSelection by viewModel.aiSelection.collectAsStateWithLifecycle()
+        var bubbleSelection by remember { mutableStateOf<Pair<List<Chapter>, Boolean?>?>(null) }
         var deleteDownload by remember { mutableStateOf<Pair<Chapter, Boolean>?>(null) }
         var saveId by rememberSaveable { mutableStateOf<Long?>(null) }
         var saveEnhanced by rememberSaveable { mutableStateOf(false) }
@@ -167,6 +169,40 @@ class MangaScreen(
                 },
             )
         }
+        bubbleSelection?.let { (chapters, savedEnhanced) ->
+            var includeContours by remember(bubbleSelection) { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = { bubbleSelection = null },
+                title = { Text(context.stringResource(MR.strings.reader_bubble_prepare_offline)) },
+                text = { BubbleContourSwitch(includeContours, offline = true, onChange = { includeContours = it }) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        bubbleSelection = null
+                        requestDownloadNotificationPermission()
+                        if (savedEnhanced == null) {
+                            viewModel.downloadChaptersWithBubbles(chapters, includeContours)
+                        } else {
+                            val backend = context.appGraph.readerPreferences.bubbleBackend.get()
+                            chapters.forEach { chapter ->
+                                BubblePreparationWorker.enqueue(
+                                    context,
+                                    chapter.id,
+                                    savedEnhanced,
+                                    backend,
+                                    includeContours,
+                                )
+                            }
+                            context.toast(MR.strings.reader_bubble_prepare_queued)
+                        }
+                    }) { Text(context.stringResource(MR.strings.action_ok)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { bubbleSelection = null }) {
+                        Text(context.stringResource(MR.strings.action_cancel))
+                    }
+                },
+            )
+        }
 
         LaunchedEffect(successState.manga, viewModel.source) {
             if (isHttpSource) {
@@ -195,15 +231,11 @@ class MangaScreen(
                 { items, action ->
                     when (action) {
                         ChapterDownloadAction.START_WITH_BUBBLES -> {
-                            requestDownloadNotificationPermission()
-                            viewModel.downloadChaptersWithBubbles(items.map { it.chapter })
+                            bubbleSelection = items.map { it.chapter } to null
                         }
                         ChapterDownloadAction.PREPARE_ORIGINAL_BUBBLES, ChapterDownloadAction.PREPARE_AI_BUBBLES -> {
-                            requestDownloadNotificationPermission()
-                            val backend = context.appGraph.readerPreferences.bubbleBackend.get()
-                            val enhanced = action == ChapterDownloadAction.PREPARE_AI_BUBBLES
-                            items.forEach { BubblePreparationWorker.enqueue(context, it.id, enhanced, backend) }
-                            context.toast(MR.strings.reader_bubble_prepare_queued)
+                            bubbleSelection =
+                                items.map { it.chapter } to (action == ChapterDownloadAction.PREPARE_AI_BUBBLES)
                         }
                         ChapterDownloadAction.SAVE_AI, ChapterDownloadAction.SAVE_ORIGINAL -> {
                             val chapter = items.single().chapter

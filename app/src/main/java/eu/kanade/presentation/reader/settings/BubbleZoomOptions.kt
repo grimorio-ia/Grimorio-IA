@@ -2,17 +2,23 @@ package eu.kanade.presentation.reader.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.reader.bubble.BubbleBackend
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -26,6 +32,7 @@ internal fun BubbleZoomOptions(preferences: ReaderPreferences, prepared: Boolean
     val backend by preferences.bubbleBackend.collectAsState()
     val mode by preferences.bubblePreparation.collectAsState()
     val level by preferences.bubbleZoomLevel.collectAsState()
+    val contourAi by preferences.bubbleContourAi.collectAsState()
 
     if (prepared) {
         Text(
@@ -79,6 +86,36 @@ internal fun BubbleZoomOptions(preferences: ReaderPreferences, prepared: Boolean
                 label = { Text(stringResource(candidate.titleRes)) },
             )
         }
+    }
+    BubbleContourSwitch(
+        checked = contourAi,
+        offline = false,
+        onChange = { preferences.bubbleContourAi.set(it) },
+    )
+}
+
+@Composable
+internal fun BubbleContourSwitch(checked: Boolean, offline: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(checked, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(
+                    if (offline) MR.strings.reader_bubble_contour_offline else MR.strings.reader_bubble_contour_ai,
+                ),
+            )
+            Text(
+                stringResource(MR.strings.reader_bubble_contour_description),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

@@ -727,11 +727,11 @@ class MangaViewModel(
         }
     }
 
-    internal fun downloadChaptersWithBubbles(chapters: List<Chapter>) {
+    internal fun downloadChaptersWithBubbles(chapters: List<Chapter>, includeContours: Boolean) {
         val manga = manga ?: return
         appScope.launch(Dispatchers.IO) {
             val backend = context.appGraph.readerPreferences.bubbleBackend.get()
-            downloadManager.downloadChaptersWithBubbles(manga, chapters, backend)
+            downloadManager.downloadChaptersWithBubbles(manga, chapters, backend, includeContours)
         }
     }
 

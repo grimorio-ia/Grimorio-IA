@@ -86,6 +86,9 @@
 # KotlinX Datetime
 -keep,allowoptimization class kotlinx.datetime.** { public protected *; }
 
+# ONNX Runtime registers and calls these classes through JNI.
+-keep class ai.onnxruntime.** { *; }
+
 # Methods called by Shizuku only
 -keepclassmembers class mihon.app.shizuku.ShellInterface {
     public <init>();

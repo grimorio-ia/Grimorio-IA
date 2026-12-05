@@ -29,6 +29,18 @@ def verify(apk: Path) -> None:
             raise ValueError("Missing the training-dataset attribution")
         if "lib/arm64-v8a/libtensorflowlite_gpu_jni.so" not in archive.namelist():
             raise ValueError("Missing the LiteRT GPU accelerator in the ARM64 APK")
+        contour = "assets/bubble_contour/"
+        manifest = json.loads(archive.read(contour + "BUILD_INFO.json"))
+        if set(manifest["sha256"]) != {"encoder.onnx", "decoder.onnx"}:
+            raise ValueError("Incomplete MobileSAM model manifest")
+        for name, expected in manifest["sha256"].items():
+            with archive.open(contour + name) as source:
+                if hashlib.file_digest(source, "sha256").hexdigest() != expected:
+                    raise ValueError(f"The Android model weights changed: {name}")
+        if b"Apache License" not in archive.read(contour + "LICENSE") or b"MobileSAM" not in archive.read(contour + "NOTICE"):
+            raise ValueError("Missing the contour model license or attribution")
+        if "lib/arm64-v8a/libonnxruntime.so" not in archive.namelist():
+            raise ValueError("Missing the Android ONNX Runtime library")
         print(f"Verified Bubble Zoom model, provenance, and Android GPU library ({digest})")
 
 

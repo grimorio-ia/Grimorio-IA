@@ -53,7 +53,15 @@ class DownloadStore(
         val key = getKey(download)
         val current = preferences.getString(key, null)?.let(::deserialize) ?: return
         preferences.edit {
-            putString(key, json.encodeToString(current.copy(bubbleBackend = download.bubbleBackend?.name)))
+            putString(
+                key,
+                json.encodeToString(
+                    current.copy(
+                        bubbleBackend = download.bubbleBackend?.name,
+                        prepareBubbleContours = download.prepareBubbleContours,
+                    ),
+                ),
+            )
         }
     }
 
@@ -109,7 +117,7 @@ class DownloadStore(
         val downloads = mutableListOf<Download>()
         if (objs.isNotEmpty()) {
             val cachedManga = mutableMapOf<Long, Manga?>()
-            for ((mangaId, chapterId, _, engine) in objs) {
+            for ((mangaId, chapterId, _, engine, contours) in objs) {
                 val manga = cachedManga.getOrPut(mangaId) {
                     getManga.await(mangaId)
                 } ?: continue
@@ -118,6 +126,7 @@ class DownloadStore(
                 downloads.add(
                     Download(source, manga, chapter).apply {
                         bubbleBackend = BubbleBackend.entries.firstOrNull { it.name == engine }
+                        prepareBubbleContours = contours
                     },
                 )
             }
@@ -134,7 +143,13 @@ class DownloadStore(
      * @param download the download to serialize.
      */
     private fun serialize(download: Download): String {
-        val obj = DownloadObject(download.manga.id, download.chapter.id, counter++, download.bubbleBackend?.name)
+        val obj = DownloadObject(
+            download.manga.id,
+            download.chapter.id,
+            counter++,
+            download.bubbleBackend?.name,
+            download.prepareBubbleContours,
+        )
         return json.encodeToString(obj)
     }
 
@@ -165,4 +180,5 @@ private data class DownloadObject(
     val chapterId: Long,
     val order: Int,
     val bubbleBackend: String? = null,
+    val prepareBubbleContours: Boolean = false,
 )

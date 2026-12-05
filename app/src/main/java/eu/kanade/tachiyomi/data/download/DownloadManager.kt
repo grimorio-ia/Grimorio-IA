@@ -145,8 +145,19 @@ class DownloadManager(
      * @param chapters the list of chapters to enqueue.
      * @param autoStart whether to start the downloader after enqueing the chapters.
      */
-    internal suspend fun downloadChaptersWithBubbles(manga: Manga, chapters: List<Chapter>, backend: BubbleBackend) {
-        downloader.queueChapters(manga, chapters, autoStart = false, bubbleBackend = backend)
+    internal suspend fun downloadChaptersWithBubbles(
+        manga: Manga,
+        chapters: List<Chapter>,
+        backend: BubbleBackend,
+        includeContours: Boolean,
+    ) {
+        downloader.queueChapters(
+            manga,
+            chapters,
+            autoStart = false,
+            prepareBubbleContours = includeContours,
+            bubbleBackend = backend,
+        )
         startDownloads()
     }
 

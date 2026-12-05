@@ -7,7 +7,11 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 @Serializable
-internal data class PreparedBubblePage(val fingerprint: String, val regions: List<BubbleDetection>)
+internal data class PreparedBubblePage(
+    val fingerprint: String,
+    val regions: List<BubbleDetection>,
+    val contours: List<PreparedBubbleContour>? = null,
+)
 
 @Serializable
 internal data class PreparedBubbleChapter(
@@ -17,6 +21,9 @@ internal data class PreparedBubbleChapter(
 ) {
     fun regions(index: Int, fingerprint: String): List<BubbleDetection>? =
         pages.getOrNull(index)?.takeIf { it.fingerprint == fingerprint }?.regions
+
+    fun contours(index: Int, fingerprint: String): List<PreparedBubbleContour> =
+        pages.getOrNull(index)?.takeIf { it.fingerprint == fingerprint }?.contours.orEmpty()
 }
 
 internal class BubbleOfflineStore(context: Context) {

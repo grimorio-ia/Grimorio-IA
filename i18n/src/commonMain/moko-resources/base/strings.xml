@@ -1285,6 +1285,9 @@
     <string name="download_enable_notifications">Enable download notifications</string>
     <string name="reader_bubble_zoom">Bubble Zoom</string>
     <string name="reader_bubble_zoom_level">Bubble zoom level</string>
+    <string name="reader_bubble_contour_ai">AI-enhanced cutouts</string>
+    <string name="reader_bubble_contour_offline">Include AI-enhanced cutouts</string>
+    <string name="reader_bubble_contour_description">Refine speech bubbles when the standard cutout is rectangular.</string>
     <string name="reader_bubble_zoom_low">Low</string>
     <string name="reader_bubble_zoom_standard">Standard</string>
     <string name="reader_bubble_zoom_high">High</string>

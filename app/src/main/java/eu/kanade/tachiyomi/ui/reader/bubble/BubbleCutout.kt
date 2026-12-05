@@ -13,9 +13,13 @@ internal data class BubbleCutout(val bitmap: Bitmap, val bounds: BubbleBox)
 internal fun hasBubbleOutline(page: Bitmap, text: BubbleBox): Boolean =
     sampleBubbleMask(page, text, horizontalPadding = 1.3f, verticalPadding = 1.65f) != null
 
-internal fun makeBubbleCutout(page: Bitmap, text: BubbleBox): BubbleCutout {
+internal fun hasCutoutOutline(page: Bitmap, text: BubbleBox): Boolean =
+    sampleBubbleMask(page, text, horizontalPadding = .65f, verticalPadding = .85f) != null
+
+internal fun makeBubbleCutout(page: Bitmap, text: BubbleBox, contour: PreparedBubbleContour? = null): BubbleCutout {
     val sampled = sampleBubbleMask(page, text, horizontalPadding = .65f, verticalPadding = .85f)
     if (sampled == null) {
+        contour?.takeIf { it.text == text }?.render(page)?.let { return it }
         val bounds = text.padded()
         val rect = pixelBounds(page, bounds)
         return BubbleCutout(Bitmap.createBitmap(page, rect.left, rect.top, rect.width(), rect.height()), bounds)

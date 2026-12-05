@@ -227,6 +227,7 @@ baselineProfile {
 dependencies {
     baselineProfile(projects.baselineProfile)
     implementation("com.google.ai.edge.litert:litert:1.4.2")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
     implementation("com.google.android.gms:play-services-auth:22.0.0")
     implementation(libs.sqldelight.async)
     implementation(libs.sqldelight.runtime)

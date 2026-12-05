@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http.client import HTTPConnection
 from io import BytesIO
+import base64
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,36 @@ def dialogue_page() -> bytes:
     with BytesIO() as buffer:
         image.save(buffer, format="PNG")
         return buffer.getvalue()
+
+
+def contour_fixture() -> bytes:
+    image = Image.new("RGB", (280, 220), "#405585")
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((33, 43, 247, 174), fill="white", outline="black", width=3)
+    draw.multiline_text((140, 107), "HELLO\nTHERE!", fill="black", font=ImageFont.load_default(size=23),
+                        anchor="mm", align="center")
+    with BytesIO() as buffer:
+        image.save(buffer, format="PNG")
+        return buffer.getvalue()
+
+
+def fetch_contour(port, token, region="0.33,0.34,0.67,0.64"):
+    connection = HTTPConnection("127.0.0.1", port, timeout=60)
+    try:
+        connection.request("POST", "/api/bubble-contour", contour_fixture(), {
+            "Content-Type": "image/png", "X-Reader-AI-Token": token, "X-Bubble-Region": region,
+        })
+        response = connection.getresponse()
+        return response.status, response.read()
+    finally:
+        connection.close()
+
+
+def contour_mask(body):
+    result = json.loads(body)
+    if result["version"] != 1 or not result["mask"]:
+        raise AssertionError(f"Missing the expected contour: {result}")
+    return Image.open(BytesIO(base64.b64decode(result["mask"])))
 
 
 class BubbleOutputTests(unittest.TestCase):
@@ -111,6 +142,19 @@ class BubbleEndpointTests(unittest.TestCase):
                 detect.assert_not_called()
         finally:
             self.server._subprocess_slot.release()
+
+    def test_contour_authentication_and_regions(self):
+        self.assertEqual(fetch_contour(self.server.server_port, "")[0], 403)
+        self.assertEqual(fetch_contour(self.server.server_port, "test-token", "NaN,0,1,1")[0], 400)
+
+    @unittest.skipUnless(os.environ.get("GRIMORIO_CONTOUR_MODEL_DIR"), "contour checkpoint not installed")
+    def test_contour_preserves_dialogue_and_drops_background(self):
+        status, body = fetch_contour(self.server.server_port, "test-token")
+        self.assertEqual(status, 200, body)
+        with contour_mask(body) as mask:
+            self.assertEqual(mask.size, (192, 192))
+            self.assertEqual(mask.getpixel((96, 96)), 255)
+            self.assertEqual(mask.getpixel((0, 0)), 0)
 
     @unittest.skipUnless(os.environ.get("GRIMORIO_BUBBLE_MODEL"), "checkpoint not installed for smoke test")
     def test_trained_model_handles_a_complete_request(self):
