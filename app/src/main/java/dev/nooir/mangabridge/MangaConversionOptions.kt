@@ -32,6 +32,7 @@ data class MangaConversionOptions(
     val contextPeekPercent: Int = 0, // 0 off; optional 1..8% adjacent verified panel
     val enlargeOversizedSplits: Boolean = true,
     val minimumScreenFillPercent: Int = 50, // 25..80, separate from overlap band
+    val lightSharpen: Boolean = false,
 ) {
     fun token() = listOf(
         preset, layout, cropWhiteMargins, splitSpreads, rightToLeft,
@@ -40,7 +41,7 @@ data class MangaConversionOptions(
         allowMissingCover, skipUnavailableChapters, panelMode, showFullPageBeforeSplits, keepChapterFirstPageWhole,
         panelDiagnostics, renderAlgorithm, contextPeekPercent.coerceIn(0, 8), enlargeOversizedSplits,
         minimumScreenFillPercent.coerceIn(25, 80),
-    ).joinToString("|")
+    ).joinToString("|") + if (lightSharpen) "|true" else ""
 
     companion object {
         fun preset(name: String): MangaConversionOptions = when (name) {
@@ -79,7 +80,8 @@ data class MangaConversionOptions(
                 v.size != 21 &&
                 v.size != 22 &&
                 v.size != 23 &&
-                v.size != 24
+                v.size != 24 &&
+                v.size != 25
             ) {
                 return MangaConversionOptions()
             }
@@ -111,6 +113,7 @@ data class MangaConversionOptions(
                 contextPeekPercent = (v.getOrNull(21)?.toIntOrNull() ?: 0).coerceIn(0, 8),
                 enlargeOversizedSplits = v.getOrNull(22)?.toBooleanStrictOrNull() ?: true,
                 minimumScreenFillPercent = (v.getOrNull(23)?.toIntOrNull() ?: 50).coerceIn(25, 80),
+                lightSharpen = v.getOrNull(24)?.toBooleanStrictOrNull() ?: false,
             )
         }
     }

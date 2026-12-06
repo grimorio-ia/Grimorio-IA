@@ -96,6 +96,7 @@ internal class EreaderExportScreen(
         var format by remember { mutableStateOf(ExportFormat.AUTO) }
         var preservedFormat by rememberSaveable { mutableStateOf(ExportFormat.EPUB) }
         var epubImageMode by rememberSaveable { mutableStateOf(EpubImageMode.OPTIMIZE) }
+        var lightSharpen by rememberSaveable { mutableStateOf(false) }
         var keepColor by remember { mutableStateOf(true) }
         var crop by remember { mutableStateOf(false) }
         var split by remember { mutableStateOf(false) }
@@ -139,6 +140,7 @@ internal class EreaderExportScreen(
         }
         val archiveFormats = setOf(ExportFormat.CBZ, ExportFormat.EPUB, ExportFormat.EPUB2)
         val canUseColor = profile?.grayscaleOnly == false && resolved in archiveFormats
+        val canSharpen = !preserveEpub && resolved?.isEpub() == true
         val options = MangaConversionOptions(
             layout = if (webtoon) "WEBTOON" else "AUTO",
             cropWhiteMargins = crop,
@@ -151,6 +153,7 @@ internal class EreaderExportScreen(
             showFullPageBeforeSplits = includeFullPage,
             keepChapterFirstPageWhole = false,
             dither = dither,
+            lightSharpen = canSharpen && lightSharpen,
         )
         val uiError = stringResource(MR.strings.reader_export_failed)
         val saved = stringResource(MR.strings.reader_export_saved)
@@ -267,6 +270,7 @@ internal class EreaderExportScreen(
             format,
             preservedFormat,
             epubImageMode,
+            lightSharpen,
             keepColor,
             crop,
             split,
@@ -635,6 +639,15 @@ internal class EreaderExportScreen(
                     if (preserveEpub) {
                         ExportToggle(stringResource(MR.strings.reader_export_rtl), rtl, job == null) { rtl = it }
                         return@item
+                    }
+                    if (canSharpen) {
+                        ExportToggle(
+                            stringResource(MR.strings.reader_export_light_sharpen),
+                            lightSharpen,
+                            job == null,
+                        ) {
+                            lightSharpen = it
+                        }
                     }
                     FilterChip(
                         selected = advanced,

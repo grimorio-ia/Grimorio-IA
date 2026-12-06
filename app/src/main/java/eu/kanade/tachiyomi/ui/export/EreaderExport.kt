@@ -362,7 +362,10 @@ internal suspend fun previewEreaderExport(
             profile.width,
             profile.height,
             depth,
-            options.copy(archiveGrayscale = !fixed && !options.epubColor),
+            options.copy(
+                archiveGrayscale = !fixed && !options.epubColor,
+                lightSharpen = options.lightSharpen && format.isEpub(),
+            ),
             fixed,
             maxFrames = 1,
             qualityDownscale = format.isEpub() && chapter.isAi,
@@ -407,6 +410,7 @@ internal suspend fun createEreaderExport(
     val workspace = checkNotNull(output.parentFile)
     val reader = AndroidPageSource(context, workspace) { ensureActive() }
     val xtc = format == ExportFormat.XTC || format == ExportFormat.XTCH
+    val renderOptions = options.copy(lightSharpen = options.lightSharpen && format.isEpub())
     val depth = if (format == ExportFormat.XTC) 1 else 2
     val direction = if (options.rightToLeft) ReadingDirection.RIGHT_TO_LEFT else ReadingDirection.LEFT_TO_RIGHT
     val metadata = book.metadata.copy(direction = direction)
@@ -421,7 +425,14 @@ internal suspend fun createEreaderExport(
                         ensureActive()
                         onChapter(index + 1, book.chapters.size)
                         val first = pageCount
-                        for (page in reader.pages(chapter.files, target.width, target.height, depth, options, true)) {
+                        for (page in reader.pages(
+                            chapter.files,
+                            target.width,
+                            target.height,
+                            depth,
+                            renderOptions,
+                            true,
+                        )) {
                             pageCount++
                             yield(page)
                         }
@@ -456,7 +467,7 @@ internal suspend fun createEreaderExport(
                             target.width,
                             target.height,
                             depth,
-                            options.copy(archiveGrayscale = !options.epubColor),
+                            renderOptions.copy(archiveGrayscale = !options.epubColor),
                             false,
                             qualityDownscale = format.isEpub() && chapter.isAi,
                         )) {

@@ -13,6 +13,7 @@ import android.provider.OpenableColumns
 import dev.nooir.bridge.ArchivePage
 import dev.nooir.bridge.GrayscaleConverter
 import dev.nooir.bridge.GrayscalePng
+import dev.nooir.bridge.LightSharpen
 import dev.nooir.bridge.NaturalPageOrder
 import dev.nooir.bridge.PageRegion
 import dev.nooir.bridge.PageSlicePlanner
@@ -759,6 +760,10 @@ class AndroidPageSource(
                 if (needsRotation) canvas.restore()
                 val rgb = IntArray(frameWidth * frameHeight)
                 rendered.getPixels(rgb, 0, frameWidth, 0, 0, frameWidth, frameHeight)
+                if (options.lightSharpen) {
+                    LightSharpen.apply(rgb, frameWidth, frameHeight, checkActive)
+                    if (options.epubColor) rendered.setPixels(rgb, 0, frameWidth, 0, 0, frameWidth, frameHeight)
+                }
                 val gray = ByteArray(rgb.size)
                 val boost = (options.contrast.coerceIn(0, 100) / 50f).coerceIn(0.15f, 2f)
                 for (i in rgb.indices) {
