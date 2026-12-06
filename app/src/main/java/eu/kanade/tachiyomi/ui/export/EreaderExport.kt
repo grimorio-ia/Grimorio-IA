@@ -47,6 +47,10 @@ import java.util.zip.ZipOutputStream
 
 internal enum class ChapterExportSource { ORIGINAL, AI }
 
+internal enum class EpubImageMode { OPTIMIZE, PRESERVE }
+
+internal fun ExportFormat.isEpub(): Boolean = this == ExportFormat.EPUB || this == ExportFormat.EPUB2
+
 internal data class ExportChapter(
     val title: String,
     val files: List<Uri>,
@@ -339,6 +343,7 @@ internal suspend fun previewEreaderExport(
     profileId: String,
     format: ExportFormat,
     options: MangaConversionOptions,
+    epubImageMode: EpubImageMode,
 ): android.graphics.Bitmap = withContext(Dispatchers.IO) {
     val profile = NooirDeviceProfiles.forId(profileId)
     val temporary = freshExportFile(context, "preview", "png").parentFile!!
@@ -346,14 +351,20 @@ internal suspend fun previewEreaderExport(
         val fixed = format == ExportFormat.XTC || format == ExportFormat.XTCH
         val depth = if (format == ExportFormat.XTC) 1 else 2
         val reader = AndroidPageSource(context, temporary) { ensureActive() }
+        val chapter = book.chapters.first()
+        val uri = chapter.files.first()
+        if (format.isEpub() && epubImageMode == EpubImageMode.PRESERVE) {
+            return@withContext reader.previewPreservedPage(uri)
+        }
         val page = reader.previewFirstPage(
-            book.chapters.first().files.first(),
+            uri,
             profile.width,
             profile.height,
             depth,
             options.copy(archiveGrayscale = !fixed && !options.epubColor),
             fixed,
             maxFrames = 1,
+            qualityDownscale = format.isEpub() && chapter.isAi,
         ).first()
         val bytes = page.colorPng ?: GrayscalePng.encode(page)
         checkNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
@@ -380,6 +391,7 @@ internal suspend fun createEreaderExport(
     profileId: String,
     choice: ExportFormat,
     options: MangaConversionOptions,
+    epubImageMode: EpubImageMode,
     onChapter: (Int, Int) -> Unit,
 ): File = withContext(Dispatchers.IO) {
     val profile = NooirDeviceProfiles.forId(profileId)
@@ -388,6 +400,7 @@ internal suspend fun createEreaderExport(
     val workspace = checkNotNull(output.parentFile)
     val reader = AndroidPageSource(context, workspace) { ensureActive() }
     val xtc = format == ExportFormat.XTC || format == ExportFormat.XTCH
+    val preserve = format.isEpub() && epubImageMode == EpubImageMode.PRESERVE
     val depth = if (format == ExportFormat.XTC) 1 else 2
     val direction = if (options.rightToLeft) ReadingDirection.RIGHT_TO_LEFT else ReadingDirection.LEFT_TO_RIGHT
     val metadata = book.metadata.copy(direction = direction)
@@ -423,6 +436,13 @@ internal suspend fun createEreaderExport(
                     book.chapters.forEachIndexed { index, chapter ->
                         ensureActive()
                         onChapter(index + 1, book.chapters.size)
+                        if (preserve) {
+                            for (page in reader.preservedPages(chapter.files, chapter.title)) {
+                                pageCount++
+                                yield(page)
+                            }
+                            return@forEachIndexed
+                        }
                         for (page in reader.pages(
                             chapter.files,
                             profile.width,
@@ -430,6 +450,7 @@ internal suspend fun createEreaderExport(
                             depth,
                             options.copy(archiveGrayscale = !options.epubColor),
                             false,
+                            qualityDownscale = format.isEpub() && chapter.isAi,
                         )) {
                             pageCount++
                             yield(
@@ -449,7 +470,11 @@ internal suspend fun createEreaderExport(
         check(pageCount > 0 && output.length() > 0L)
         if (!xtc) {
             ZipFile(output).use { zip ->
-                check(zip.entries().asSequence().any { !it.isDirectory && it.name.endsWith(".png") })
+                check(
+                    zip.entries().asSequence().any {
+                        !it.isDirectory && (it.name.endsWith(".png") || it.name.endsWith(".jpg"))
+                    },
+                )
             }
         }
         output

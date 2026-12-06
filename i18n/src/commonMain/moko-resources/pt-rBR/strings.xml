@@ -1158,4 +1158,14 @@
     <string name="reader_export_show_missing">Ver capítulos faltantes</string>
     <string name="reader_export_download_pending">Downloads em andamento</string>
     <string name="reader_export_save_folder_failed">Não foi possível salvar todos os capítulos na pasta selecionada.</string>
+    <string name="reader_export_epub_quality">Qualidade das imagens no EPUB</string>
+    <string name="reader_export_epub_optimize">Otimizar para o aparelho</string>
+    <string name="reader_export_epub_preserve">Manter resolução das páginas</string>
+    <string name="reader_export_epub_optimize_summary">Ajusta as páginas à tela selecionada e usa um filtro de alta qualidade nas imagens aprimoradas.</string>
+    <string name="reader_export_epub_preserve_summary">Mantém as dimensões e as cores das páginas salvas. O EPUB pode ficar maior.</string>
+    <string name="reader_export_updating_queue">Atualizando a fila de downloads…</string>
+    <string name="reader_export_downloads_pending_count">Na fila de download: %1$d</string>
+    <string name="reader_export_download_current">%1$s · %2$d%% da etapa atual</string>
+    <string name="reader_export_downloads_failed_count">Downloads que precisam ser refeitos: %1$d</string>
+    <string name="reader_export_cancel_downloads">Cancelar downloads da seleção</string>
 </resources>

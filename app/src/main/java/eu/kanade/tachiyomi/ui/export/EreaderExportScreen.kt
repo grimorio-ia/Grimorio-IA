@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.export
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +34,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,17 +87,19 @@ internal class EreaderExportScreen(
         val requestNotifications = rememberDownloadNotificationPermission()
         val queuedDownloads by graph.downloadManager.queueState.collectAsState()
         val aiTasks by graph.aiDownloadQueue.tasks.collectAsState()
+        val aiProgress by graph.aiDownloadQueue.progress.collectAsState()
         val prefs = remember { context.getSharedPreferences("ereader_export", 0) }
         var edition by remember { mutableStateOf(initialSource) }
         var imported by remember { mutableStateOf(emptyList<Uri>()) }
         var book by remember { mutableStateOf<ExportBook?>(null) }
         var profileId by remember { mutableStateOf(prefs.getString("profile", null)) }
         var format by remember { mutableStateOf(ExportFormat.AUTO) }
+        var epubImageMode by rememberSaveable { mutableStateOf(EpubImageMode.OPTIMIZE) }
         var keepColor by remember { mutableStateOf(true) }
         var crop by remember { mutableStateOf(false) }
         var split by remember { mutableStateOf(false) }
         var webtoon by remember { mutableStateOf(false) }
-        var rtl by remember { mutableStateOf(true) }
+        var rtl by rememberSaveable { mutableStateOf(false) }
         var landscape by remember { mutableStateOf(false) }
         var panelMode by remember { mutableStateOf("OFF") }
         var includeFullPage by remember { mutableStateOf(false) }
@@ -104,11 +109,15 @@ internal class EreaderExportScreen(
         var showMissing by remember { mutableStateOf(false) }
         var aiSetup by remember { mutableStateOf<List<Chapter>>(emptyList()) }
         var refreshAvailability by remember { mutableIntStateOf(0) }
+        var downloadChanges by remember { mutableIntStateOf(0) }
+        var editingQueue by remember { mutableStateOf(false) }
         var picker by remember { mutableStateOf(false) }
         var custom by remember { mutableStateOf(false) }
         var loading by remember { mutableStateOf(false) }
         var job by remember { mutableStateOf<Job?>(null) }
         var result by remember { mutableStateOf<Pair<File, ExportFormat>?>(null) }
+        var pendingSavePath by rememberSaveable { mutableStateOf<String?>(null) }
+        var saving by remember { mutableStateOf(false) }
         var progress by remember { mutableStateOf(0 to 0) }
         var failure by remember { mutableStateOf(false) }
         var preview by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -121,6 +130,8 @@ internal class EreaderExportScreen(
             profileId?.let { id -> runCatching { NooirDeviceProfiles.forId(id) }.getOrNull() }
         }
         val resolved = profile?.let { runCatching { format.resolved(it.id) }.getOrNull() }
+        val epub = resolved?.isEpub() == true
+        val preserveEpub = epub && epubImageMode == EpubImageMode.PRESERVE
         val archiveFormats = setOf(ExportFormat.CBZ, ExportFormat.EPUB, ExportFormat.EPUB2)
         val canUseColor = profile?.grayscaleOnly == false && resolved in archiveFormats
         val options = MangaConversionOptions(
@@ -144,25 +155,43 @@ internal class EreaderExportScreen(
                 imported = files
             }
         }
-        val saveLauncher = rememberLauncherForActivityResult(
-            ActivityResultContracts.CreateDocument(result?.second?.mime ?: "application/octet-stream"),
-        ) { uri ->
-            val file = result?.first
-            if (uri != null && file != null) {
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            checkNotNull(context.contentResolver.openOutputStream(uri, "w")).use { output ->
-                                file.inputStream().use { it.copyToChecked(output, { ensureActive() }) }
+        val saveLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { activityResult ->
+                val file = pendingSavePath?.let(::File)
+                val uri = activityResult.data?.data?.takeIf { activityResult.resultCode == Activity.RESULT_OK }
+                pendingSavePath = null
+                if (uri != null && file != null) {
+                    saving = true
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                checkNotNull(context.contentResolver.openOutputStream(uri, "w")).use { output ->
+                                    file.inputStream().use { it.copyToChecked(output, { ensureActive() }) }
+                                }
                             }
+                            context.toast(saved)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            context.toast(uiError)
+                        } finally {
+                            saving = false
                         }
-                        context.toast(saved)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        context.toast(uiError)
                     }
                 }
+            }
+        fun chooseSaveLocation(file: File, exportedFormat: ExportFormat) {
+            if (pendingSavePath != null || saving) return
+            pendingSavePath = file.absolutePath
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .setType(exportedFormat.mime)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_TITLE, file.name)
+            try {
+                saveLauncher.launch(intent)
+            } catch (_: Exception) {
+                pendingSavePath = null
+                context.toast(uiError)
             }
         }
         val folderFailure = stringResource(MR.strings.reader_export_save_folder_failed)
@@ -192,11 +221,17 @@ internal class EreaderExportScreen(
         val normalQueueIds = queuedDownloads.filter { it.manga.id == mangaId }.map { it.chapter.id }
         LaunchedEffect(mangaId, edition) {
             if (mangaId != null && edition == ChapterExportSource.ORIGINAL) {
+                launch {
+                    graph.downloadManager.progressFlow().collect { item ->
+                        if (item.manga.id == mangaId) downloadChanges++
+                    }
+                }
                 graph.downloadManager.statusFlow().collect { item ->
-                    if (item.manga.id == mangaId &&
-                        (item.status == Download.State.DOWNLOADED || item.status == Download.State.ERROR)
-                    ) {
-                        refreshAvailability++
+                    if (item.manga.id == mangaId) {
+                        downloadChanges++
+                        if (item.status == Download.State.DOWNLOADED || item.status == Download.State.ERROR) {
+                            refreshAvailability++
+                        }
                     }
                 }
             }
@@ -223,7 +258,18 @@ internal class EreaderExportScreen(
             }
         }
         LaunchedEffect(
-            profileId, format, keepColor, crop, split, webtoon, rtl, landscape, panelMode, includeFullPage, dither,
+            profileId,
+            format,
+            epubImageMode,
+            keepColor,
+            crop,
+            split,
+            webtoon,
+            rtl,
+            landscape,
+            panelMode,
+            includeFullPage,
+            dither,
         ) {
             result = null
             preview = null
@@ -313,16 +359,43 @@ internal class EreaderExportScreen(
                             }
                         }
                         if (selected.missing.isNotEmpty()) {
-                            val pendingIds = if (edition == ChapterExportSource.ORIGINAL) {
-                                queuedDownloads.filter {
-                                    it.status == Download.State.QUEUE || it.status == Download.State.DOWNLOADING
-                                }.mapTo(hashSetOf()) { it.chapter.id }
+                            val missingIds =
+                                remember(selected.missing) { selected.missing.mapTo(hashSetOf()) { it.id } }
+                            val originals = remember(edition, missingIds, queuedDownloads, downloadChanges) {
+                                if (edition == ChapterExportSource.ORIGINAL) {
+                                    queuedDownloads.filter { it.chapter.id in missingIds }
+                                } else {
+                                    emptyList()
+                                }
+                            }
+                            val enhanced = if (edition == ChapterExportSource.AI) {
+                                aiTasks.filter { it.chapterId in missingIds }
                             } else {
-                                aiTasks.filter {
-                                    it.state in listOf(AiTaskState.QUEUED, AiTaskState.WAITING, AiTaskState.PAUSED)
-                                }.mapTo(hashSetOf()) { it.chapterId }
+                                emptyList()
+                            }
+                            val pendingOriginals = originals.filter {
+                                it.status == Download.State.QUEUE || it.status == Download.State.DOWNLOADING
+                            }
+                            val pendingEnhanced = enhanced.filter {
+                                it.state == AiTaskState.QUEUED || it.state == AiTaskState.WAITING ||
+                                    it.state == AiTaskState.PAUSED
+                            }
+                            val pendingIds = pendingOriginals.mapTo(hashSetOf()) { it.chapter.id }.apply {
+                                pendingEnhanced.mapTo(this) { it.chapterId }
                             }
                             val toQueue = selected.missing.filterNot { it.id in pendingIds }
+                            val failedCount = originals.count { it.status == Download.State.ERROR } +
+                                enhanced.count { it.state == AiTaskState.FAILED }
+                            val activeOriginals = pendingOriginals.filter { it.status == Download.State.DOWNLOADING }
+                            val activeEnhanced = pendingEnhanced.firstOrNull { it.id == aiProgress?.id }
+                            val enhancedProgress = aiProgress?.takeIf { activeEnhanced != null && it.total > 0 }
+                            val currentOriginal = activeOriginals.firstOrNull()
+                            val currentChapter = currentOriginal?.chapter?.name ?: activeEnhanced?.chapter
+                            val currentPercent = currentOriginal?.progress ?: enhancedProgress?.let {
+                                (100L * it.done / it.total).toInt().coerceIn(0, 100)
+                            }
+                            val partial = activeOriginals.sumOf { it.progress.coerceIn(0, 100) / 100.0 }
+                            val overallProgress = ((ready + partial) / (ready + selected.missing.size)).toFloat()
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 color = MaterialTheme.colorScheme.secondaryContainer,
@@ -333,23 +406,104 @@ internal class EreaderExportScreen(
                                         stringResource(MR.strings.reader_export_missing_count, selected.missing.size),
                                         style = MaterialTheme.typography.titleSmall,
                                     )
-                                    if (toQueue.size != selected.missing.size) {
-                                        Text(stringResource(MR.strings.reader_export_download_pending))
+                                    if (editingQueue && pendingIds.isEmpty()) {
+                                        Text(stringResource(MR.strings.reader_export_updating_queue))
+                                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                                    }
+                                    if (pendingIds.isNotEmpty()) {
+                                        Text(
+                                            stringResource(
+                                                MR.strings.reader_export_downloads_pending_count,
+                                                pendingIds.size,
+                                            ),
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                        LinearProgressIndicator(
+                                            progress = { overallProgress },
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                        )
+                                        if (currentChapter != null) {
+                                            Text(
+                                                if (currentPercent == null) {
+                                                    currentChapter
+                                                } else {
+                                                    stringResource(
+                                                        MR.strings.reader_export_download_current,
+                                                        currentChapter,
+                                                        currentPercent,
+                                                    )
+                                                },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                            )
+                                        } else if (pendingEnhanced.any { it.state == AiTaskState.WAITING }) {
+                                            Text(stringResource(MR.strings.ai_waiting_connection))
+                                        } else if (pendingEnhanced.any { it.state == AiTaskState.PAUSED }) {
+                                            Text(stringResource(MR.strings.ai_paused))
+                                        }
+                                        TextButton(
+                                            enabled = !editingQueue,
+                                            onClick = {
+                                                editingQueue = true
+                                                scope.launch {
+                                                    try {
+                                                        if (pendingOriginals.isNotEmpty()) {
+                                                            graph.downloadManager.cancelQueuedDownloads(
+                                                                pendingOriginals,
+                                                            )
+                                                        } else {
+                                                            withContext(Dispatchers.IO) {
+                                                                graph.aiDownloadQueue.cancelPending(
+                                                                    pendingEnhanced.mapTo(hashSetOf()) { it.id },
+                                                                )
+                                                            }
+                                                        }
+                                                    } catch (error: CancellationException) {
+                                                        throw error
+                                                    } catch (_: Exception) {
+                                                        context.toast(uiError)
+                                                    } finally {
+                                                        editingQueue = false
+                                                    }
+                                                }
+                                            },
+                                        ) {
+                                            Text(stringResource(MR.strings.reader_export_cancel_downloads))
+                                        }
+                                    }
+                                    if (failedCount > 0) {
+                                        Text(
+                                            stringResource(
+                                                MR.strings.reader_export_downloads_failed_count,
+                                                failedCount,
+                                            ),
+                                        )
                                     }
                                     TextButton(onClick = { showMissing = true }) {
                                         Text(stringResource(MR.strings.reader_export_show_missing))
                                     }
                                     if (toQueue.isNotEmpty() && selected.manga != null) {
                                         Button(
-                                            enabled = job == null,
+                                            enabled = job == null && !editingQueue,
                                             onClick = {
                                                 if (edition == ChapterExportSource.AI) {
                                                     aiSetup = toQueue
                                                 } else {
                                                     requestNotifications()
+                                                    editingQueue = true
                                                     scope.launch {
-                                                        graph.downloadManager.downloadChapters(selected.manga, toQueue)
-                                                        graph.downloadManager.startDownloads()
+                                                        try {
+                                                            graph.downloadManager.downloadChapters(
+                                                                selected.manga,
+                                                                toQueue,
+                                                            )
+                                                            graph.downloadManager.startDownloads()
+                                                        } catch (error: CancellationException) {
+                                                            throw error
+                                                        } catch (_: Exception) {
+                                                            context.toast(uiError)
+                                                        } finally {
+                                                            editingQueue = false
+                                                        }
                                                     }
                                                 }
                                             },
@@ -450,6 +604,13 @@ internal class EreaderExportScreen(
                     }
                 }
                 item {
+                    if (epub) {
+                        EpubQualityOptions(epubImageMode, job == null) { epubImageMode = it }
+                    }
+                    if (preserveEpub) {
+                        ExportToggle(stringResource(MR.strings.reader_export_rtl), rtl, job == null) { rtl = it }
+                        return@item
+                    }
                     FilterChip(
                         selected = advanced,
                         onClick = { advanced = !advanced },
@@ -526,6 +687,7 @@ internal class EreaderExportScreen(
                                             profile.id,
                                             selectedFormat,
                                             options,
+                                            epubImageMode,
                                         )
                                     } catch (e: CancellationException) {
                                         throw e
@@ -539,9 +701,11 @@ internal class EreaderExportScreen(
                         ) { Text(stringResource(MR.strings.reader_export_preview)) }
                         Button(
                             enabled = input?.chapters?.isNotEmpty() == true &&
-                                (input.missing.isEmpty() || allowPartial) && resolved != null,
+                                (input.missing.isEmpty() || allowPartial) && resolved != null &&
+                                !saving && pendingSavePath == null,
                             onClick = {
                                 val selectedBook = checkNotNull(input)
+                                val exportedFormat = checkNotNull(resolved)
                                 failure = false
                                 result = null
                                 progress = 0 to 0
@@ -553,8 +717,10 @@ internal class EreaderExportScreen(
                                             profile.id,
                                             format,
                                             options,
+                                            epubImageMode,
                                         ) { current, total -> progress = current to total }
-                                        result = file to checkNotNull(resolved)
+                                        result = file to exportedFormat
+                                        chooseSaveLocation(file, exportedFormat)
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (_: Exception) {
@@ -569,7 +735,10 @@ internal class EreaderExportScreen(
                     result?.let { (file, exportedFormat) ->
                         Text(file.name)
                         Row {
-                            Button(onClick = { saveLauncher.launch(file.name) }) {
+                            Button(
+                                enabled = !saving && pendingSavePath == null,
+                                onClick = { chooseSaveLocation(file, exportedFormat) },
+                            ) {
                                 Text(stringResource(MR.strings.action_save))
                             }
                             TextButton(onClick = {
@@ -593,12 +762,23 @@ internal class EreaderExportScreen(
                     aiSetup = emptyList()
                     if (manga != null) {
                         requestNotifications()
-                        scope.launch(Dispatchers.IO) {
-                            val ids = selected.mapTo(hashSetOf()) { it.id }
-                            graph.aiDownloadQueue.tasks.value.filter {
-                                it.chapterId in ids && it.state == AiTaskState.FAILED
-                            }.forEach { graph.aiDownloadQueue.remove(it.id) }
-                            graph.aiDownloadQueue.enqueue(manga, selected, settings)
+                        editingQueue = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    val ids = selected.mapTo(hashSetOf()) { it.id }
+                                    graph.aiDownloadQueue.tasks.value.filter {
+                                        it.chapterId in ids && it.state == AiTaskState.FAILED
+                                    }.forEach { graph.aiDownloadQueue.remove(it.id) }
+                                    graph.aiDownloadQueue.enqueue(manga, selected, settings)
+                                }
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                context.toast(uiError)
+                            } finally {
+                                editingQueue = false
+                            }
                         }
                     }
                 },
@@ -712,6 +892,42 @@ internal class EreaderExportScreen(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun EpubQualityOptions(mode: EpubImageMode, enabled: Boolean, onChange: (EpubImageMode) -> Unit) {
+    Column(Modifier.padding(bottom = 8.dp)) {
+        Text(stringResource(MR.strings.reader_export_epub_quality), style = MaterialTheme.typography.titleSmall)
+        EpubImageMode.entries.forEach { choice ->
+            FilterChip(
+                enabled = enabled,
+                selected = mode == choice,
+                onClick = { onChange(choice) },
+                label = {
+                    Text(
+                        stringResource(
+                            if (choice == EpubImageMode.OPTIMIZE) {
+                                MR.strings.reader_export_epub_optimize
+                            } else {
+                                MR.strings.reader_export_epub_preserve
+                            },
+                        ),
+                    )
+                },
+            )
+        }
+        Text(
+            stringResource(
+                if (mode == EpubImageMode.OPTIMIZE) {
+                    MR.strings.reader_export_epub_optimize_summary
+                } else {
+                    MR.strings.reader_export_epub_preserve_summary
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

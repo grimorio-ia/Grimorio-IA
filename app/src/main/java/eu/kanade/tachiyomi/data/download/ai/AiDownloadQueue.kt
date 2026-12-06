@@ -92,6 +92,11 @@ class AiDownloadQueue internal constructor(private val context: Context) {
         AiDownloadWorker.schedule(context)
     }
 
+    internal fun cancelPending(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        update { tasks -> tasks.filterNot { it.id in ids && it.state != AiTaskState.COMPLETE } }
+    }
+
     internal fun removeChapters(chapterIds: Set<Long>) = update { tasks ->
         tasks.filterNot { it.chapterId in chapterIds }
     }

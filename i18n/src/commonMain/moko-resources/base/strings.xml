@@ -1329,4 +1329,14 @@
     <string name="reader_export_show_missing">View missing chapters</string>
     <string name="reader_export_download_pending">Downloads in progress</string>
     <string name="reader_export_save_folder_failed">Could not save all chapters to the selected folder.</string>
+    <string name="reader_export_epub_quality">EPUB image quality</string>
+    <string name="reader_export_epub_optimize">Optimize for device</string>
+    <string name="reader_export_epub_preserve">Keep saved resolution</string>
+    <string name="reader_export_epub_optimize_summary">Fits pages to the selected display. Uses an area filter for enhanced images.</string>
+    <string name="reader_export_epub_preserve_summary">Keeps the dimensions and colors of the saved pages. The EPUB may be larger.</string>
+    <string name="reader_export_updating_queue">Updating the download queue…</string>
+    <string name="reader_export_downloads_pending_count">In the download queue: %1$d</string>
+    <string name="reader_export_download_current">%1$s · %2$d%% of the current step</string>
+    <string name="reader_export_downloads_failed_count">Downloads that need retrying: %1$d</string>
+    <string name="reader_export_cancel_downloads">Cancel selected downloads</string>
 </resources>

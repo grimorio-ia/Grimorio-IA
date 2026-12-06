@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Matches the Default dark theme background in TachiyomiColorScheme. -->
-    <color name="splash">#1B1B1F</color>
+    <color name="splash">#101014</color>
 
     <color name="accent_blue">#0058A0</color>
     <color name="icon_background">#FAFAFA</color>

@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
 import android.provider.OpenableColumns
+import dev.nooir.bridge.ArchivePage
 import dev.nooir.bridge.GrayscaleConverter
 import dev.nooir.bridge.GrayscalePng
 import dev.nooir.bridge.NaturalPageOrder
@@ -29,6 +30,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipFile
+import kotlin.sequences.SequenceScope
 
 /** Android SAF image/CBZ import adapter. For direct Mihon integration, replace [inputUris]
  * with Mihon's downloaded chapter page streams; no change to the XTC writer is needed.
@@ -56,95 +58,96 @@ class AndroidPageSource(
         fixedFramebuffer: Boolean = true,
         diagnostics: PanelDiagnosticArchive? = null,
         chapterOrdinal: Int = 1,
-    ): Sequence<QuantizedPage> = sequence {
+        qualityDownscale: Boolean = false,
+    ): Sequence<QuantizedPage> = renderedPages(
+        inputUris, width, height, depth, options, fixedFramebuffer, diagnostics, chapterOrdinal, qualityDownscale,
+    )
+
+    private fun renderedPages(
+        inputUris: List<Uri>,
+        width: Int,
+        height: Int,
+        depth: Int,
+        options: MangaConversionOptions,
+        fixedFramebuffer: Boolean,
+        diagnostics: PanelDiagnosticArchive? = null,
+        chapterOrdinal: Int = 1,
+        qualityDownscale: Boolean = false,
+        previewFrames: Int? = null,
+    ): Sequence<QuantizedPage> = sourcePages(inputUris, previewFrames != null) { filename, index, open ->
+        val pageOptions = optionsForFile(filename, options).let {
+            if (index == 0 && options.keepChapterFirstPageWhole) {
+                it.copy(panelMode = "OFF", splitSpreads = false, cropWhiteMargins = false, layout = "PAGED")
+            } else {
+                it
+            }
+        }
+        val image = decode(open)
+        try {
+            for (page in render(
+                image, width, height, depth, pageOptions, fixedFramebuffer, diagnostics, chapterOrdinal, index, open,
+                qualityDownscale, previewFrames,
+            )) {
+                yield(page)
+            }
+        } finally {
+            image.recycle()
+        }
+    }
+
+    internal fun preservedPages(inputUris: List<Uri>, chapter: String): Sequence<ArchivePage> =
+        sourcePages(inputUris) { _, _, open ->
+            yield(preservedEpubPage(chapter, open, checkActive))
+        }
+
+    internal fun previewPreservedPage(sourceUri: Uri): Bitmap =
+        sourcePages<Bitmap>(listOf(sourceUri), firstOnly = true) { _, _, open ->
+            yield(decode(open))
+        }.toList().single()
+
+    private fun <T> sourcePages(
+        inputUris: List<Uri>,
+        firstOnly: Boolean = false,
+        readPage: suspend SequenceScope<T>.(String, Int, () -> InputStream) -> Unit,
+    ): Sequence<T> = sequence {
         var sourceIndex = 0
         for (uri in inputUris.sortedWith { a, b -> NaturalPageOrder.compare(name(a), name(b)) }) {
             checkActive()
-            if (name(uri).endsWith(".cbz", true) || name(uri).endsWith(".zip", true)) {
-                val temp = File.createTempFile("nooir-cbz-", ".zip", workspace)
-                try {
-                    resolver.openInputStream(uri)?.use { input ->
-                        temp.outputStream().use { output ->
-                            input.copyToChecked(
-                                output,
-                                checkActive,
-                                2L * 1024 * 1024 * 1024,
-                            )
-                        }
-                    } ?: error("Could not open $uri")
-                    ZipFile(temp).use { zip ->
-                        val entries = zip.entries().asSequence()
-                            .filter { !it.isDirectory && imageExtension(it.name) }
-                            .sortedWith { a, b -> NaturalPageOrder.compare(a.name, b.name) }
-                            .toList()
-                        require(entries.size <= 10_000) { "Too many pages in the archive" }
-                        for (entry in entries) {
-                            checkActive()
-                            require(entry.size in 1L..(128L * 1024 * 1024)) { "Archive image exceeds the size limit" }
-                            // Two independent streams: first checks dimensions, second decodes.
-                            val image = decode({ zip.getInputStream(entry) })
-                            val pageOptions = optionsForFile(entry.name, options).let {
-                                if (sourceIndex == 0 && options.keepChapterFirstPageWhole) {
-                                    it.copy(
-                                        panelMode = "OFF",
-                                        splitSpreads = false,
-                                        cropWhiteMargins = false,
-                                        layout = "PAGED",
-                                    )
-                                } else {
-                                    it
-                                }
-                            }
-                            sourceIndex++
-                            try {
-                                for (page in render(
-                                    image, width, height, depth, pageOptions,
-                                    fixedFramebuffer, diagnostics, chapterOrdinal, sourceIndex - 1,
-                                    { zip.getInputStream(entry) },
-                                )) {
-                                    yield(page)
-                                }
-                            } finally {
-                                image.recycle()
-                            }
-                        }
-                    }
-                } finally {
-                    temp.delete()
-                }
-            } else {
-                val image = decode({ resolver.openInputStream(uri) ?: error("Cannot open $uri") })
-                val pageOptions = optionsForFile(name(uri), options).let {
-                    if (sourceIndex == 0 && options.keepChapterFirstPageWhole) {
-                        it.copy(panelMode = "OFF", splitSpreads = false, cropWhiteMargins = false, layout = "PAGED")
-                    } else {
-                        it
+            val filename = name(uri)
+            val open = { resolver.openInputStream(uri) ?: error("Cannot open $uri") }
+            if (!filename.endsWith(".cbz", true) && !filename.endsWith(".zip", true)) {
+                readPage(filename, sourceIndex++, open)
+                if (firstOnly) return@sequence
+                continue
+            }
+
+            val temp = File.createTempFile("nooir-cbz-", ".zip", workspace)
+            try {
+                open().use { input ->
+                    temp.outputStream().use { output ->
+                        input.copyToChecked(output, checkActive, 2L * 1024 * 1024 * 1024)
                     }
                 }
-                sourceIndex++
-                try {
-                    for (page in render(
-                        image, width, height, depth, pageOptions,
-                        fixedFramebuffer, diagnostics, chapterOrdinal, sourceIndex - 1,
-                        { resolver.openInputStream(uri) ?: error("Cannot reopen source image") },
-                    )) {
-                        yield(page)
+                ZipFile(temp).use { zip ->
+                    val entries = zip.entries().asSequence()
+                        .filter { !it.isDirectory && imageExtension(it.name) }
+                        .sortedWith { a, b -> NaturalPageOrder.compare(a.name, b.name) }
+                        .toList()
+                    require(entries.size <= 10_000) { "Too many pages in the archive" }
+                    for (entry in entries) {
+                        checkActive()
+                        require(entry.size in 1L..(128L * 1024 * 1024)) { "Archive image exceeds the size limit" }
+                        readPage(entry.name, sourceIndex++) { zip.getInputStream(entry) }
+                        if (firstOnly) return@sequence
                     }
-                } finally {
-                    image.recycle()
                 }
+            } finally {
+                temp.delete()
             }
         }
     }
 
-    /**
-     * Preview the first source image using exactly the export rendering pipeline.
-     * Materialize only the requested frames, never the whole chapter.
-     * Call from a background dispatcher; decoding and quantization are blocking.
-     *
-     * The caller owns source selection (downloaded chapter or online cache).
-     * A CBZ source uses its first archive image in natural reading order.
-     */
+    /** Preview a limited number of output frames from the first source page. */
     fun previewFirstPage(
         sourceUri: Uri,
         width: Int,
@@ -153,10 +156,19 @@ class AndroidPageSource(
         options: MangaConversionOptions = MangaConversionOptions(),
         fixedFramebuffer: Boolean = true,
         maxFrames: Int = 24,
+        qualityDownscale: Boolean = false,
     ): List<QuantizedPage> {
         require(maxFrames in 1..64) { "Preview frame limit must be 1..64" }
-        return pages(listOf(sourceUri), width, height, depth, options, fixedFramebuffer)
-            .take(maxFrames).toList()
+        return renderedPages(
+            listOf(sourceUri),
+            width,
+            height,
+            depth,
+            options,
+            fixedFramebuffer,
+            qualityDownscale = qualityDownscale,
+            previewFrames = maxFrames,
+        ).toList()
     }
 
     private fun optionsForFile(filename: String, options: MangaConversionOptions): MangaConversionOptions {
@@ -468,6 +480,8 @@ class AndroidPageSource(
         chapterOrdinal: Int = 1,
         sourceIndex: Int = 0,
         rawInput: (() -> InputStream)? = null,
+        qualityDownscale: Boolean = false,
+        maxFrames: Int? = null,
     ): Sequence<QuantizedPage> = sequence {
         val debug = diagnostics?.beginPage(chapterOrdinal, sourceIndex, src)
         val auto = options.panelMode != "OFF" && options.orientation == "AUTO_FIT"
@@ -675,7 +689,7 @@ class AndroidPageSource(
         // ZIP failures never change the actual e-reader conversion.
         debug?.finish(src, options, framedSlices, outputSlices, rawInput)
         // Render one frame at a time, with per-panel orientation only in Auto Fit.
-        for ((sliceIndex, slice) in outputSlices.withIndex()) {
+        for ((sliceIndex, slice) in outputSlices.take(maxFrames ?: outputSlices.size).withIndex()) {
             val isOverview = options.showFullPageBeforeSplits && framedSlices.size > 1 && sliceIndex == 0
             val initial = slice.region
             val landscape = if (isOverview) {
@@ -726,7 +740,22 @@ class AndroidPageSource(
                 }
                 val l = (viewWidth - dw) / 2
                 val t = (viewHeight - dh) / 2
-                canvas.drawBitmap(src, r, Rect(l, t, l + dw, t + dh), Paint(Paint.FILTER_BITMAP_FLAG))
+                val resized = if (qualityDownscale && rawInput != null) {
+                    resizeEpubRegion(rawInput, src, r, dw, dh, checkActive)
+                } else {
+                    null
+                }
+                try {
+                    val target = Rect(l, t, l + dw, t + dh)
+                    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+                    if (resized == null) {
+                        canvas.drawBitmap(src, r, target, paint)
+                    } else {
+                        canvas.drawBitmap(resized, null, target, paint)
+                    }
+                } finally {
+                    resized?.recycle()
+                }
                 if (needsRotation) canvas.restore()
                 val rgb = IntArray(frameWidth * frameHeight)
                 rendered.getPixels(rgb, 0, frameWidth, 0, 0, frameWidth, frameHeight)
