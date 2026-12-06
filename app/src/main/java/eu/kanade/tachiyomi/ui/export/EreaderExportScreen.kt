@@ -94,6 +94,7 @@ internal class EreaderExportScreen(
         var book by remember { mutableStateOf<ExportBook?>(null) }
         var profileId by remember { mutableStateOf(prefs.getString("profile", null)) }
         var format by remember { mutableStateOf(ExportFormat.AUTO) }
+        var preservedFormat by rememberSaveable { mutableStateOf(ExportFormat.EPUB) }
         var epubImageMode by rememberSaveable { mutableStateOf(EpubImageMode.OPTIMIZE) }
         var keepColor by remember { mutableStateOf(true) }
         var crop by remember { mutableStateOf(false) }
@@ -129,9 +130,13 @@ internal class EreaderExportScreen(
         val profile = remember(profileId) {
             profileId?.let { id -> runCatching { NooirDeviceProfiles.forId(id) }.getOrNull() }
         }
-        val resolved = profile?.let { runCatching { format.resolved(it.id) }.getOrNull() }
-        val epub = resolved?.isEpub() == true
-        val preserveEpub = epub && epubImageMode == EpubImageMode.PRESERVE
+        val preserveEpub = epubImageMode == EpubImageMode.PRESERVE
+        val targetProfileId = if (preserveEpub) null else profile?.id
+        val resolved = if (preserveEpub) {
+            preservedFormat
+        } else {
+            profile?.let { runCatching { format.resolved(it.id) }.getOrNull() }
+        }
         val archiveFormats = setOf(ExportFormat.CBZ, ExportFormat.EPUB, ExportFormat.EPUB2)
         val canUseColor = profile?.grayscaleOnly == false && resolved in archiveFormats
         val options = MangaConversionOptions(
@@ -260,6 +265,7 @@ internal class EreaderExportScreen(
         LaunchedEffect(
             profileId,
             format,
+            preservedFormat,
             epubImageMode,
             keepColor,
             crop,
@@ -548,65 +554,84 @@ internal class EreaderExportScreen(
                     return@LazyColumn
                 }
                 item {
-                    Text(
-                        stringResource(MR.strings.reader_export_device_details),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    TextButton(onClick = { picker = true }, enabled = job == null) {
-                        Text(profile?.name ?: stringResource(MR.strings.reader_export_device))
-                    }
-                    profile ?: return@item
-                    Text(stringResource(MR.strings.reader_export_dimensions, profile.width, profile.height))
-                    resolved?.let { Text(exportFormatLabel(it), style = MaterialTheme.typography.labelLarge) }
-                    val colorWidth = profile.colorWidth
-                    val colorHeight = profile.colorHeight
-                    if (colorWidth != null && colorHeight != null) {
-                        Text(stringResource(MR.strings.reader_export_effective_color, colorWidth, colorHeight))
-                    }
-                    val hardware = NooirDeviceProfiles.stockId(profile.id)
-                    if (NooirDeviceProfiles.supportsFirmwareChoice(hardware)) {
-                        ExportToggle(
-                            text = "CrossPoint",
-                            checked = NooirDeviceProfiles.isCrossPoint(profile.id),
-                            enabled = job == null,
-                        ) { checked ->
-                            choose(if (checked) NooirDeviceProfiles.crossPointId(hardware) else hardware)
-                        }
+                    ExportModeOptions(epubImageMode, job == null) { mode ->
+                        epubImageMode = mode
+                        if (mode == EpubImageMode.OPTIMIZE && profile == null) picker = true
                     }
                 }
-                if (profile == null) {
-                    if (failure) item { Text(uiError) }
-                    return@LazyColumn
-                }
-                item {
-                    Text(stringResource(MR.strings.ai_format))
-                    Row {
-                        TextButton(enabled = job == null, onClick = { format = ExportFormat.AUTO }) {
-                            Text(exportFormatLabel(format))
+                if (preserveEpub) {
+                    item {
+                        Text(stringResource(MR.strings.ai_format))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(ExportFormat.EPUB, ExportFormat.EPUB2).forEach { choice ->
+                                FilterChip(
+                                    enabled = job == null,
+                                    selected = choice == preservedFormat,
+                                    onClick = { preservedFormat = choice },
+                                    label = { Text(exportFormatLabel(choice)) },
+                                )
+                            }
                         }
-                        if (format != ExportFormat.AUTO && resolved != null) Text(resolved.extension.uppercase())
                     }
-                    Column {
-                        ExportFormat.entries.filter {
-                            it != ExportFormat.AUTO && profile.accepts(it)
-                        }.chunked(3).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                row.forEach { option ->
-                                    FilterChip(
-                                        enabled = job == null,
-                                        selected = option == format,
-                                        onClick = { format = option },
-                                        label = { Text(exportFormatLabel(option)) },
-                                    )
+                } else {
+                    item {
+                        Text(
+                            stringResource(MR.strings.reader_export_device_details),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        TextButton(onClick = { picker = true }, enabled = job == null) {
+                            Text(profile?.name ?: stringResource(MR.strings.reader_export_device))
+                        }
+                        profile ?: return@item
+                        Text(stringResource(MR.strings.reader_export_dimensions, profile.width, profile.height))
+                        resolved?.let { Text(exportFormatLabel(it), style = MaterialTheme.typography.labelLarge) }
+                        val colorWidth = profile.colorWidth
+                        val colorHeight = profile.colorHeight
+                        if (colorWidth != null && colorHeight != null) {
+                            Text(stringResource(MR.strings.reader_export_effective_color, colorWidth, colorHeight))
+                        }
+                        val hardware = NooirDeviceProfiles.stockId(profile.id)
+                        if (NooirDeviceProfiles.supportsFirmwareChoice(hardware)) {
+                            ExportToggle(
+                                text = "CrossPoint",
+                                checked = NooirDeviceProfiles.isCrossPoint(profile.id),
+                                enabled = job == null,
+                            ) { checked ->
+                                choose(if (checked) NooirDeviceProfiles.crossPointId(hardware) else hardware)
+                            }
+                        }
+                    }
+                    if (profile == null) {
+                        if (failure) item { Text(uiError) }
+                        return@LazyColumn
+                    }
+                    item {
+                        Text(stringResource(MR.strings.ai_format))
+                        Row {
+                            TextButton(enabled = job == null, onClick = { format = ExportFormat.AUTO }) {
+                                Text(exportFormatLabel(format))
+                            }
+                            if (format != ExportFormat.AUTO && resolved != null) Text(resolved.extension.uppercase())
+                        }
+                        Column {
+                            ExportFormat.entries.filter {
+                                it != ExportFormat.AUTO && profile.accepts(it)
+                            }.chunked(3).forEach { row ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { option ->
+                                        FilterChip(
+                                            enabled = job == null,
+                                            selected = option == format,
+                                            onClick = { format = option },
+                                            label = { Text(exportFormatLabel(option)) },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 item {
-                    if (epub) {
-                        EpubQualityOptions(epubImageMode, job == null) { epubImageMode = it }
-                    }
                     if (preserveEpub) {
                         ExportToggle(stringResource(MR.strings.reader_export_rtl), rtl, job == null) { rtl = it }
                         return@item
@@ -684,7 +709,7 @@ internal class EreaderExportScreen(
                                         preview = previewEreaderExport(
                                             context,
                                             selectedBook,
-                                            profile.id,
+                                            targetProfileId,
                                             selectedFormat,
                                             options,
                                             epubImageMode,
@@ -714,8 +739,8 @@ internal class EreaderExportScreen(
                                         val file = createEreaderExport(
                                             context,
                                             selectedBook,
-                                            profile.id,
-                                            format,
+                                            targetProfileId,
+                                            exportedFormat,
                                             options,
                                             epubImageMode,
                                         ) { current, total -> progress = current to total }
@@ -896,10 +921,10 @@ internal class EreaderExportScreen(
 }
 
 @Composable
-private fun EpubQualityOptions(mode: EpubImageMode, enabled: Boolean, onChange: (EpubImageMode) -> Unit) {
-    Column(Modifier.padding(bottom = 8.dp)) {
-        Text(stringResource(MR.strings.reader_export_epub_quality), style = MaterialTheme.typography.titleSmall)
-        EpubImageMode.entries.forEach { choice ->
+private fun ExportModeOptions(mode: EpubImageMode, enabled: Boolean, onChange: (EpubImageMode) -> Unit) {
+    Column {
+        Text(stringResource(MR.strings.reader_export_mode), style = MaterialTheme.typography.titleMedium)
+        listOf(EpubImageMode.PRESERVE, EpubImageMode.OPTIMIZE).forEach { choice ->
             FilterChip(
                 enabled = enabled,
                 selected = mode == choice,

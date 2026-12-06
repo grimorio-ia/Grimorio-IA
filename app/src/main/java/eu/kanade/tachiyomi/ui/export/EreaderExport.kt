@@ -340,12 +340,11 @@ private suspend fun inspectComicArchive(context: Context, uri: Uri): ImportedCom
 internal suspend fun previewEreaderExport(
     context: Context,
     book: ExportBook,
-    profileId: String,
+    profileId: String?,
     format: ExportFormat,
     options: MangaConversionOptions,
     epubImageMode: EpubImageMode,
 ): android.graphics.Bitmap = withContext(Dispatchers.IO) {
-    val profile = NooirDeviceProfiles.forId(profileId)
     val temporary = freshExportFile(context, "preview", "png").parentFile!!
     try {
         val fixed = format == ExportFormat.XTC || format == ExportFormat.XTCH
@@ -353,9 +352,11 @@ internal suspend fun previewEreaderExport(
         val reader = AndroidPageSource(context, temporary) { ensureActive() }
         val chapter = book.chapters.first()
         val uri = chapter.files.first()
-        if (format.isEpub() && epubImageMode == EpubImageMode.PRESERVE) {
+        if (epubImageMode == EpubImageMode.PRESERVE) {
+            require(format.isEpub())
             return@withContext reader.previewPreservedPage(uri)
         }
+        val profile = NooirDeviceProfiles.forId(requireNotNull(profileId))
         val page = reader.previewFirstPage(
             uri,
             profile.width,
@@ -388,19 +389,24 @@ internal fun safeExportTitle(title: String): String = title.map { char ->
 internal suspend fun createEreaderExport(
     context: Context,
     book: ExportBook,
-    profileId: String,
+    profileId: String?,
     choice: ExportFormat,
     options: MangaConversionOptions,
     epubImageMode: EpubImageMode,
     onChapter: (Int, Int) -> Unit,
 ): File = withContext(Dispatchers.IO) {
-    val profile = NooirDeviceProfiles.forId(profileId)
-    val format = choice.resolved(profileId)
+    val preserve = epubImageMode == EpubImageMode.PRESERVE
+    val profile = if (preserve) null else NooirDeviceProfiles.forId(requireNotNull(profileId))
+    val format = if (preserve) {
+        require(choice.isEpub())
+        choice
+    } else {
+        choice.resolved(requireNotNull(profile).id)
+    }
     val output = freshExportFile(context, book.metadata.title, format.extension)
     val workspace = checkNotNull(output.parentFile)
     val reader = AndroidPageSource(context, workspace) { ensureActive() }
     val xtc = format == ExportFormat.XTC || format == ExportFormat.XTCH
-    val preserve = format.isEpub() && epubImageMode == EpubImageMode.PRESERVE
     val depth = if (format == ExportFormat.XTC) 1 else 2
     val direction = if (options.rightToLeft) ReadingDirection.RIGHT_TO_LEFT else ReadingDirection.LEFT_TO_RIGHT
     val metadata = book.metadata.copy(direction = direction)
@@ -409,12 +415,13 @@ internal suspend fun createEreaderExport(
     try {
         output.outputStream().buffered().use { stream ->
             if (xtc) {
+                val target = requireNotNull(profile)
                 val pages = sequence {
                     book.chapters.forEachIndexed { index, chapter ->
                         ensureActive()
                         onChapter(index + 1, book.chapters.size)
                         val first = pageCount
-                        for (page in reader.pages(chapter.files, profile.width, profile.height, depth, options, true)) {
+                        for (page in reader.pages(chapter.files, target.width, target.height, depth, options, true)) {
                             pageCount++
                             yield(page)
                         }
@@ -443,10 +450,11 @@ internal suspend fun createEreaderExport(
                             }
                             return@forEachIndexed
                         }
+                        val target = requireNotNull(profile)
                         for (page in reader.pages(
                             chapter.files,
-                            profile.width,
-                            profile.height,
+                            target.width,
+                            target.height,
                             depth,
                             options.copy(archiveGrayscale = !options.epubColor),
                             false,
