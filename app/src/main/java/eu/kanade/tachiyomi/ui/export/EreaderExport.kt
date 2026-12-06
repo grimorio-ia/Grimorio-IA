@@ -16,6 +16,7 @@ import dev.nooir.bridge.GrayscalePng
 import dev.nooir.bridge.NaturalPageOrder
 import dev.nooir.bridge.NooirDeviceProfiles
 import dev.nooir.bridge.ReadingDirection
+import dev.nooir.bridge.SharpeningLevel
 import dev.nooir.bridge.XtcCodec
 import dev.nooir.bridge.XtcFormat
 import dev.nooir.mangabridge.AndroidPageSource
@@ -364,7 +365,7 @@ internal suspend fun previewEreaderExport(
             depth,
             options.copy(
                 archiveGrayscale = !fixed && !options.epubColor,
-                lightSharpen = options.lightSharpen && format.isEpub(),
+                sharpeningLevel = if (format.isEpub()) options.sharpeningLevel else SharpeningLevel.OFF,
             ),
             fixed,
             maxFrames = 1,
@@ -410,7 +411,7 @@ internal suspend fun createEreaderExport(
     val workspace = checkNotNull(output.parentFile)
     val reader = AndroidPageSource(context, workspace) { ensureActive() }
     val xtc = format == ExportFormat.XTC || format == ExportFormat.XTCH
-    val renderOptions = options.copy(lightSharpen = options.lightSharpen && format.isEpub())
+    val renderOptions = if (format.isEpub()) options else options.copy(sharpeningLevel = SharpeningLevel.OFF)
     val depth = if (format == ExportFormat.XTC) 1 else 2
     val direction = if (options.rightToLeft) ReadingDirection.RIGHT_TO_LEFT else ReadingDirection.LEFT_TO_RIGHT
     val metadata = book.metadata.copy(direction = direction)

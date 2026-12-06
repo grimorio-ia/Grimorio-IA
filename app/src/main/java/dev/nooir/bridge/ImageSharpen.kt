@@ -2,13 +2,21 @@ package dev.nooir.bridge
 
 import kotlin.math.abs
 
-internal object LightSharpen {
-    private const val NOISE_THRESHOLD = 4
-    private const val MAX_ADJUSTMENT = 12
+enum class SharpeningLevel(internal val strength: Int, internal val maxAdjustment: Int) {
+    OFF(0, 0),
+    LIGHT(1, 12),
+    MEDIUM(2, 22),
+    STRONG(3, 32),
+}
 
-    fun apply(pixels: IntArray, width: Int, height: Int, checkActive: () -> Unit) {
+internal object ImageSharpen {
+    private const val NOISE_THRESHOLD = 4
+
+    fun apply(pixels: IntArray, width: Int, height: Int, level: SharpeningLevel, checkActive: () -> Unit) {
         require(width > 0 && height > 0 && width.toLong() * height == pixels.size.toLong())
-        if (width < 3 || height < 3) return
+        if (level == SharpeningLevel.OFF || width < 3 || height < 3) return
+        val strength = level.strength
+        val limit = level.maxAdjustment
 
         // Keep the original luminance of three rows while updating RGB in place.
         var previous = IntArray(width)
@@ -31,7 +39,7 @@ internal object LightSharpen {
                 val green = (pixel ushr 8) and 0xFF
                 val blue = pixel and 0xFF
                 // A shared adjustment keeps channel differences intact, even near saturation.
-                val change = (difference / 3).coerceIn(-MAX_ADJUSTMENT, MAX_ADJUSTMENT)
+                val change = (difference * strength / 3).coerceIn(-limit, limit)
                     .coerceIn(-minOf(red, green, blue), 255 - maxOf(red, green, blue))
                 pixels[index] = (pixel and 0xFF000000.toInt()) or
                     ((red + change) shl 16) or ((green + change) shl 8) or (blue + change)

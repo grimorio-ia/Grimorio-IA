@@ -1,5 +1,7 @@
 package dev.nooir.mangabridge
 
+import dev.nooir.bridge.SharpeningLevel
+
 /**
  * Platform-neutral MangaNooir conversion settings and backwards-compatible job token.
  * Keep this shared between Android and Windows; Android preferences and Compose UI
@@ -32,7 +34,7 @@ data class MangaConversionOptions(
     val contextPeekPercent: Int = 0, // 0 off; optional 1..8% adjacent verified panel
     val enlargeOversizedSplits: Boolean = true,
     val minimumScreenFillPercent: Int = 50, // 25..80, separate from overlap band
-    val lightSharpen: Boolean = false,
+    val sharpeningLevel: SharpeningLevel = SharpeningLevel.OFF,
 ) {
     fun token() = listOf(
         preset, layout, cropWhiteMargins, splitSpreads, rightToLeft,
@@ -41,7 +43,11 @@ data class MangaConversionOptions(
         allowMissingCover, skipUnavailableChapters, panelMode, showFullPageBeforeSplits, keepChapterFirstPageWhole,
         panelDiagnostics, renderAlgorithm, contextPeekPercent.coerceIn(0, 8), enlargeOversizedSplits,
         minimumScreenFillPercent.coerceIn(25, 80),
-    ).joinToString("|") + if (lightSharpen) "|true" else ""
+    ).joinToString("|") + when (sharpeningLevel) {
+        SharpeningLevel.OFF -> ""
+        SharpeningLevel.LIGHT -> "|true" // Retain the original token for light sharpening.
+        else -> "|${sharpeningLevel.name}"
+    }
 
     companion object {
         fun preset(name: String): MangaConversionOptions = when (name) {
@@ -113,7 +119,10 @@ data class MangaConversionOptions(
                 contextPeekPercent = (v.getOrNull(21)?.toIntOrNull() ?: 0).coerceIn(0, 8),
                 enlargeOversizedSplits = v.getOrNull(22)?.toBooleanStrictOrNull() ?: true,
                 minimumScreenFillPercent = (v.getOrNull(23)?.toIntOrNull() ?: 50).coerceIn(25, 80),
-                lightSharpen = v.getOrNull(24)?.toBooleanStrictOrNull() ?: false,
+                sharpeningLevel = when (val savedLevel = v.getOrNull(24)) {
+                    "true" -> SharpeningLevel.LIGHT
+                    else -> SharpeningLevel.entries.find { it.name == savedLevel } ?: SharpeningLevel.OFF
+                },
             )
         }
     }

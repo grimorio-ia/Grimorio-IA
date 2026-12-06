@@ -1334,7 +1334,12 @@
     <string name="reader_export_epub_preserve">Keep saved resolution</string>
     <string name="reader_export_epub_optimize_summary">Fits pages to the selected display. Uses an area filter for enhanced images.</string>
     <string name="reader_export_epub_preserve_summary">Creates an EPUB with the saved dimensions and colors of the pages.</string>
-    <string name="reader_export_light_sharpen">Light sharpening</string>
+    <string name="reader_export_sharpening">Sharpening</string>
+    <string name="reader_export_sharpening_off">Off</string>
+    <string name="reader_export_sharpening_light">Light</string>
+    <string name="reader_export_sharpening_medium">Medium</string>
+    <string name="reader_export_sharpening_strong">Strong</string>
+    <string name="reader_export_sharpening_time">Sharpening may increase the time it takes to generate the EPUB.</string>
     <string name="reader_export_updating_queue">Updating the download queue…</string>
     <string name="reader_export_downloads_pending_count">In the download queue: %1$d</string>
     <string name="reader_export_download_current">%1$s · %2$d%% of the current step</string>

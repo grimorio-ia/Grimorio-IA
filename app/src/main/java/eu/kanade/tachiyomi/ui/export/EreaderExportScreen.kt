@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -45,6 +47,7 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.nooir.bridge.ExportFormat
 import dev.nooir.bridge.NooirDeviceProfiles
+import dev.nooir.bridge.SharpeningLevel
 import dev.nooir.mangabridge.MangaConversionOptions
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.manga.components.MangaCover
@@ -96,7 +99,6 @@ internal class EreaderExportScreen(
         var format by remember { mutableStateOf(ExportFormat.AUTO) }
         var preservedFormat by rememberSaveable { mutableStateOf(ExportFormat.EPUB) }
         var epubImageMode by rememberSaveable { mutableStateOf(EpubImageMode.OPTIMIZE) }
-        var lightSharpen by rememberSaveable { mutableStateOf(false) }
         var keepColor by remember { mutableStateOf(true) }
         var crop by remember { mutableStateOf(false) }
         var split by remember { mutableStateOf(false) }
@@ -106,6 +108,7 @@ internal class EreaderExportScreen(
         var panelMode by remember { mutableStateOf("OFF") }
         var includeFullPage by remember { mutableStateOf(false) }
         var dither by remember { mutableStateOf(false) }
+        var sharpeningLevel by rememberSaveable { mutableStateOf(SharpeningLevel.OFF) }
         var allowPartial by remember(edition, imported) { mutableStateOf(false) }
         var advanced by remember { mutableStateOf(false) }
         var showMissing by remember { mutableStateOf(false) }
@@ -153,7 +156,7 @@ internal class EreaderExportScreen(
             showFullPageBeforeSplits = includeFullPage,
             keepChapterFirstPageWhole = false,
             dither = dither,
-            lightSharpen = canSharpen && lightSharpen,
+            sharpeningLevel = if (canSharpen) sharpeningLevel else SharpeningLevel.OFF,
         )
         val uiError = stringResource(MR.strings.reader_export_failed)
         val saved = stringResource(MR.strings.reader_export_saved)
@@ -270,7 +273,7 @@ internal class EreaderExportScreen(
             format,
             preservedFormat,
             epubImageMode,
-            lightSharpen,
+            options.sharpeningLevel,
             keepColor,
             crop,
             split,
@@ -641,13 +644,7 @@ internal class EreaderExportScreen(
                         return@item
                     }
                     if (canSharpen) {
-                        ExportToggle(
-                            stringResource(MR.strings.reader_export_light_sharpen),
-                            lightSharpen,
-                            job == null,
-                        ) {
-                            lightSharpen = it
-                        }
+                        SharpeningOptions(sharpeningLevel, job == null) { sharpeningLevel = it }
                     }
                     FilterChip(
                         selected = advanced,
@@ -966,6 +963,44 @@ private fun ExportModeOptions(mode: EpubImageMode, enabled: Boolean, onChange: (
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun SharpeningOptions(level: SharpeningLevel, enabled: Boolean, onChange: (SharpeningLevel) -> Unit) {
+    Column {
+        Text(stringResource(MR.strings.reader_export_sharpening), style = MaterialTheme.typography.titleMedium)
+        FlowRow(
+            modifier = Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SharpeningLevel.entries.forEach { choice ->
+                FilterChip(
+                    enabled = enabled,
+                    selected = choice == level,
+                    onClick = { onChange(choice) },
+                    label = {
+                        Text(
+                            stringResource(
+                                when (choice) {
+                                    SharpeningLevel.OFF -> MR.strings.reader_export_sharpening_off
+                                    SharpeningLevel.LIGHT -> MR.strings.reader_export_sharpening_light
+                                    SharpeningLevel.MEDIUM -> MR.strings.reader_export_sharpening_medium
+                                    SharpeningLevel.STRONG -> MR.strings.reader_export_sharpening_strong
+                                },
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+        if (level != SharpeningLevel.OFF) {
+            Text(
+                stringResource(MR.strings.reader_export_sharpening_time),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

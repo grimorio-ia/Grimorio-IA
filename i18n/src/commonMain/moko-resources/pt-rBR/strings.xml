@@ -1163,7 +1163,12 @@
     <string name="reader_export_epub_preserve">Manter resolução das páginas</string>
     <string name="reader_export_epub_optimize_summary">Ajusta as páginas à tela selecionada e usa um filtro de alta qualidade nas imagens aprimoradas.</string>
     <string name="reader_export_epub_preserve_summary">Gera um EPUB com as dimensões e as cores das páginas salvas.</string>
-    <string name="reader_export_light_sharpen">Nitidez leve</string>
+    <string name="reader_export_sharpening">Nitidez</string>
+    <string name="reader_export_sharpening_off">Desligada</string>
+    <string name="reader_export_sharpening_light">Leve</string>
+    <string name="reader_export_sharpening_medium">Média</string>
+    <string name="reader_export_sharpening_strong">Forte</string>
+    <string name="reader_export_sharpening_time">A nitidez pode aumentar o tempo para gerar o EPUB.</string>
     <string name="reader_export_updating_queue">Atualizando a fila de downloads…</string>
     <string name="reader_export_downloads_pending_count">Na fila de download: %1$d</string>
     <string name="reader_export_download_current">%1$s · %2$d%% da etapa atual</string>
