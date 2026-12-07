@@ -3,7 +3,6 @@ package dev.nooir.mangabridge
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -27,6 +26,7 @@ import dev.nooir.bridge.PanelViewportPlanner
 import dev.nooir.bridge.PanelWhitespaceCrop
 import dev.nooir.bridge.QuantizedPage
 import dev.nooir.bridge.SharpeningLevel
+import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.data.download.ai.copyToChecked
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -132,7 +132,7 @@ class AndroidPageSource(
                 }
                 ZipFile(temp).use { zip ->
                     val entries = zip.entries().asSequence()
-                        .filter { !it.isDirectory && imageExtension(it.name) }
+                        .filter { !it.isDirectory && isEreaderPageImage(it.name) }
                         .sortedWith { a, b -> NaturalPageOrder.compare(a.name, b.name) }
                         .toList()
                     require(entries.size <= 10_000) { "Too many pages in the archive" }
@@ -312,24 +312,15 @@ class AndroidPageSource(
         }
     }
 
-    private fun imageExtension(name: String): Boolean {
-        val ext = name.substringAfterLast('.', "").lowercase()
-        return ext in setOf("png", "jpg", "jpeg", "webp", "bmp", "gif")
-    }
-
     private fun decode(stream: () -> InputStream): Bitmap {
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        stream().use { BitmapFactory.decodeStream(it, null, opts) }
-        require(opts.outWidth > 0 && opts.outHeight > 0) { "Unsupported manga image" }
+        val image = checkNotNull(MangaImageDecoding.readInfo(stream)) { "Unsupported manga image" }
         var sample = 1
-        while (maxOf(opts.outWidth / sample, opts.outHeight / sample) > 8192 ||
-            (opts.outWidth / sample).toLong() * (opts.outHeight / sample) > 6_000_000L
+        while (maxOf(image.width / sample, image.height / sample) > 8192 ||
+            (image.width / sample).toLong() * (image.height / sample) > 6_000_000L
         ) {
             sample *= 2
         }
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return stream().use { BitmapFactory.decodeStream(it, null, decodeOpts) }
-            ?: error("Image decoding failed")
+        return checkNotNull(MangaImageDecoding.decode(stream, sample)) { "Image decoding failed" }
     }
 
     private fun trimWhite(src: Bitmap, region: Rect): Rect {

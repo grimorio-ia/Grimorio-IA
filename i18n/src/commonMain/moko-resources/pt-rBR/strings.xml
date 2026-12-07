@@ -1068,6 +1068,7 @@
     <string name="ai_paused">Pausado</string>
     <string name="ai_waiting_connection">Aguardando conexão</string>
     <string name="ai_failed">Falha no download</string>
+    <string name="ai_download_unreadable_page">Não foi possível ler a página %1$d para preparar a IA. Confira a página original e tente novamente.</string>
     <string name="ai_no_chapters">Nenhum capítulo corresponde a esta opção de download</string>
     <string name="ai_download_whole_chapter">Processar capítulo inteiro quando possível</string>
     <string name="ai_download_receive_early">Receber páginas enquanto o PC processa</string>

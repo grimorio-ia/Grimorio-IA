@@ -21,6 +21,7 @@ import dev.nooir.bridge.XtcCodec
 import dev.nooir.bridge.XtcFormat
 import dev.nooir.mangabridge.AndroidPageSource
 import dev.nooir.mangabridge.MangaConversionOptions
+import dev.nooir.mangabridge.isEreaderPageImage
 import eu.kanade.tachiyomi.data.download.ai.AiCbz
 import eu.kanade.tachiyomi.data.download.ai.copyToChecked
 import eu.kanade.tachiyomi.data.download.ai.findAiArchive
@@ -82,10 +83,8 @@ internal suspend fun findChapterFile(
     }
 }
 
-private val imageExtensions = setOf("png", "jpeg", "jpg", "webp", "bmp", "gif", "avif", "heif", "heic")
-
 internal fun UniFile.chapterPages(): List<UniFile> = listFiles().orEmpty()
-    .filter { it.isFile && it.name.orEmpty().substringAfterLast('.').lowercase() in imageExtensions }
+    .filter { it.isFile && isEreaderPageImage(it.name.orEmpty()) }
     .sortedWith { first, second -> NaturalPageOrder.compare(first.name.orEmpty(), second.name.orEmpty()) }
 
 private fun UniFile.shareUri(context: Context): Uri =
@@ -270,7 +269,7 @@ internal suspend fun loadImportedExport(context: Context, uris: List<Uri>): Expo
         ensureActive()
         val name = displayName(context, uri)
         val extension = name.substringAfterLast('.').lowercase()
-        require(extension in imageExtensions + setOf("cbz", "zip"))
+        require(extension in setOf("cbz", "zip") || isEreaderPageImage(name))
         val stem = name.substringBeforeLast('.')
         val metadata = if (extension == "cbz" || extension == "zip") inspectComicArchive(context, uri) else null
         val chapter = metadata?.chapter?.ifBlank { stem } ?: stem

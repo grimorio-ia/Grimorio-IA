@@ -1239,6 +1239,7 @@
     <string name="ai_paused">Paused</string>
     <string name="ai_waiting_connection">Waiting for connection</string>
     <string name="ai_failed">Download failed</string>
+    <string name="ai_download_unreadable_page">Could not read page %1$d for AI processing. Check the original page and try again.</string>
     <string name="ai_no_chapters">No chapters match this download option</string>
     <string name="ai_download_whole_chapter">Process whole chapter when possible</string>
     <string name="ai_download_receive_early">Receive pages while the PC is processing</string>

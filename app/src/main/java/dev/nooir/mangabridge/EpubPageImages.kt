@@ -7,49 +7,42 @@ import android.graphics.Rect
 import dev.nooir.bridge.ArchiveImageType
 import dev.nooir.bridge.ArchivePage
 import dev.nooir.bridge.AreaDownsampler
+import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.data.download.ai.copyToChecked
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import kotlin.math.ceil
 
+private val ereaderPageExtensions = setOf("png", "jpg", "jpeg", "webp", "bmp", "gif", "avif", "heif", "heic")
+
+internal fun isEreaderPageImage(name: String): Boolean =
+    name.substringAfterLast('.', "").lowercase() in ereaderPageExtensions
+
 internal fun preservedEpubPage(chapter: String, open: () -> InputStream, checkActive: () -> Unit): ArchivePage {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    open().use { BitmapFactory.decodeStream(it, null, bounds) }
-    val width = bounds.outWidth
-    val height = bounds.outHeight
-    require(width > 0 && height > 0) { "Unsupported manga image" }
-    val type = when (bounds.outMimeType) {
+    val (width, height, mime) = checkNotNull(MangaImageDecoding.readInfo(open)) { "Unsupported manga image" }
+    val type = when (mime) {
         "image/jpeg" -> ArchiveImageType.JPEG
         "image/png" -> ArchiveImageType.PNG
         else -> null
     }
     val bytes = ByteArrayOutputStream().use { buffer ->
-        open().use { input ->
-            if (type != null) {
+        if (type != null) {
+            open().use { input ->
                 input.copyToChecked(buffer, checkActive, 128L * 1024 * 1024)
-            } else {
-                // EPUB 2/3 and Kindle can share PNG when the input uses another image format.
-                require(width.toLong() * height <= minOf(24_000_000L, Runtime.getRuntime().maxMemory() / 12)) {
-                    "Image too large for lossless conversion to PNG"
-                }
-                val bitmap = checkNotNull(
-                    BitmapFactory.decodeStream(
-                        input,
-                        null,
-                        BitmapFactory.Options().apply {
-                            inPreferredConfig = Bitmap.Config.ARGB_8888
-                            inScaled = false
-                        },
-                    ),
-                )
-                try {
-                    checkActive()
-                    check(bitmap.width == width && bitmap.height == height)
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, buffer))
-                } finally {
-                    bitmap.recycle()
-                }
+            }
+        } else {
+            // EPUB 2/3 and Kindle can share PNG when the input uses another image format.
+            require(width.toLong() * height <= minOf(24_000_000L, Runtime.getRuntime().maxMemory() / 12)) {
+                "Image too large for lossless conversion to PNG"
+            }
+            val bitmap = checkNotNull(MangaImageDecoding.decode(open)) { "Image decoding failed" }
+            try {
+                checkActive()
+                check(bitmap.width == width && bitmap.height == height)
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, buffer))
+            } finally {
+                bitmap.recycle()
             }
         }
         buffer.toByteArray()

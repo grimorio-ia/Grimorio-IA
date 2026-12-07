@@ -2,7 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.upscale
 
 import android.app.Application
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.data.download.ai.AiDownloadBatchStatus
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -1111,14 +1111,11 @@ class RemotePageUpscaler(
             return null
         }
 
-        return when (val inputKind = detectInputKind(sourceBytes)) {
-            InputKind.Jpeg, InputKind.Png -> {
-                val imageSize = decodeImageSize(sourceBytes)
-                    ?: run {
-                        lastErrorMessage = "Failed to read source image size for remote AI upload"
-                        return null
-                    }
-                PreparedImage(
+        val inputKind = detectInputKind(sourceBytes)
+        if (inputKind == InputKind.Jpeg || inputKind == InputKind.Png) {
+            val imageSize = MangaImageDecoding.readInfo { sourceBytes.inputStream() }
+            if (imageSize != null) {
+                return PreparedImage(
                     bytes = sourceBytes,
                     mediaType = inputKind.mediaType,
                     extension = inputKind.extension,
@@ -1126,21 +1123,19 @@ class RemotePageUpscaler(
                     height = imageSize.height,
                 )
             }
-            InputKind.Webp, InputKind.Gif, InputKind.Unknown -> {
-                val normalizedImage = normalizeToPng(sourceBytes) ?: return null
-                PreparedImage(
-                    bytes = normalizedImage.bytes,
-                    mediaType = InputKind.Png.mediaType,
-                    extension = InputKind.Png.extension,
-                    width = normalizedImage.width,
-                    height = normalizedImage.height,
-                )
-            }
         }
+        val normalizedImage = normalizeToPng(sourceBytes) ?: return null
+        return PreparedImage(
+            bytes = normalizedImage.bytes,
+            mediaType = InputKind.Png.mediaType,
+            extension = InputKind.Png.extension,
+            width = normalizedImage.width,
+            height = normalizedImage.height,
+        )
     }
 
     private fun normalizeToPng(sourceBytes: ByteArray): NormalizedImage? {
-        val bitmap = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
+        val bitmap = MangaImageDecoding.decode(open = { sourceBytes.inputStream() })
         if (bitmap == null) {
             lastErrorMessage = "Failed to decode source image for remote AI upload"
             return null
@@ -1183,15 +1178,6 @@ class RemotePageUpscaler(
             }
         }
         return archiveFile
-    }
-
-    private fun decodeImageSize(sourceBytes: ByteArray): ImageSize? {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size, options)
-        if (options.outWidth <= 0 || options.outHeight <= 0) {
-            return null
-        }
-        return ImageSize(options.outWidth, options.outHeight)
     }
 
     private fun detectInputKind(sourceBytes: ByteArray): InputKind {
@@ -1289,11 +1275,6 @@ class RemotePageUpscaler(
 
     private data class NormalizedImage(
         val bytes: ByteArray,
-        val width: Int,
-        val height: Int,
-    )
-
-    private data class ImageSize(
         val width: Int,
         val height: Int,
     )

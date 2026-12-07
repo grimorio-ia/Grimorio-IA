@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import com.hippo.unifile.UniFile
 import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.tachiyomi.data.cache.ChapterCache
+import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
@@ -26,17 +27,21 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import logcat.LogPriority
 import mihon.app.di.appGraph
 import mihon.core.archive.archiveReader
 import okio.buffer
 import okio.source
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.ImageUtil
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.MR
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -193,7 +198,9 @@ internal class AiChapterDownloader(
                     open(index).use { input ->
                         pending.outputStream().use { input.copyToChecked(it, checkActive, MAX_SOURCE_BYTES) }
                     }
-                    imageInfo(pending)
+                    check(MangaImageDecoding.readInfo(pending::inputStream) != null) {
+                        app.stringResource(MR.strings.ai_download_unreadable_page, index + 1)
+                    }
                     check(pending.renameTo(destination)) { "Unable to save source page" }
                 }
             }
@@ -324,8 +331,13 @@ internal class AiChapterDownloader(
                 for (batch in batches(missing, pageLimit)) {
                     report(task, AiStage.PROCESSING, done, sources.size)
                     val upload = batch.map { page ->
-                        remote.prepareChapterUploadPage(page.index, page.original.readBytes())
-                            ?: error(remote.consumeLastErrorMessage() ?: "Invalid source image")
+                        remote.prepareChapterUploadPage(page.index, page.original.readBytes()) ?: run {
+                            val reason = remote.consumeLastErrorMessage()
+                            logcat(LogPriority.WARN) { "Remote AI input page ${page.index + 1}: $reason" }
+                            File(workspace, "original-count").delete()
+                            page.original.delete()
+                            error(app.stringResource(MR.strings.ai_download_unreadable_page, page.index + 1))
+                        }
                     }
                     val metadata = RemotePageUpscaler.ChapterJobMetadata(task.title, task.chapter, sources.size)
                     remoteInFlight = true
@@ -467,7 +479,7 @@ internal class AiChapterDownloader(
     }
 
     private fun validateOutput(original: File, output: File, settings: AiDownloadSettings): String {
-        val source = imageInfo(original)
+        val source = checkNotNull(MangaImageDecoding.readInfo(original::inputStream)) { "Unsupported source image" }
         val result = imageInfo(output)
         check(!original.inputStream().use { it.sha256() }.equals(output.inputStream().use { it.sha256() })) {
             "The result contains the unchanged original"

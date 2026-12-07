@@ -1,12 +1,15 @@
 package eu.kanade.tachiyomi.ui.reader.upscale
 
 import android.app.Application
+import android.graphics.Bitmap
+import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import io.mockk.verify
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -14,6 +17,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -22,6 +26,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 
 class RemotePageUpscalerTest {
 
@@ -45,6 +51,35 @@ class RemotePageUpscalerTest {
     @AfterEach
     fun tearDown() {
         unmockkObject(AiPerformanceLog)
+    }
+
+    @Test
+    fun `source formats unsupported by the Companion are decoded before upload`() {
+        val avif = byteArrayOf(0, 0, 0, 16) + "ftypavif".encodeToByteArray()
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)
+        val bitmap = mockk<Bitmap>(relaxed = true)
+        every { bitmap.width } returns 1200
+        every { bitmap.height } returns 1800
+        every { bitmap.compress(any(), 100, any()) } answers {
+            thirdArg<OutputStream>().write(png)
+            true
+        }
+        mockkObject(MangaImageDecoding)
+        try {
+            every { MangaImageDecoding.decode(any(), 1) } answers {
+                val source = firstArg<() -> InputStream>()
+                assertArrayEquals(avif, source().use { it.readBytes() })
+                bitmap
+            }
+            val remote = remoteWithResponse(400, "Network is unused during preparation")
+            val page = checkNotNull(remote.prepareChapterUploadPage(2, avif))
+            assertEquals(2, page.pageIndex)
+            assertEquals("png", page.extension)
+            assertArrayEquals(png, page.bytes)
+            verify(exactly = 1) { bitmap.recycle() }
+        } finally {
+            unmockkObject(MangaImageDecoding)
+        }
     }
 
     @Test
