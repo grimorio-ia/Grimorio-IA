@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: ${{ fromJSON(inputs.fast_test && !inputs.model_only && '["apk", "checks"]' || '["full"]') }}
+        task: ${{ fromJSON(inputs.fast_test && !inputs.model_only && '["checks"]' || '["full"]') }}
 
     steps:
       - name: Checkout
