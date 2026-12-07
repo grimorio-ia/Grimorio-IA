@@ -67,7 +67,7 @@ internal data class ExportBook(
 
 internal const val CBZ_MIME = "application/vnd.comicbook+zip"
 
-private suspend fun findChapterFile(
+internal suspend fun findChapterFile(
     context: Context,
     manga: Manga,
     source: Source,
@@ -84,7 +84,7 @@ private suspend fun findChapterFile(
 
 private val imageExtensions = setOf("png", "jpeg", "jpg", "webp", "bmp", "gif", "avif", "heif", "heic")
 
-private fun UniFile.chapterPages(): List<UniFile> = listFiles().orEmpty()
+internal fun UniFile.chapterPages(): List<UniFile> = listFiles().orEmpty()
     .filter { it.isFile && it.name.orEmpty().substringAfterLast('.').lowercase() in imageExtensions }
     .sortedWith { first, second -> NaturalPageOrder.compare(first.name.orEmpty(), second.name.orEmpty()) }
 

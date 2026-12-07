@@ -55,12 +55,15 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.ResetCategoryFlags
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.ResetViewerFlags
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.domain.storage.service.StoragePreferences
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
@@ -111,6 +114,9 @@ interface AppGraph : ViewModelGraph {
     val getManga: GetManga
     val getChapter: GetChapter
     val getChaptersByMangaId: GetChaptersByMangaId
+    val mangaRepository: MangaRepository
+    val chapterRepository: ChapterRepository
+    val storageManager: StorageManager
     val historySyncManager: HistorySyncManager
     val readerPageUpscaler: ReaderPageUpscaler
 
