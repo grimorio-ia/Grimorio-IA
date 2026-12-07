@@ -68,7 +68,11 @@ jobs:
       - name: Run unit tests
         if: ${{ !inputs.model_only && matrix.task != 'apk' }}
         id: unit_tests
-        run: ./gradlew testDebugUnitTest --info
+        timeout-minutes: 14
+        run: >-
+          ./gradlew testDebugUnitTest --info
+          -Dorg.gradle.internal.http.connectionTimeout=20000
+          -Dorg.gradle.internal.http.socketTimeout=30000
 
       - name: Check code format
         if: ${{ !inputs.model_only && matrix.task != 'apk' }}
