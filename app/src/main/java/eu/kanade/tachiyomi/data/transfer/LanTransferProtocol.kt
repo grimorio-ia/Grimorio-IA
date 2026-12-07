@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.text.Normalizer
 import java.util.UUID
 
 @Serializable
@@ -76,8 +77,19 @@ internal data class TransferOffer(
                     val chapter = requireNotNull(item.chapter)
                     require(chapter.url.length in 1..4096 && chapter.title.isNotBlank() && chapter.title.length <= 500)
                     require(chapter.number.isFinite())
-                    if (item.edition == TransferEdition.ENHANCED) {
-                        require(!item.directory && item.files.single().name.endsWith(".cbz", true))
+                    if (item.directory) {
+                        require(item.edition == TransferEdition.ORIGINAL)
+                        require(item.files.any { it.name.substringAfterLast('.').lowercase() in imageTypes })
+                        require(
+                            item.files.all {
+                                it.name == "ComicInfo.xml" ||
+                                    it.name.substringAfterLast('.').lowercase() in imageTypes
+                            },
+                        )
+                    } else {
+                        val extension = item.files.single().name.substringAfterLast(".", "").lowercase()
+                        require(extension in chapterTypes)
+                        if (item.edition == TransferEdition.ENHANCED) require(extension == "cbz")
                     }
                 }
             }
@@ -89,16 +101,40 @@ internal data class TransferOffer(
 private const val MAX_FILE_BYTES = 1L shl 40
 private const val MAX_OFFER_BYTES = 8 * 1024 * 1024
 private const val CHUNK_BYTES = 128 * 1024
+private val imageTypes = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif", "avif", "heif", "heic")
+private val chapterTypes = setOf("cbz", "zip", "cbr", "rar", "cb7", "7z", "cbt", "tar", "epub")
 private val invalidFileCharacters = Regex("""[\\/:*?"<>|\p{Cc}\p{Cf}]""")
 
 internal fun transferFileName(name: String): String {
-    val clean = name.replace(invalidFileCharacters, "_").trim().trimEnd('.')
+    val clean = Normalizer.normalize(name, Normalizer.Form.NFC).replace(invalidFileCharacters, "_").trim().trimEnd('.')
     if (clean.isBlank()) return "file"
     if (clean.toByteArray().size <= 180) return clean
-    val extension = clean.substringAfterLast('.', "").takeIf { it.length in 1..12 }
+    val extension = clean.substringAfterLast('.', "").takeIf {
+        it.length in 1..12 &&
+            it.all { char -> char in '0'..'9' || char.lowercaseChar() in 'a'..'z' }
+    }
     val base = if (extension == null) clean else clean.substringBeforeLast('.')
-    val short = base.take(55).trimEnd('.', ' ').ifBlank { "file" }
+    val short = base.take(55).trimEnd { it == '.' || it == ' ' || it.isHighSurrogate() }.ifBlank { "file" }
     return if (extension == null) short else "$short.$extension"
+}
+
+/** A retry can only continue an unchanged, already approved offer. */
+internal class TransferReceipt(val offer: TransferOffer) {
+    var next = 0
+        private set
+    var bytes = 0L
+        private set
+    var kept = 0
+        private set
+
+    fun resume(other: TransferOffer): Int? = next.takeIf { other == offer }
+
+    fun confirm(index: Int, transferred: Long, saved: Boolean) {
+        check(index == next && index in offer.items.indices && transferred >= 0)
+        bytes += transferred
+        if (!saved) kept++
+        next++
+    }
 }
 
 internal class TransferPairing private constructor(private val code: String) {

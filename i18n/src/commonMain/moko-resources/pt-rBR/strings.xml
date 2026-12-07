@@ -1179,6 +1179,9 @@
     <string name="wifi_transfer_both">Ambas as edições</string>
     <string name="wifi_transfer_review">Revisar envio</string>
     <string name="wifi_transfer_missing">%1$d edições de capítulos indisponíveis neste aparelho ficaram fora do envio.</string>
+    <string name="wifi_transfer_show_missing">Ver capítulos indisponíveis</string>
+    <string name="wifi_transfer_hide_missing">Ocultar capítulos indisponíveis</string>
+    <string name="wifi_transfer_missing_item">%1$s · %2$s</string>
     <string name="wifi_transfer_choose_files">Escolher arquivos</string>
     <string name="wifi_transfer_sent">Envio concluído.</string>
     <string name="wifi_transfer_send">Enviar</string>

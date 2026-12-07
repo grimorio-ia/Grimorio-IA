@@ -1350,6 +1350,9 @@
     <string name="wifi_transfer_both">Both editions</string>
     <string name="wifi_transfer_review">Review transfer</string>
     <string name="wifi_transfer_missing">%1$d chapter editions are unavailable on this device and will be skipped.</string>
+    <string name="wifi_transfer_show_missing">Show unavailable chapters</string>
+    <string name="wifi_transfer_hide_missing">Hide unavailable chapters</string>
+    <string name="wifi_transfer_missing_item">%1$s · %2$s</string>
     <string name="wifi_transfer_choose_files">Choose files</string>
     <string name="wifi_transfer_sent">Transfer completed.</string>
     <string name="wifi_transfer_send">Send</string>

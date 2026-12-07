@@ -12,35 +12,22 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import okio.buffer
-import okio.sink
-import okio.source
 import java.io.Closeable
-import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.Socket
 import java.security.KeyPairGenerator
 import java.security.KeyStore
-import java.security.Principal
 import java.security.PrivateKey
-import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.Date
-import javax.net.ssl.KeyManager
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509ExtendedKeyManager
-import javax.net.ssl.X509TrustManager
 import javax.security.auth.x500.X500Principal
 import kotlin.coroutines.resume
 
 private const val SERVICE_TYPE = "_grimorio-share._tcp."
 private const val RECEIVE_KEY = "grimorio.lan.transfer"
-private val modernTls = setOf("TLSv1.2", "TLSv1.3")
 
 internal class WifiTransferNetwork(context: Context) {
     private val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
@@ -157,7 +144,7 @@ internal class TransferTlsReceiver private constructor(private val context: SSLC
     fun listen(wifi: WifiLink): SSLServerSocket =
         (context.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
             try {
-                enabledProtocols = supportedProtocols.filter { it in modernTls }.toTypedArray()
+                enabledProtocols = supportedProtocols.filter { it in transferTlsProtocols }.toTypedArray()
                 bind(InetSocketAddress(wifi.address, 0), 4)
             } catch (error: Exception) {
                 close()
@@ -190,57 +177,8 @@ internal class TransferTlsReceiver private constructor(private val context: SSLC
             }
             val certificate = store.getCertificate(RECEIVE_KEY) as X509Certificate
             val privateKey = store.getKey(RECEIVE_KEY, null) as PrivateKey
-            val keyManager = TransferKeyManager(privateKey, certificate)
-            val tls = SSLContext.getInstance("TLS").apply { init(arrayOf<KeyManager>(keyManager), null, null) }
+            val tls = transferServerTls(privateKey, certificate)
             return TransferTlsReceiver(tls, TransferPairing.create(certificate.encoded))
         }
     }
-}
-
-private class TransferKeyManager(
-    private val key: PrivateKey,
-    private val cert: X509Certificate,
-) : X509ExtendedKeyManager() {
-    override fun getPrivateKey(alias: String?) = key.takeIf { alias == RECEIVE_KEY }
-    override fun getCertificateChain(alias: String?) = if (alias == RECEIVE_KEY) arrayOf(cert) else null
-    override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = null
-    override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = null
-    override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) =
-        if (keyType == key.algorithm) arrayOf(RECEIVE_KEY) else null
-    override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) =
-        getServerAliases(keyType, issuers)?.first()
-}
-
-internal fun transferClientTls(socket: Socket, peer: InetSocketAddress, pairing: TransferPairing): SSLSocket {
-    val trust = object : X509TrustManager {
-        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-            throw CertificateException("Client certificate is not used")
-        }
-
-        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-            val certificate = chain?.singleOrNull() ?: throw CertificateException("Missing paired certificate")
-            certificate.checkValidity()
-            if (!pairing.matchesCertificate(certificate.encoded)) throw CertificateException("Wrong pairing code")
-        }
-    }
-    val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trust), null) }
-    return (tls.socketFactory.createSocket(socket, peer.hostString, peer.port, true) as SSLSocket).apply {
-        enabledProtocols = supportedProtocols.filter { it in modernTls }.toTypedArray()
-    }
-}
-
-internal fun SSLSocket.transferWire(): TransferWire {
-    soTimeout = 8_000
-    try {
-        startHandshake()
-    } catch (error: IOException) {
-        close()
-        throw error
-    }
-    soTimeout = 180_000
-    return TransferWire(
-        getInputStream().source().buffer().inputStream(),
-        getOutputStream().sink().buffer().outputStream(),
-    )
 }

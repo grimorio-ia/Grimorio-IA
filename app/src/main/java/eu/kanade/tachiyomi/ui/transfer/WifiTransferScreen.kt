@@ -94,9 +94,17 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
         var library by remember { mutableStateOf<List<Manga>?>(null) }
         var libraryFailed by remember { mutableStateOf(false) }
         var code by remember { mutableStateOf("") }
+        var showMissing by rememberSaveable { mutableStateOf(false) }
         var address by rememberSaveable { mutableStateOf("") }
         var peerName by rememberSaveable { mutableStateOf<String?>(null) }
-        var folder by remember { mutableStateOf(preferences.getString("receive_folder", null)?.let(Uri::parse)) }
+        var folder by remember {
+            val saved = preferences.getString("receive_folder", null)?.let(Uri::parse)
+            mutableStateOf(
+                saved?.takeIf { uri ->
+                    context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+                },
+            )
+        }
         var folderError by remember { mutableStateOf(false) }
 
         val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -242,9 +250,7 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
                             }
                             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                             state.issue?.let { TransferError(it) }
-                            if (plan != null && plan.missing > 0) {
-                                Text(stringResource(MR.strings.wifi_transfer_missing, plan.missing))
-                            }
+                            MissingChaptersButton(plan?.missing?.size ?: 0, showMissing) { showMissing = !showMissing }
                         }
                     }
                     if (mode == TransferMode.MANGA) {
@@ -278,7 +284,7 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             TransferSummary(plan.offer)
-                            if (plan.missing > 0) Text(stringResource(MR.strings.wifi_transfer_missing, plan.missing))
+                            MissingChaptersButton(plan.missing.size, showMissing) { showMissing = !showMissing }
                             if (state.phase == TransferPhase.COMPLETE) {
                                 Text(stringResource(MR.strings.wifi_transfer_sent))
                                 TextButton(onClick = ::back) { Text(stringResource(MR.strings.action_close)) }
@@ -298,7 +304,8 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         enabled =
-                                        !busy && code.isNotBlank() && (peerName != null || address.isNotBlank()),
+                                        !busy && code.isNotBlank() &&
+                                            (state.peers.any { it.serviceName == peerName } || address.isNotBlank()),
                                         onClick = {
                                             val peer = state.peers.firstOrNull { it.serviceName == peerName }
                                             controller.send(peer, address, code)
@@ -318,8 +325,40 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
                         }
                     }
                 }
+                if (showMissing) {
+                    items(plan?.missing.orEmpty()) { missing ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(missing.manga, style = MaterialTheme.typography.labelLarge)
+                            val edition = if (missing.edition == TransferEdition.ENHANCED) {
+                                MR.strings.wifi_transfer_enhanced
+                            } else {
+                                MR.strings.wifi_transfer_original
+                            }
+                            Text(
+                                stringResource(
+                                    MR.strings.wifi_transfer_missing_item,
+                                    missing.chapter,
+                                    stringResource(edition),
+                                ),
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun MissingChaptersButton(count: Int, expanded: Boolean, toggle: () -> Unit) {
+    if (count == 0) return
+    Text(stringResource(MR.strings.wifi_transfer_missing, count))
+    TextButton(onClick = toggle) {
+        Text(
+            stringResource(
+                if (expanded) MR.strings.wifi_transfer_hide_missing else MR.strings.wifi_transfer_show_missing,
+            ),
+        )
     }
 }
 

@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.transfer.MangaTransferEdition
 import eu.kanade.tachiyomi.data.transfer.OutgoingTransfer
 import eu.kanade.tachiyomi.data.transfer.TransferOffer
 import eu.kanade.tachiyomi.data.transfer.TransferPairing
+import eu.kanade.tachiyomi.data.transfer.TransferReceipt
 import eu.kanade.tachiyomi.data.transfer.TransferTlsReceiver
 import eu.kanade.tachiyomi.data.transfer.WifiTransferNetwork
 import eu.kanade.tachiyomi.data.transfer.transferClientTls
@@ -162,8 +163,8 @@ internal class WifiTransferController(context: Context, private val scope: Corou
                     while (true) {
                         currentCoroutineContext().ensureActive()
                         val socket = server.accept() as SSLSocket
-                        operation.use(socket) {
-                            if (!wifi.contains(socket.inetAddress)) return@use
+                        operation.use(socket) connection@{
+                            if (!wifi.contains(socket.inetAddress)) return@connection
                             try {
                                 socket.soTimeout = 8_000
                                 val wire = socket.transferWire()
@@ -172,43 +173,43 @@ internal class WifiTransferController(context: Context, private val scope: Corou
                                     wire.writeStatus(REJECTED)
                                     rejectedCodes++
                                     if (rejectedCodes >= 5) throw TransferFailure(TransferIssue.CODE)
-                                    return@use
+                                    return@connection
                                 }
                                 socket.soTimeout = 180_000
                                 wire.writeStatus(0)
                                 val offer = wire.readOffer()
-                                if (accepted != null && accepted.offer != offer) {
+                                val previous = accepted
+                                if (previous != null && previous.receipt.resume(offer) == null) {
                                     wire.writeStatus(REJECTED)
-                                    return@use
+                                    return@connection
                                 }
                                 if (accepted == null) {
                                     val decision = askReceiver(operation, offer)
                                     if (!decision.allowed) {
                                         wire.writeStatus(REJECTED)
                                         update(operation) { it.copy(phase = TransferPhase.LISTENING, incoming = null) }
-                                        return@use
+                                        return@connection
                                     }
-                                    accepted = ReceivedTransfer(offer, decision.folder)
+                                    accepted = ReceivedTransfer(TransferReceipt(offer), decision.folder)
                                 }
                                 val batch = checkNotNull(accepted)
-                                wire.writeStatus(batch.next)
-                                if (batch.next < offer.items.size) {
+                                val receipt = batch.receipt
+                                wire.writeStatus(receipt.next)
+                                if (receipt.next < offer.items.size) {
                                     update(operation) { it.copy(phase = TransferPhase.TRANSFERRING, issue = null) }
                                 }
-                                for (index in batch.next until offer.items.size) {
+                                for (index in receipt.next until offer.items.size) {
                                     var itemBytes = 0L
                                     val track = transferProgress(operation) {
                                         itemBytes += it
-                                        batch.bytes + itemBytes
+                                        receipt.bytes + itemBytes
                                     }
                                     val saved = storage.store(offer, index, batch.folder, wire, track)
-                                    batch.next = index + 1
-                                    batch.bytes += itemBytes
-                                    if (!saved) batch.kept++
+                                    receipt.confirm(index, itemBytes, saved)
                                     update(operation) {
-                                        it.copy(completed = batch.next, bytes = batch.bytes, kept = batch.kept)
+                                        it.copy(completed = receipt.next, bytes = receipt.bytes, kept = receipt.kept)
                                     }
-                                    wire.writeStatus(batch.next)
+                                    wire.writeStatus(receipt.next)
                                 }
                                 update(operation) { it.copy(phase = TransferPhase.COMPLETE, issue = null) }
                             } catch (error: CancellationException) {
@@ -219,12 +220,12 @@ internal class WifiTransferController(context: Context, private val scope: Corou
                                 currentCoroutineContext().ensureActive()
                                 val batch = accepted
                                 if (batch != null) {
-                                    val complete = batch.next == batch.offer.items.size
+                                    val complete = batch.receipt.next == batch.receipt.offer.items.size
                                     update(operation) {
                                         it.copy(
                                             phase = if (complete) TransferPhase.COMPLETE else TransferPhase.LISTENING,
                                             issue = TransferIssue.INTERRUPTED.takeUnless { complete },
-                                            bytes = batch.bytes,
+                                            bytes = batch.receipt.bytes,
                                         )
                                     }
                                 } else {
@@ -249,7 +250,7 @@ internal class WifiTransferController(context: Context, private val scope: Corou
         return try {
             withTimeoutOrNull(150_000) { result.await() } ?: ReceiveDecision(false, null)
         } finally {
-            approval = null
+            if (approval === result) approval = null
         }
     }
 
@@ -265,6 +266,7 @@ internal class WifiTransferController(context: Context, private val scope: Corou
         }
     }
 
+    @Synchronized
     private fun launch(phase: TransferPhase, action: suspend (TransferOperation) -> Unit) {
         if (running != null) return
         val operation = TransferOperation()
@@ -285,15 +287,21 @@ internal class WifiTransferController(context: Context, private val scope: Corou
                 }
             } finally {
                 operation.close()
-                if (running === operation) running = null
+                finish(operation)
             }
         }
+    }
+
+    @Synchronized
+    private fun finish(operation: TransferOperation) {
+        if (running === operation) running = null
     }
 
     private fun update(operation: TransferOperation, change: (WifiTransferState) -> WifiTransferState) {
         mutableState.update { if (running === operation) change(it) else it }
     }
 
+    @Synchronized
     fun stop() {
         val operation = running
         running = null
@@ -308,7 +316,9 @@ internal class WifiTransferController(context: Context, private val scope: Corou
 
     fun clear() {
         stop()
-        mutableState.update { it.copy(outgoing = null) }
+        discovery?.close()
+        discovery = null
+        mutableState.update { it.copy(outgoing = null, peers = emptyList()) }
     }
 
     override fun close() {
@@ -321,11 +331,8 @@ internal class WifiTransferController(context: Context, private val scope: Corou
 private const val REJECTED = -1
 private data class ReceiveDecision(val allowed: Boolean, val folder: Uri?)
 private data class ReceivedTransfer(
-    val offer: TransferOffer,
+    val receipt: TransferReceipt,
     val folder: Uri?,
-    var next: Int = 0,
-    var bytes: Long = 0,
-    var kept: Int = 0,
 )
 
 private class TransferFailure(val issue: TransferIssue) : Exception()

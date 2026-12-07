@@ -25,8 +25,10 @@ import kotlin.time.Clock
 internal data class OutgoingTransfer(
     val offer: TransferOffer,
     val inputs: List<List<Uri>>,
-    val missing: Int = 0,
+    val missing: List<MissingTransferChapter> = emptyList(),
 )
+
+internal data class MissingTransferChapter(val manga: String, val chapter: String, val edition: TransferEdition)
 
 internal enum class MangaTransferEdition { ORIGINAL, ENHANCED, BOTH }
 
@@ -59,7 +61,7 @@ internal class LanTransferStorage(private val context: Context) {
         val works = mutableListOf<TransferManga>()
         val items = mutableListOf<TransferItem>()
         val inputs = mutableListOf<List<Uri>>()
-        var missing = 0
+        val missing = mutableListOf<MissingTransferChapter>()
         val editions = when (edition) {
             MangaTransferEdition.ORIGINAL -> listOf(TransferEdition.ORIGINAL)
             MangaTransferEdition.ENHANCED -> listOf(TransferEdition.ENHANCED)
@@ -82,7 +84,12 @@ internal class LanTransferStorage(private val context: Context) {
                     currentCoroutineContext().ensureActive()
                     val file = if (manga.isLocal()) {
                         val chapterFile = localDirectory?.findFile(chapter.url.substringAfterLast('/'))
-                        chapterFile?.takeIf { (kind == TransferEdition.ENHANCED) == chapter.name.endsWith(" [IA]") }
+                        chapterFile?.takeIf {
+                            val filename = it.name.orEmpty().let { name ->
+                                if (it.isFile) name.substringBeforeLast('.') else name
+                            }
+                            (kind == TransferEdition.ENHANCED) == filename.endsWith(" [IA]")
+                        }
                     } else {
                         findChapterFile(context, manga, source, chapter, kind == TransferEdition.ENHANCED)
                     }
@@ -91,12 +98,16 @@ internal class LanTransferStorage(private val context: Context) {
                         file.isFile && file.length() != 0L -> listOf(file)
                         file.isDirectory -> {
                             val pages = file.chapterPages()
-                            if (pages.isEmpty()) emptyList() else pages + listOfNotNull(file.findFile("ComicInfo.xml"))
+                            if (pages.isEmpty()) {
+                                emptyList()
+                            } else {
+                                pages + listOfNotNull(file.findFile("ComicInfo.xml")?.takeIf { it.isFile })
+                            }
                         }
                         else -> emptyList()
                     }
                     if (files.isEmpty()) {
-                        missing++
+                        missing += MissingTransferChapter(manga.title, chapter.name, kind)
                         continue
                     }
                     val chapterTitle = if (manga.isLocal()) chapter.name.removeSuffix(" [IA]") else chapter.name
@@ -116,7 +127,7 @@ internal class LanTransferStorage(private val context: Context) {
                             chapter.url,
                             chapterTitle.take(500),
                             chapter.scanlator,
-                            chapter.chapterNumber,
+                            chapter.chapterNumber.takeIf(Double::isFinite) ?: -1.0,
                             chapter.sourceOrder,
                         ),
                         directory = checkNotNull(file).isDirectory,
@@ -157,8 +168,7 @@ internal class LanTransferStorage(private val context: Context) {
         if (item.edition == TransferEdition.FILE) {
             val directory = requireNotNull(UniFile.fromUri(context, requireNotNull(destination)))
             if (!directory.isDirectory || !directory.canWrite()) throw IOException("Receive folder is unavailable")
-            saveItem(directory, freeFileName(directory, item.files.single().name), item, wire, progress)
-            return true
+            return saveItem(directory, item.files.single().name, item, wire, progress)
         }
 
         val work = offer.works[requireNotNull(item.manga)]
@@ -278,7 +288,7 @@ internal class LanTransferStorage(private val context: Context) {
         item: TransferItem,
         wire: TransferWire,
         progress: (Int) -> Unit,
-        existing: suspend () -> UniFile? = { folder.findFile(name) },
+        existing: suspend () -> UniFile? = { null },
     ): Boolean {
         val pendingName = ".transfer-${UUID.randomUUID()}.part"
         val pending = if (item.directory) folder.createDirectory(pendingName) else folder.createFile(pendingName)
@@ -291,7 +301,8 @@ internal class LanTransferStorage(private val context: Context) {
                 target.openOutputStream().buffered().use { output -> wire.receiveFile(file, output, progress) }
             }
             if (existing() != null) return false
-            if (!pending.renameTo(name)) throw IOException("Unable to save the completed transfer")
+            val finalName = if (item.edition == TransferEdition.FILE) freeFileName(folder, name) else name
+            if (!pending.renameTo(finalName)) throw IOException("Unable to save the completed transfer")
             committed = true
             return true
         } finally {
@@ -305,7 +316,8 @@ internal class LanTransferStorage(private val context: Context) {
         val base = name.removeSuffix(suffix)
         var candidate = name
         var number = 2
-        while (folder.findFile(candidate) != null) {
+        val names = folder.listFiles().orEmpty().mapNotNull { it.name?.lowercase() }.toHashSet()
+        while (candidate.lowercase() in names) {
             candidate = "$base ($number)$suffix"
             number++
         }
