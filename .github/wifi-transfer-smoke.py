@@ -18,14 +18,22 @@ def adb(*args, data=None):
 
 
 def snapshot():
-    adb("shell", "uiautomator", "dump", "/sdcard/wifi-ui.xml")
+    result = adb("shell", "uiautomator", "dump", "/sdcard/wifi-ui.xml")
+    if b"/sdcard/wifi-ui.xml" not in result:
+        return None
     return adb("shell", "cat", "/sdcard/wifi-ui.xml")
 
 
 def wait_text(text, label):
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + 100
     while time.monotonic() < deadline:
-        raw = snapshot()
+        try:
+            raw = snapshot()
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raw = None
+        if not raw:
+            time.sleep(2)
+            continue
         (DEST / (label + ".xml")).write_bytes(raw)
         for element in ElementTree.fromstring(raw).iter("node"):
             if element.attrib.get("text") == text:
@@ -68,7 +76,7 @@ adb(
     data=preferences,
 )
 try:
-    adb("shell", "am", "start", "-n", MAIN, "-a", "grimorio.transfer.OPEN")
+    print(adb("shell", "am", "start", "-W", "-n", MAIN, "-a", "grimorio.transfer.OPEN").decode())
     wait_text("Nearby devices", "transfer-light")
     capture("transfer-light")
     adb("shell", "cmd", "uimode", "night", "yes")
