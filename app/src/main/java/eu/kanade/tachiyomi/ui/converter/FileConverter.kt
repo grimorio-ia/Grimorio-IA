@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.converter
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -75,12 +76,13 @@ internal data class ConverterState(
 @Inject
 @SingleIn(AppScope::class)
 class FileConverter(
-    private val app: Application,
+    context: Context,
     private val readerPreferences: ReaderPreferences,
     private val readerPageUpscaler: ReaderPageUpscaler,
     private val networkHelper: NetworkHelper,
     @AppCoroutineScope private val scope: CoroutineScope,
 ) {
+    private val app = context.applicationContext as Application
     private val resolver = app.contentResolver
     private val preferences = app.getSharedPreferences("file_converter", Application.MODE_PRIVATE)
     private val mutableState = MutableStateFlow(ConverterState())
