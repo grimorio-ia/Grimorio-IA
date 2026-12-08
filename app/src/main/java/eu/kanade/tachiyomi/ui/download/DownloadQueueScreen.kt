@@ -60,6 +60,7 @@ object DownloadQueueScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val viewModel = metroViewModel<DownloadQueueViewModel>()
         val downloadList by viewModel.state.collectAsStateWithLifecycle()
+        val isRunning by viewModel.isDownloaderRunning.collectAsStateWithLifecycle()
         val completedByManga by viewModel.completedByManga.collectAsStateWithLifecycle()
         val pausedSeries by viewModel.pausedSeries.collectAsStateWithLifecycle()
         val cancelError by viewModel.cancelError.collectAsStateWithLifecycle()
@@ -204,7 +205,6 @@ object DownloadQueueScreen : Screen() {
                 )
             },
             floatingActionButton = {
-                val isRunning by viewModel.isDownloaderRunning.collectAsStateWithLifecycle()
                 SmallExtendedFloatingActionButton(
                     text = {
                         val id = if (isRunning) {
@@ -257,6 +257,7 @@ object DownloadQueueScreen : Screen() {
                 onSeriesPause = viewModel::setSeriesPaused,
                 completedByManga = completedByManga,
                 pausedSeries = pausedSeries,
+                downloaderRunning = isRunning,
                 modifier = Modifier.nestedScroll(nestedScrollConnection),
             )
         }
