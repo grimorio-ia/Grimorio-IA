@@ -106,9 +106,13 @@ finally:
 
 test_apk, = Path("app/build/outputs/apk/androidTest/debug").glob("*.apk")
 adb("install", "-g", str(test_apk))
-output = adb(
-    "shell", "am", "instrument", "-w", "-e", "class", "dev.nooir.mangabridge.PreserveEpubImageSmokeTest",
-    PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner",
-)
-(DEST / "export-instrumentation.txt").write_bytes(output)
-assert b"OK (2 tests)" in output, output.decode()
+adb("shell", "am", "force-stop", PACKAGE)
+try:
+    output = adb(
+        "shell", "am", "instrument", "-w", "-e", "class", "dev.nooir.mangabridge.PreserveEpubImageSmokeTest",
+        PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner",
+    )
+    (DEST / "export-instrumentation.txt").write_bytes(output)
+    assert b"OK (2 tests)" in output, output.decode()
+finally:
+    (DEST / "export-android-runtime.txt").write_bytes(adb("logcat", "-d", "-s", "AndroidRuntime:E", "TestRunner:I"))
