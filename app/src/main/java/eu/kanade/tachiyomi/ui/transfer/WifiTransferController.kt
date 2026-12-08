@@ -276,6 +276,13 @@ class WifiTransferController(
                                 val previous = accepted
                                 if (previous != null && previous.receipt.resume(offer) == null) {
                                     wire.writeStatus(REJECTED)
+                                    update(operation) {
+                                        it.copy(
+                                            phase = TransferPhase.LISTENING,
+                                            issue = TransferIssue.INTERRUPTED,
+                                            comparison = null,
+                                        )
+                                    }
                                     return@connection
                                 }
                                 if (accepted == null) {
