@@ -24,11 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.manga.components.MangaCover
 import mihon.icons.materialsymbols.MaterialSymbols
-import mihon.icons.materialsymbols.automirroredrounded.ArrowForward
+import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -43,13 +45,19 @@ internal fun QueuedWorkHeader(
     modifier: Modifier = Modifier,
     activeChapter: Float = 0f,
 ) {
+    val disclosureLabel = stringResource(
+        if (expanded) MR.strings.queued_work_expanded else MR.strings.queued_work_collapsed,
+    )
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = MaterialTheme.shapes.medium,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(12.dp),
+            modifier = Modifier.fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { stateDescription = disclosureLabel }
+                .padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -79,9 +87,9 @@ internal fun QueuedWorkHeader(
                 }
             }
             Icon(
-                MaterialSymbols.AutoMirroredRounded.ArrowForward,
+                MaterialSymbols.Rounded.KeyboardArrowDown,
                 contentDescription = null,
-                modifier = Modifier.rotate(if (expanded) -90f else 90f),
+                modifier = Modifier.rotate(if (expanded) 180f else 0f),
             )
         }
     }
