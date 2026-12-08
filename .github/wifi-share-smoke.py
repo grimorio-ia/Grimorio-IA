@@ -39,10 +39,14 @@ def wait_node(device, labels, name, seconds=20):
     until = time.monotonic() + seconds
     while time.monotonic() < until:
         nodes = hierarchy(device, name)
-        if any(node.attrib.get("text") == "Pixel Launcher isn't responding" for node in nodes):
-            close = next((node for node in nodes if node.attrib.get("text") == "Close app"), None)
-            if close is not None:
-                tap_node(device, close)
+        anr = next((node.attrib.get("text") for node in nodes
+                    if node.attrib.get("text", "").endswith("isn't responding")), None)
+        if anr in ("Pixel Launcher isn't responding", "System UI isn't responding"):
+            action_label = "Wait" if anr.startswith("System UI") else "Close app"
+            action = next((node for node in nodes if node.attrib.get("text") == action_label), None)
+            if action is not None:
+                tap_node(device, action)
+                time.sleep(1)
                 continue
         for node in nodes:
             if any(str(node.attrib.get(key, "")).lower() in [label.lower() for label in labels]
@@ -144,7 +148,6 @@ try:
     install(SENDER, apk, 720)
     addresses = [adb(device, "shell", "ip", "-4", "addr", "show", "wlan0").decode() for device in (RECEIVER, SENDER)]
     (DEST / "addresses.txt").write_text("\n".join(addresses))
-    start_app(SENDER)
     adb(SENDER, "push", str(fixture), "/sdcard/Download/" + PHOTO)
     adb(SENDER, "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
         "-d", "file:///sdcard/Download/" + PHOTO)
