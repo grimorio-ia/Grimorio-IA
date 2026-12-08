@@ -682,6 +682,9 @@
     <string name="app_update_channel">Update channel</string>
     <string name="app_update_stable">Stable</string>
     <string name="app_update_nightly">Nightly (testing)</string>
+    <string name="app_update_stable_description">Official Grimório IA releases.</string>
+    <string name="app_update_nightly_description">Early access to new features in test builds that may be unstable.</string>
+    <string name="app_update_channel_change_hint">You can change this later in %1$s → %2$s → %3$s → %4$s.</string>
     <string name="app_update_check_failed">Unable to check for updates. Check your connection and try again.</string>
 
     <!-- ACRA -->

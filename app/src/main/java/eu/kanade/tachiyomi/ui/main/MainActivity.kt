@@ -79,6 +79,7 @@ import eu.kanade.presentation.components.IndexingBannerBackgroundColor
 import eu.kanade.presentation.more.AppMigratingScreen
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
+import eu.kanade.presentation.more.settings.widget.FirstUpdateChannelDialog
 import eu.kanade.presentation.util.AssistContentScreen
 import eu.kanade.presentation.util.DefaultNavigatorScreenTransition
 import eu.kanade.tachiyomi.data.cache.ChapterCache
@@ -314,9 +315,22 @@ class MainActivity : BaseActivity() {
                 HandleOnNewIntent(context = context, navigator = navigator)
 
                 if (!isBenchmarkBuildType) {
-                    if (isLaunch) CheckForUpdates()
+                    val onboardingComplete by preferences.shownOnboardingFlow.collectAsState()
+                    var needsUpdateChannel by remember {
+                        mutableStateOf(updaterEnabled && !preferences.appUpdateChannel.isSet())
+                    }
+                    if (isLaunch) CheckForUpdates(awaitingChannelChoice = needsUpdateChannel)
                     ShowOnboarding()
-                    ShowDonationCampaign()
+                    if (needsUpdateChannel) {
+                        if (onboardingComplete) {
+                            FirstUpdateChannelDialog(initialChannel = preferences.appUpdateChannel.get()) { channel ->
+                                preferences.appUpdateChannel.set(channel)
+                                needsUpdateChannel = false
+                            }
+                        }
+                    } else {
+                        ShowDonationCampaign()
+                    }
                 }
             }
         }
@@ -368,14 +382,14 @@ class MainActivity : BaseActivity() {
     }
 
     @Composable
-    private fun CheckForUpdates() {
+    private fun CheckForUpdates(awaitingChannelChoice: Boolean) {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
         val channel by preferences.appUpdateChannel.collectAsState()
 
         // App updates
-        LaunchedEffect(channel) {
-            if (!updaterEnabled) return@LaunchedEffect
+        LaunchedEffect(channel, awaitingChannelChoice) {
+            if (!updaterEnabled || awaitingChannelChoice) return@LaunchedEffect
             var lastCheck: Long? = null
             // The app can stay open for days now, so a cold start alone rarely checks.
             // Elapsed realtime keeps counting while the device sleeps, unlike the monotonic clock.
