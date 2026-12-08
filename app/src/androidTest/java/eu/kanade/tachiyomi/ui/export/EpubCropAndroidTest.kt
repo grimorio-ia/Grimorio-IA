@@ -61,7 +61,7 @@ class EpubCropAndroidTest {
                     ZipFile(result.file).use { zip ->
                         val png = zip.entries().asSequence().filter { it.name.endsWith(".png") }.toList()
                         assertEquals(2, png.size)
-                        val cropped = MangaImageDecoding.decode { zip.getInputStream(png[0]) }!!
+                        val cropped = MangaImageDecoding.decode(open = { zip.getInputStream(png[0]) })!!
                         try {
                             assertTrue(cropped.width in 4100 until 4496)
                             assertTrue(cropped.height in 5900 until 6400)
