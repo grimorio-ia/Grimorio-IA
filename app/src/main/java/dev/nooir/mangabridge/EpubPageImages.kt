@@ -13,9 +13,13 @@ import dev.nooir.bridge.PanelWhitespaceCrop
 import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.data.download.ai.copyToChecked
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import kotlin.math.ceil
+
+private const val MAX_EPUB_IMAGE_BYTES = 128L * 1024 * 1024
+private const val MAX_FULL_SIZE_EPUB_PIXELS = 48_000_000L
 
 private val ereaderPageExtensions = setOf("png", "jpg", "jpeg", "webp", "bmp", "gif", "avif", "heif", "heic")
 
@@ -26,7 +30,9 @@ internal fun preservedEpubPage(
     chapter: String,
     open: () -> InputStream,
     cropWhiteMargins: Boolean,
+    workspace: File,
     checkActive: () -> Unit,
+    onMarginCropSkipped: () -> Unit = {},
 ): ArchivePage {
     val (width, height, mime) = checkNotNull(MangaImageDecoding.readInfo(open)) { "Unsupported manga image" }
     val type = when (mime) {
@@ -35,41 +41,66 @@ internal fun preservedEpubPage(
         else -> null
     }
     if (cropWhiteMargins || type == null) {
-        require(width.toLong() * height <= minOf(24_000_000L, Runtime.getRuntime().maxMemory() / 12)) {
-            "Image too large for lossless conversion to PNG"
-        }
-        val bitmap = checkNotNull(MangaImageDecoding.decode(open)) { "Image decoding failed" }
-        try {
-            checkActive()
-            check(bitmap.width == width && bitmap.height == height)
-            val full = PageRegion(0, 0, width, height)
-            val region = if (cropWhiteMargins) trimVerifiedWhitespace(bitmap, full, checkActive) else full
-            if (type == null || region != full) {
-                val image = if (region == full) {
-                    bitmap
-                } else {
-                    Bitmap.createBitmap(bitmap, region.left, region.top, region.width, region.height)
+        val runtime = Runtime.getRuntime()
+        val availableHeap = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())
+        // The decoded source and cropped copy can both be live during encoding.
+        val pixelBudget = minOf(MAX_FULL_SIZE_EPUB_PIXELS, availableHeap / 12)
+        if (width.toLong() * height <= pixelBudget) {
+            val temporary = File.createTempFile("nooir-epub-page-", ".png", workspace)
+            try {
+                val full = PageRegion(0, 0, width, height)
+                val region = writePreservedPng(open, full, type == null, cropWhiteMargins, temporary, checkActive)
+                if (region != null) {
+                    checkActive()
+                    require(temporary.length() in 1L..MAX_EPUB_IMAGE_BYTES) { "PNG export exceeds the size limit" }
+                    return ArchivePage(chapter, temporary.readBytes(), region.width, region.height)
                 }
-                try {
-                    val png = ByteArrayOutputStream().use { buffer ->
-                        checkActive()
-                        check(image.compress(Bitmap.CompressFormat.PNG, 100, buffer))
-                        buffer.toByteArray()
-                    }
-                    return ArchivePage(chapter, png, region.width, region.height)
-                } finally {
-                    if (image !== bitmap) image.recycle()
-                }
+            } finally {
+                temporary.delete()
             }
-        } finally {
-            bitmap.recycle()
+        } else {
+            require(type != null) { "Image too large for lossless conversion to PNG" }
+            onMarginCropSkipped()
         }
     }
     val bytes = ByteArrayOutputStream().use { buffer ->
-        open().use { input -> input.copyToChecked(buffer, checkActive, 128L * 1024 * 1024) }
+        open().use { input -> input.copyToChecked(buffer, checkActive, MAX_EPUB_IMAGE_BYTES) }
         buffer.toByteArray()
     }
     return ArchivePage(chapter, bytes, width, height, imageType = checkNotNull(type))
+}
+
+private fun writePreservedPng(
+    open: () -> InputStream,
+    full: PageRegion,
+    needsPng: Boolean,
+    cropWhiteMargins: Boolean,
+    destination: File,
+    checkActive: () -> Unit,
+): PageRegion? {
+    checkActive()
+    val bitmap = checkNotNull(MangaImageDecoding.decode(open)) { "Image decoding failed" }
+    try {
+        check(bitmap.width == full.width && bitmap.height == full.height)
+        val region = if (cropWhiteMargins) trimVerifiedWhitespace(bitmap, full, checkActive) else full
+        if (!needsPng && region == full) return null
+        val image = if (region == full) {
+            bitmap
+        } else {
+            Bitmap.createBitmap(bitmap, region.left, region.top, region.width, region.height)
+        }
+        try {
+            checkActive()
+            destination.outputStream().buffered().use {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) { "PNG export failed" }
+            }
+        } finally {
+            if (image !== bitmap) image.recycle()
+        }
+        return region
+    } finally {
+        bitmap.recycle()
+    }
 }
 
 internal fun trimVerifiedWhitespace(bitmap: Bitmap, region: PageRegion, checkActive: () -> Unit): PageRegion {

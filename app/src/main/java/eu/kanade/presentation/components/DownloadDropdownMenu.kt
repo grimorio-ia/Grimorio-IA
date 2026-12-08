@@ -63,6 +63,7 @@ private fun DownloadDropdownMenuItems(
         DownloadAction.NEXT_25_CHAPTERS to pluralStringResource(MR.plurals.download_amount, 25, 25),
         DownloadAction.UNREAD_CHAPTERS to stringResource(MR.strings.download_unread),
         DownloadAction.BOOKMARKED_CHAPTERS to stringResource(MR.strings.download_bookmarked),
+        DownloadAction.ALL_CHAPTERS to stringResource(MR.strings.download_all_originals),
     )
 
     options.map { (downloadAction, string) ->

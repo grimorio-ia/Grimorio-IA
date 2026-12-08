@@ -67,7 +67,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
 import mihon.app.di.appGraph
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -120,15 +122,15 @@ internal class EreaderExportScreen(
         var custom by remember { mutableStateOf(false) }
         var loading by remember { mutableStateOf(false) }
         var job by remember { mutableStateOf<Job?>(null) }
-        var result by remember { mutableStateOf<Pair<File, ExportFormat>?>(null) }
+        var result by remember { mutableStateOf<Pair<EreaderExportResult, ExportFormat>?>(null) }
         var pendingSavePath by rememberSaveable { mutableStateOf<String?>(null) }
         var saving by remember { mutableStateOf(false) }
         var progress by remember { mutableStateOf(0 to 0) }
         var failure by remember { mutableStateOf(false) }
-        var preview by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+        var preview by remember { mutableStateOf<EreaderExportPreview?>(null) }
         DisposableEffect(preview) {
             val shown = preview
-            onDispose { shown?.recycle() }
+            onDispose { shown?.image?.recycle() }
         }
 
         val profile = remember(profileId) {
@@ -247,7 +249,16 @@ internal class EreaderExportScreen(
                 }
             }
         }
-        LaunchedEffect(mangaId, edition, imported, refreshAvailability, terminalAi, normalQueueIds) {
+        val availabilityRevision = remember(
+            mangaId,
+            edition,
+            imported,
+            refreshAvailability,
+            terminalAi,
+            normalQueueIds,
+        ) { Any() }
+        var checkedAvailability by remember { mutableStateOf<Any?>(null) }
+        LaunchedEffect(availabilityRevision) {
             failure = false
             loading = book == null && (mangaId != null || imported.isNotEmpty())
             try {
@@ -260,6 +271,7 @@ internal class EreaderExportScreen(
                     result = null
                     book = updated
                 }
+                checkedAvailability = availabilityRevision
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -396,7 +408,6 @@ internal class EreaderExportScreen(
                             val pendingIds = pendingOriginals.mapTo(hashSetOf()) { it.chapter.id }.apply {
                                 pendingEnhanced.mapTo(this) { it.chapterId }
                             }
-                            val toQueue = selected.missing.filterNot { it.id in pendingIds }
                             val failedCount = originals.count { it.status == Download.State.ERROR } +
                                 enhanced.count { it.state == AiTaskState.FAILED }
                             val activeOriginals = pendingOriginals.filter { it.status == Download.State.DOWNLOADING }
@@ -494,12 +505,16 @@ internal class EreaderExportScreen(
                                     TextButton(onClick = { showMissing = true }) {
                                         Text(stringResource(MR.strings.reader_export_show_missing))
                                     }
-                                    if (toQueue.isNotEmpty() && selected.manga != null) {
+                                    if (pendingIds.isEmpty() &&
+                                        !editingQueue &&
+                                        checkedAvailability === availabilityRevision &&
+                                        selected.manga != null
+                                    ) {
                                         Button(
-                                            enabled = job == null && !editingQueue,
+                                            enabled = job == null,
                                             onClick = {
                                                 if (edition == ChapterExportSource.AI) {
-                                                    aiSetup = toQueue
+                                                    aiSetup = selected.missing
                                                 } else {
                                                     requestNotifications()
                                                     editingQueue = true
@@ -507,7 +522,7 @@ internal class EreaderExportScreen(
                                                         try {
                                                             graph.downloadManager.downloadChapters(
                                                                 selected.manga,
-                                                                toQueue,
+                                                                selected.missing,
                                                             )
                                                             graph.downloadManager.startDownloads()
                                                         } catch (error: CancellationException) {
@@ -526,7 +541,7 @@ internal class EreaderExportScreen(
                                             } else {
                                                 MR.strings.reader_export_prepare_missing
                                             }
-                                            Text(stringResource(action, toQueue.size))
+                                            Text(stringResource(action, selected.missing.size))
                                         }
                                     }
                                     if (ready > 0) {
@@ -736,7 +751,8 @@ internal class EreaderExportScreen(
                                         )
                                     } catch (e: CancellationException) {
                                         throw e
-                                    } catch (_: Exception) {
+                                    } catch (e: Exception) {
+                                        context.logcat(LogPriority.WARN, e) { "E-reader export failed" }
                                         failure = true
                                     } finally {
                                         job = null
@@ -756,7 +772,7 @@ internal class EreaderExportScreen(
                                 progress = 0 to 0
                                 job = scope.launch {
                                     try {
-                                        val file = createEreaderExport(
+                                        val exported = createEreaderExport(
                                             context,
                                             selectedBook,
                                             targetProfileId,
@@ -764,11 +780,12 @@ internal class EreaderExportScreen(
                                             options,
                                             epubImageMode,
                                         ) { current, total -> progress = current to total }
-                                        result = file to exportedFormat
-                                        chooseSaveLocation(file, exportedFormat)
+                                        result = exported to exportedFormat
+                                        chooseSaveLocation(exported.file, exportedFormat)
                                     } catch (e: CancellationException) {
                                         throw e
-                                    } catch (_: Exception) {
+                                    } catch (e: Exception) {
+                                        context.logcat(LogPriority.WARN, e) { "E-reader export failed" }
                                         failure = true
                                     } finally {
                                         job = null
@@ -777,8 +794,10 @@ internal class EreaderExportScreen(
                             },
                         ) { Text(stringResource(MR.strings.reader_export_create)) }
                     }
-                    result?.let { (file, exportedFormat) ->
+                    result?.let { (exported, exportedFormat) ->
+                        val file = exported.file
                         Text(file.name)
+                        if (exported.skippedMarginCrop) Text(stringResource(MR.strings.reader_export_crop_skipped))
                         Row {
                             Button(
                                 enabled = !saving && pendingSavePath == null,
@@ -843,16 +862,19 @@ internal class EreaderExportScreen(
                 },
             )
         }
-        preview?.let { image ->
+        preview?.let { result ->
             AlertDialog(
                 onDismissRequest = { preview = null },
                 title = { Text(stringResource(MR.strings.reader_export_preview)) },
                 text = {
-                    Image(
-                        bitmap = image.asImageBitmap(),
-                        contentDescription = stringResource(MR.strings.reader_export_preview),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (result.skippedMarginCrop) Text(stringResource(MR.strings.reader_export_crop_skipped))
+                        Image(
+                            bitmap = result.image.asImageBitmap(),
+                            contentDescription = stringResource(MR.strings.reader_export_preview),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                        )
+                    }
                 },
                 confirmButton = {
                     TextButton(onClick = { preview = null }) { Text(stringResource(MR.strings.action_ok)) }

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.export
 
 import android.content.ContentResolver
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -65,6 +66,10 @@ internal data class ExportBook(
     val missing: List<Chapter> = emptyList(),
     val manga: Manga? = null,
 )
+
+internal data class EreaderExportResult(val file: File, val skippedMarginCrop: Boolean)
+
+internal data class EreaderExportPreview(val image: Bitmap, val skippedMarginCrop: Boolean = false)
 
 internal const val CBZ_MIME = "application/vnd.comicbook+zip"
 
@@ -344,7 +349,7 @@ internal suspend fun previewEreaderExport(
     format: ExportFormat,
     options: MangaConversionOptions,
     epubImageMode: EpubImageMode,
-): android.graphics.Bitmap = withContext(Dispatchers.IO) {
+): EreaderExportPreview = withContext(Dispatchers.IO) {
     val temporary = freshExportFile(context, "preview", "png").parentFile!!
     try {
         val fixed = format == ExportFormat.XTC || format == ExportFormat.XTCH
@@ -354,7 +359,9 @@ internal suspend fun previewEreaderExport(
         val uri = chapter.files.first()
         if (epubImageMode == EpubImageMode.PRESERVE) {
             require(format.isEpub())
-            return@withContext reader.previewPreservedPage(uri, options.cropWhiteMargins)
+            var skippedMarginCrop = false
+            val bitmap = reader.previewPreservedPage(uri, options.cropWhiteMargins) { skippedMarginCrop = true }
+            return@withContext EreaderExportPreview(bitmap, skippedMarginCrop)
         }
         val profile = NooirDeviceProfiles.forId(requireNotNull(profileId))
         val page = reader.previewFirstPage(
@@ -371,7 +378,7 @@ internal suspend fun previewEreaderExport(
             qualityDownscale = format.isEpub() && chapter.isAi,
         ).first()
         val bytes = page.colorPng ?: GrayscalePng.encode(page)
-        checkNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+        EreaderExportPreview(checkNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)))
     } finally {
         temporary.deleteRecursively()
     }
@@ -397,7 +404,7 @@ internal suspend fun createEreaderExport(
     options: MangaConversionOptions,
     epubImageMode: EpubImageMode,
     onChapter: (Int, Int) -> Unit,
-): File = withContext(Dispatchers.IO) {
+): EreaderExportResult = withContext(Dispatchers.IO) {
     val preserve = epubImageMode == EpubImageMode.PRESERVE
     val profile = if (preserve) null else NooirDeviceProfiles.forId(requireNotNull(profileId))
     val format = if (preserve) {
@@ -419,6 +426,7 @@ internal suspend fun createEreaderExport(
     )
     val chapterEntries = mutableListOf<BookChapter>()
     var pageCount = 0
+    var skippedMarginCrop = false
     try {
         output.outputStream().buffered().use { stream ->
             if (xtc) {
@@ -462,6 +470,7 @@ internal suspend fun createEreaderExport(
                                 chapter.files,
                                 chapter.title,
                                 options.cropWhiteMargins,
+                                onMarginCropSkipped = { skippedMarginCrop = true },
                             )) {
                                 pageCount++
                                 yield(page)
@@ -503,7 +512,7 @@ internal suspend fun createEreaderExport(
                 )
             }
         }
-        output
+        EreaderExportResult(output, skippedMarginCrop)
     } catch (e: Exception) {
         workspace.deleteRecursively()
         throw e

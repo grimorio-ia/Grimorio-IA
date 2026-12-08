@@ -176,6 +176,7 @@
     <string name="sort_by_number">Pelo número do capítulo</string>
     <string name="manga_download">Fazer download</string>
     <string name="download_unread">Não lidos</string>
+    <string name="download_all_originals">Baixar todos os originais</string>
     <string name="confirm_delete_chapters">Você tem certeza que quer excluir os capítulos selecionados?</string>
     <string name="manga_tracking_tab">Monitoramento</string>
     <string name="reading">Lendo</string>
@@ -1101,6 +1102,7 @@
     <string name="reader_export_effective_color">Resolução efetiva em cor: %1$d × %2$d px</string>
     <string name="reader_export_keep_color">Preservar as cores das páginas</string>
     <string name="reader_export_crop">Recortar margens brancas</string>
+    <string name="reader_export_crop_skipped">As páginas grandes demais para recortar com segurança mantiveram as margens e a resolução originais.</string>
     <string name="reader_export_split">Dividir páginas duplas</string>
     <string name="reader_export_rtl">Leitura da direita para a esquerda</string>
     <string name="reader_export_landscape">Paisagem</string>

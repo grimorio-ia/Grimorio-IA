@@ -96,20 +96,27 @@ class AndroidPageSource(
         }
     }
 
-    internal fun preservedPages(inputUris: List<Uri>, chapter: String, cropWhiteMargins: Boolean): Sequence<ArchivePage> =
-        sourcePages(inputUris) { _, _, open ->
-            yield(preservedEpubPage(chapter, open, cropWhiteMargins, checkActive))
-        }
+    internal fun preservedPages(
+        inputUris: List<Uri>,
+        chapter: String,
+        cropWhiteMargins: Boolean,
+        onMarginCropSkipped: () -> Unit,
+    ): Sequence<ArchivePage> = sourcePages(inputUris) { _, _, open ->
+        yield(preservedEpubPage(chapter, open, cropWhiteMargins, workspace, checkActive, onMarginCropSkipped))
+    }
 
-    internal fun previewPreservedPage(sourceUri: Uri, cropWhiteMargins: Boolean): Bitmap =
-        sourcePages<Bitmap>(listOf(sourceUri), firstOnly = true) { _, _, open ->
-            if (cropWhiteMargins) {
-                val page = preservedEpubPage("", open, true, checkActive)
-                yield(decode { page.imagePng.inputStream() })
-            } else {
-                yield(decode(open))
-            }
-        }.toList().single()
+    internal fun previewPreservedPage(
+        sourceUri: Uri,
+        cropWhiteMargins: Boolean,
+        onMarginCropSkipped: () -> Unit,
+    ): Bitmap = sourcePages<Bitmap>(listOf(sourceUri), firstOnly = true) { _, _, open ->
+        if (cropWhiteMargins) {
+            val page = preservedEpubPage("", open, true, workspace, checkActive, onMarginCropSkipped)
+            yield(decode { page.imagePng.inputStream() })
+        } else {
+            yield(decode(open))
+        }
+    }.toList().single()
 
     private fun <T> sourcePages(
         inputUris: List<Uri>,

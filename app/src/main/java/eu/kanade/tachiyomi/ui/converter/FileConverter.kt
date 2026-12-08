@@ -252,7 +252,7 @@ class FileConverter(
                 check(images.isNotEmpty())
                 val pages = images.asSequence().map { image ->
                     job.ensureActive()
-                    preservedEpubPage(title, image::inputStream, false, job::ensureActive).also { image.delete() }
+                    preservedEpubPage(title, image::inputStream, false, work, job::ensureActive).also { image.delete() }
                 }
                 output.outputStream().buffered().use { stream ->
                     BookArchiveWriter.write(

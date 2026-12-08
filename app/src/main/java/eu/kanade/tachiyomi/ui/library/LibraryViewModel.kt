@@ -494,7 +494,7 @@ class LibraryViewModel(
     }
 
     /**
-     * Queues the amount specified of unread chapters from the list of selected manga
+     * Queues chapters from the selected manga.
      */
     fun performDownloadAction(action: DownloadAction) {
         when (action) {
@@ -504,6 +504,7 @@ class LibraryViewModel(
             DownloadAction.NEXT_25_CHAPTERS -> downloadNextChapters(25)
             DownloadAction.UNREAD_CHAPTERS -> downloadNextChapters(null)
             DownloadAction.BOOKMARKED_CHAPTERS -> downloadBookmarkedChapters()
+            DownloadAction.ALL_CHAPTERS -> downloadNextChapters(null, includeRead = true)
             DownloadAction.AI_NEXT_CHAPTERS,
             DownloadAction.AI_UNREAD_CHAPTERS,
             DownloadAction.AI_ALL_CHAPTERS,
@@ -514,13 +515,17 @@ class LibraryViewModel(
         clearSelection()
     }
 
-    private fun downloadNextChapters(amount: Int?) {
+    private fun downloadNextChapters(amount: Int?, includeRead: Boolean = false) {
         val mangas = selectedManga
         appScope.launch {
             mangas.forEach { manga ->
-                val chapters = getNextChapters.await(manga.id)
-                    .filterNotQueuedOrDownloaded(manga)
-                    .let { if (amount != null) it.take(amount) else it }
+                val chapters = if (includeRead) {
+                    getChaptersByMangaId.await(manga.id, applyScanlatorFilter = true)
+                } else {
+                    getNextChapters.await(manga.id)
+                        .filterNotQueuedOrDownloaded(manga)
+                        .let { if (amount != null) it.take(amount) else it }
+                }
 
                 downloadManager.downloadChapters(manga, chapters)
             }
