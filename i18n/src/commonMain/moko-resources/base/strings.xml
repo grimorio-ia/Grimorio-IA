@@ -1210,7 +1210,6 @@
     <string name="ai_queue_empty">No AI downloads in the queue</string>
     <string name="ai_width">Output width</string>
     <string name="ai_native">Native resolution</string>
-    <string name="ai_bigme_width">1072 px (Bigme B6)</string>
     <string name="ai_custom_width">Custom width</string>
     <string name="ai_width_range">Width in pixels (64–16384)</string>
     <string name="ai_format">File format</string>
