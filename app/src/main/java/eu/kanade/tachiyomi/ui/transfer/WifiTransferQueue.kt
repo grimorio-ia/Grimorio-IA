@@ -32,6 +32,16 @@ internal fun LazyListScope.wifiTransferQueue(
     onToggle: (String?) -> Unit,
 ) {
     val groups = offer.items.withIndex().groupBy { it.value.manga }
+    val current = state.completed.takeIf { state.phase == TransferPhase.TRANSFERRING }
+        ?.let(offer.items::getOrNull)
+    val pendingSize = current?.files?.takeIf { it.all { file -> file.bytes != null } }
+        ?.sumOf { it.bytes ?: 0L }
+    val activeChapter = if (pendingSize != null && pendingSize > 0) {
+        val preceding = offer.items.take(state.completed).sumOf { item -> item.files.sumOf { it.bytes ?: 0L } }
+        ((state.bytes - preceding).toDouble() / pendingSize).toFloat().coerceIn(0f, 1f)
+    } else {
+        0f
+    }
     groups.forEach { (mangaIndex, transfers) ->
         val work = mangaIndex?.let(offer.works::get)
         val key = "${offer.id}:${mangaIndex ?: "files"}"
@@ -57,6 +67,7 @@ internal fun LazyListScope.wifiTransferQueue(
                 total = transfers.size,
                 expanded = expanded,
                 onClick = { onToggle(if (expanded) null else key) },
+                activeChapter = activeChapter.takeIf { current?.manga == mangaIndex } ?: 0f,
             )
         }
         if (expanded) {

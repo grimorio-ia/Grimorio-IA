@@ -61,8 +61,16 @@ class DownloadStore(
     @Synchronized
     internal fun setPaused(mangaId: Long, value: Boolean) {
         val updated = if (value) paused.value + mangaId else paused.value - mangaId
+        if (updated == paused.value) return
         seriesPrefs.edit { putStringSet("paused", updated.map(Long::toString).toSet()) }
         paused.value = updated
+    }
+
+    @Synchronized
+    internal fun resetSeries() {
+        seriesPrefs.edit { clear() }
+        completed.value = emptyMap()
+        paused.value = emptySet()
     }
 
     private fun saveCompleted(updated: Map<Long, List<QueuedChapterFile>>) {
