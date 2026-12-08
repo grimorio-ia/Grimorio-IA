@@ -34,6 +34,11 @@ def wait_node(device, labels, name, seconds=20):
     until = time.monotonic() + seconds
     while time.monotonic() < until:
         nodes = hierarchy(device, name)
+        if any(node.attrib.get("text") == "Pixel Launcher isn't responding" for node in nodes):
+            close = next((node for node in nodes if node.attrib.get("text") == "Close app"), None)
+            if close is not None:
+                tap_node(device, close)
+                continue
         for node in nodes:
             if any(str(node.attrib.get(key, "")).lower() in [label.lower() for label in labels]
                    for key in ("text", "content-desc")):
@@ -86,11 +91,6 @@ try:
          "system-images;android-34;google_apis;x86_64", "-d", "pixel_5", "-f"],
         input=b"no\n", stdout=secondary_log, stderr=subprocess.STDOUT, check=True, timeout=45,
     )
-    secondary = subprocess.Popen(
-        [str(sdk / "emulator" / "emulator"), "-avd", "grimorio-peer", "-port", "5556",
-         "-no-snapshot", "-no-window", "-noaudio", "-no-boot-anim", "-gpu", "swiftshader_indirect"],
-        stdout=secondary_log, stderr=subprocess.STDOUT,
-    )
     install(RECEIVER, apk, 720)
     adb(RECEIVER, "install", "-g", str(test))
     output = adb(RECEIVER, "shell", "am", "instrument", "-w", "-e", "class",
@@ -121,7 +121,13 @@ try:
     tap(RECEIVER, "Allow", "folder-permission")
     wait_node(RECEIVER, "GrimorioQA", "folder-saved")
 
-    deadline = time.monotonic() + 110
+    secondary = subprocess.Popen(
+        [str(sdk / "emulator" / "emulator"), "-avd", "grimorio-peer", "-port", "5556",
+         "-no-snapshot", "-no-window", "-noaudio", "-no-boot-anim", "-gpu", "swiftshader_indirect",
+         "-cores", "2", "-memory", "2048"],
+        stdout=secondary_log, stderr=subprocess.STDOUT,
+    )
+    deadline = time.monotonic() + 150
     while adb(SENDER, "shell", "getprop", "sys.boot_completed", check=False).strip() != b"1":
         if time.monotonic() > deadline or secondary.poll() is not None:
             raise AssertionError("The second emulator did not finish booting")
@@ -155,7 +161,8 @@ try:
         node = wait_node(SENDER, PHOTO, "files-photo")
     tap_node(SENDER, node, hold=True)
     tap(SENDER, ("Share", "Share selected items"), "photo-share")
-    tap(SENDER, ("Grimório IA", "Grimório IA Dev", "Grimório IA (Dev)"), "system-share")
+    capture(SENDER, "sharesheet")
+    tap(SENDER, ("Grimório IA", "Grimório IA Dev", "Grimório IA (Dev)"), "system-share", 28)
     wait_node(SENDER, "Choose a receiving device", "share-opens-send")
     capture(SENDER, "devices-light-phone")
     model = adb(RECEIVER, "shell", "getprop", "ro.product.model").decode().strip()[:18]
