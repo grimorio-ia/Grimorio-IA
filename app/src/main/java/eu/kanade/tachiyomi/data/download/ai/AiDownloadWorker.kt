@@ -91,8 +91,8 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
     private suspend fun execute(task: AiDownloadTask, downloader: AiChapterDownloader) = coroutineScope {
         val work = async {
             try {
-                val result = downloader.download(task)
-                queue.finish(task, AiTaskState.COMPLETE, result = result)
+                val originalAvailable = downloader.download(task)
+                queue.finish(task, AiTaskState.COMPLETE, originalAvailable = originalAvailable)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AiConnectionLost) {
@@ -102,7 +102,7 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
             }
         }
         val observer = launch {
-            queue.tasks.first { tasks -> tasks.none { it == task } }
+            queue.tasks.first { tasks -> tasks.none { it.hasRevision(task) } }
             work.cancel()
         }
         try {
