@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
+import android.net.Uri
+import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -63,6 +65,8 @@ class DownloadManager(
 
     val isDownloaderRunning
         get() = DownloadWorker.isRunningFlow(context)
+    internal val completedSeries get() = downloader.completedSeries
+    internal val pausedSeries get() = downloader.pausedSeries
 
     /**
      * Starts the download worker, which runs the downloader.
@@ -78,6 +82,29 @@ class DownloadManager(
      */
     suspend fun pauseDownloads() {
         downloader.pause()
+    }
+
+    internal suspend fun setSeriesPaused(mangaId: Long, paused: Boolean, retry: Boolean = false) {
+        downloader.setSeriesPaused(mangaId, paused, retry)
+        if (!paused && !downloader.isRunning) DownloadWorker.start(context, retryErrors = false)
+    }
+
+    internal suspend fun cancelSeries(mangaId: Long, deleteCompleted: Boolean) {
+        val files = downloader.cancelSeries(mangaId)
+        if (deleteCompleted) deleteQueuedFiles(files)
+    }
+
+    internal suspend fun deleteQueuedFiles(files: List<QueuedChapterFile>) {
+        if (files.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            var failed = false
+            for (saved in files) {
+                val file = UniFile.fromUri(context, Uri.parse(saved.uri)) ?: continue
+                if (file.exists() && file.lastModified() == saved.modified && !file.delete()) failed = true
+            }
+            cache.invalidateCache()
+            check(!failed) { "Could not delete one or more chapters" }
+        }
     }
 
     /**

@@ -9,10 +9,13 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -37,6 +40,21 @@ class DownloadQueueViewModel(
 
     val isDownloaderRunning = downloadManager.isDownloaderRunning
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), false)
+
+    internal val pausedSeries = downloadManager.pausedSeries
+    internal val completedByManga = downloadManager.completedSeries
+        .map { groups -> groups.mapValues { it.value.size } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), emptyMap())
+    private val mutableCancelError = MutableStateFlow(false)
+    internal val cancelError = mutableCancelError.asStateFlow()
+
+    fun clearCancelError() {
+        mutableCancelError.value = false
+    }
+
+    fun setSeriesPaused(mangaId: Long, paused: Boolean, retry: Boolean) {
+        viewModelScope.launch { downloadManager.setSeriesPaused(mangaId, paused, retry) }
+    }
 
     fun startDownloads() {
         downloadManager.startDownloads()
@@ -84,12 +102,15 @@ class DownloadQueueViewModel(
         reorder(if (toTop) selectedSeries + otherSeries else otherSeries + selectedSeries)
     }
 
-    fun cancelSeries(download: Download) {
-        val allDownloadsForSeries = state.value
-            .flatMap { it.downloads }
-            .filter { it.manga.id == download.manga.id }
-        if (allDownloadsForSeries.isNotEmpty()) {
-            cancel(allDownloadsForSeries)
+    fun cancelSeries(mangaId: Long, deleteCompleted: Boolean) {
+        viewModelScope.launch {
+            try {
+                downloadManager.cancelSeries(mangaId, deleteCompleted)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                mutableCancelError.value = true
+            }
         }
     }
 

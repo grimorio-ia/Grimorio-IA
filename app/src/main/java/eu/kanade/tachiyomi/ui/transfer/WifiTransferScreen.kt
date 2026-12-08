@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.download.CancelQueuedWorkDialog
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.transfer.MangaTransferEdition
 import eu.kanade.tachiyomi.data.transfer.TransferEdition
@@ -108,6 +109,8 @@ internal class WifiTransferScreen(
         var library by remember { mutableStateOf<List<Manga>?>(null) }
         var libraryFailed by remember { mutableStateOf(false) }
         var showMissing by rememberSaveable { mutableStateOf(false) }
+        var expandedWork by rememberSaveable { mutableStateOf<String?>(null) }
+        var showCancel by rememberSaveable { mutableStateOf(false) }
         var folder by remember {
             val saved = preferences.getString("receive_folder", null)?.let(Uri::parse)
             mutableStateOf(
@@ -156,6 +159,21 @@ internal class WifiTransferScreen(
         }
         val folderLabel = folder?.let(::folderName)
         val needsFolder = state.incoming?.items?.any { it.edition == TransferEdition.FILE } == true
+        val queueOffer = if (receiving) state.incoming else offer
+        val requestStop = {
+            if (queueOffer != null) showCancel = true else controller.cancelTransfer(delete = false)
+        }
+        if (showCancel) {
+            CancelQueuedWorkDialog(
+                title = stringResource(MR.strings.wifi_transfer_title),
+                canDelete = receiving && state.saved > 0,
+                onCancel = { delete ->
+                    showCancel = false
+                    controller.cancelTransfer(delete)
+                },
+                onDismiss = { showCancel = false },
+            )
+        }
         DisposableEffect(browse) {
             if (browse) controller.discover()
             onDispose { if (browse) controller.stopDiscovery() }
@@ -200,7 +218,9 @@ internal class WifiTransferScreen(
                         canAccept = !needsFolder || folderLabel != null,
                         accept = { controller.decide(folder, true) },
                         decline = { controller.decide(null, false) },
-                        stop = { controller.stop() },
+                        stop = requestStop,
+                        pause = controller::pauseTransfer,
+                        resume = controller::resumeTransfer,
                     )
                 } else if (pickingLibrary) {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -235,6 +255,7 @@ internal class WifiTransferScreen(
                                 chooseFolder = { folderPicker.launch(folder) },
                                 retry = ::receive,
                                 close = ::back,
+                                cancel = requestStop,
                             )
                         }
 
@@ -250,8 +271,10 @@ internal class WifiTransferScreen(
                                     state.phase.active -> OutgoingStatus(
                                         state,
                                         offer,
-                                        controller::confirmPeer,
-                                        { controller.stop() },
+                                        remainConfirmed = controller::confirmPeer,
+                                        pause = controller::pauseTransfer,
+                                        resume = controller::resumeTransfer,
+                                        cancel = requestStop,
                                     )
 
                                     else -> {
@@ -266,6 +289,14 @@ internal class WifiTransferScreen(
                                                 requestNotifications()
                                             },
                                         )
+                                        if (state.canRetry && state.issue != null) {
+                                            OutlinedButton(onClick = controller::resumeTransfer) {
+                                                Text(stringResource(MR.strings.action_retry))
+                                            }
+                                            TextButton(onClick = requestStop) {
+                                                Text(stringResource(MR.strings.action_cancel))
+                                            }
+                                        }
                                         TextButton(onClick = {
                                             controller.clear()
                                             showMissing = false
@@ -377,6 +408,7 @@ internal class WifiTransferScreen(
                             }
                         }
                     }
+                    if (queueOffer != null) wifiTransferQueue(queueOffer, state, expandedWork) { expandedWork = it }
                     if (showMissing && !receiving) {
                         items(state.outgoing?.missing.orEmpty()) { missing ->
                             val label = if (missing.edition == TransferEdition.ENHANCED) {
@@ -549,9 +581,17 @@ private fun DevicePicker(
 }
 
 @Composable
-private fun OutgoingStatus(state: WifiTransferState, offer: TransferOffer, confirm: () -> Unit, cancel: () -> Unit) {
+private fun OutgoingStatus(
+    state: WifiTransferState,
+    offer: TransferOffer,
+    remainConfirmed: () -> Unit,
+    pause: () -> Unit,
+    resume: () -> Unit,
+    cancel: () -> Unit,
+) {
     val title = when (state.phase) {
         TransferPhase.PAIRING -> MR.strings.wifi_transfer_check_devices
+        TransferPhase.PAUSED -> MR.strings.queued_work_paused
         TransferPhase.CONNECTING -> MR.strings.wifi_transfer_connecting
         TransferPhase.WAITING_APPROVAL -> MR.strings.wifi_transfer_wait_approval
         else -> MR.strings.wifi_transfer_sending
@@ -565,7 +605,13 @@ private fun OutgoingStatus(state: WifiTransferState, offer: TransferOffer, confi
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.phase == TransferPhase.PAIRING) {
-            Button(onClick = confirm) { Text(stringResource(MR.strings.wifi_transfer_confirm_peer)) }
+            Button(onClick = remainConfirmed) { Text(stringResource(MR.strings.wifi_transfer_confirm_peer)) }
+        }
+        if (state.phase == TransferPhase.TRANSFERRING) {
+            OutlinedButton(onClick = pause) { Text(stringResource(MR.strings.action_pause)) }
+        }
+        if (state.phase == TransferPhase.PAUSED) {
+            Button(onClick = resume) { Text(stringResource(MR.strings.action_resume)) }
         }
         TextButton(onClick = cancel) { Text(stringResource(MR.strings.action_cancel)) }
     }
@@ -579,6 +625,7 @@ private fun ReceivePane(
     chooseFolder: () -> Unit,
     retry: () -> Unit,
     close: () -> Unit,
+    cancel: () -> Unit,
 ) {
     var manual by rememberSaveable(state.session) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -586,6 +633,9 @@ private fun ReceivePane(
             TransferPhase.IDLE, TransferPhase.ERROR -> {
                 Heading(stringResource(MR.strings.wifi_transfer_receive))
                 state.issue?.let { TransferError(it) }
+                if (state.saved > 0) {
+                    TextButton(onClick = cancel) { Text(stringResource(MR.strings.action_cancel)) }
+                }
                 Button(onClick = retry, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(MR.strings.wifi_transfer_make_visible))
                 }
@@ -631,6 +681,7 @@ private fun ReceivePane(
                         },
                     ),
                 )
+                if (state.incoming != null) Supporting(stringResource(MR.strings.wifi_transfer_wait_resume))
                 ReceiveFolder(folderLabel, folderError, chooseFolder)
                 TextButton(onClick = { manual = !manual }) {
                     Text(
@@ -658,12 +709,16 @@ private fun ReceivePane(
                 state.comparison?.let { Comparison(it, sending = false) }
             }
 
+            TransferPhase.PAUSED -> {
+                Heading(stringResource(MR.strings.queued_work_paused))
+                state.incoming?.let { TransferProgress(state, it) }
+            }
+
             TransferPhase.REVIEW -> {
                 Heading(stringResource(MR.strings.wifi_transfer_review_incoming))
                 state.incoming?.let { offer ->
                     TransferSummary(offer)
-                    val names = offer.works.map { it.title } +
-                        offer.items.filter { it.edition == TransferEdition.FILE }.map { it.files.single().name }
+                    val names = offer.items.filter { it.edition == TransferEdition.FILE }.map { it.files.single().name }
                     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                         Column(
                             Modifier.fillMaxWidth().padding(16.dp),
@@ -732,6 +787,8 @@ private fun ReceiveActions(
     accept: () -> Unit,
     decline: () -> Unit,
     stop: () -> Unit,
+    pause: () -> Unit,
+    resume: () -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Box(
@@ -747,6 +804,16 @@ private fun ReceiveActions(
                         Text(stringResource(MR.strings.wifi_transfer_decline))
                     }
                 } else {
+                    if (phase == TransferPhase.TRANSFERRING) {
+                        OutlinedButton(onClick = pause, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(MR.strings.action_pause))
+                        }
+                    }
+                    if (phase == TransferPhase.PAUSED) {
+                        Button(onClick = resume, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(MR.strings.action_resume))
+                        }
+                    }
                     OutlinedButton(onClick = stop, modifier = Modifier.fillMaxWidth()) {
                         val label = if (phase == TransferPhase.LISTENING) {
                             MR.strings.wifi_transfer_stop_receiving
@@ -838,6 +905,8 @@ private fun TransferError(issue: TransferIssue) {
         TransferIssue.SOURCE_UNAVAILABLE -> MR.strings.wifi_transfer_source_unavailable
         TransferIssue.SERVICE_BLOCKED -> MR.strings.wifi_transfer_service_blocked
         TransferIssue.AUTHENTICATION -> MR.strings.wifi_transfer_authentication_failed
+        TransferIssue.PEER_PAUSED -> MR.strings.wifi_transfer_receiver_paused
+        TransferIssue.DELETE_FAILED -> MR.strings.queued_work_delete_failed
         TransferIssue.CODE -> MR.strings.wifi_transfer_code_failed
         TransferIssue.MANUAL_REQUIRED -> MR.strings.wifi_transfer_manual_required
         TransferIssue.DECLINED -> MR.strings.wifi_transfer_declined

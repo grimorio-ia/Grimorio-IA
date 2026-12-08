@@ -12,6 +12,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -73,7 +74,7 @@ class DownloadWorker(context: Context, workerParams: WorkerParameters) : Corouti
         }
 
         setForegroundSafely()
-        if (!downloader.start()) return Result.failure()
+        if (!downloader.start(inputData.getBoolean(RETRY_ERRORS, true))) return Result.failure()
 
         try {
             while (networkIssue == null && downloader.isRunning) {
@@ -103,13 +104,20 @@ class DownloadWorker(context: Context, workerParams: WorkerParameters) : Corouti
     companion object {
         private const val TAG = "Downloader"
 
-        fun start(context: Context) {
+        private const val RETRY_ERRORS = "retry_errors"
+
+        fun start(context: Context, retryErrors: Boolean = true) {
             val request = OneTimeWorkRequestBuilder<DownloadWorker>()
                 .addTag(TAG)
+                .setInputData(workDataOf(RETRY_ERRORS to retryErrors))
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(TAG, ExistingWorkPolicy.KEEP, request)
+                .enqueueUniqueWork(
+                    TAG,
+                    if (retryErrors) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.APPEND_OR_REPLACE,
+                    request,
+                )
         }
 
         fun isRunningFlow(context: Context): Flow<Boolean> {

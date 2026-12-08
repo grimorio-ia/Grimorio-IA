@@ -5,6 +5,7 @@ import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,8 +33,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +51,8 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.DropdownMenu
+import eu.kanade.presentation.download.CancelQueuedWorkDialog
+import eu.kanade.presentation.download.QueuedWorkHeader
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.download.ai.AiDownloadQueue
 import eu.kanade.tachiyomi.data.download.ai.AiDownloadSettings
@@ -56,12 +61,18 @@ import eu.kanade.tachiyomi.data.download.ai.AiOutput
 import eu.kanade.tachiyomi.data.download.ai.AiStage
 import eu.kanade.tachiyomi.data.download.ai.AiTaskState
 import eu.kanade.tachiyomi.data.download.ai.LOCAL_GPU_SCALE
+import eu.kanade.tachiyomi.data.download.ai.currentAiBatch
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.MoreVert
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
@@ -207,6 +218,34 @@ internal object AiDownloadScreen : Screen() {
         val progress by queue.progress.collectAsStateWithLifecycle()
         val navigator = LocalNavigator.currentOrThrow
         val scope = rememberCoroutineScope()
+        val context = LocalContext.current
+        val graph = context.appGraph
+        val groups = remember(tasks) { tasks.groupBy { it.mangaId }.mapValues { currentAiBatch(it.value) } }
+        var expanded by rememberSaveable { mutableStateOf<Long?>(null) }
+        var cancel by rememberSaveable { mutableStateOf<Long?>(null) }
+        cancel?.let { mangaId ->
+            val rows = groups[mangaId].orEmpty()
+            if (rows.isNotEmpty()) {
+                CancelQueuedWorkDialog(
+                    title = rows.first().title,
+                    canDelete = rows.any { it.savedFiles.isNotEmpty() },
+                    onCancel = { delete ->
+                        cancel = null
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                val files = queue.cancelSeries(mangaId)
+                                if (delete) graph.downloadManager.deleteQueuedFiles(files)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                withContext(Dispatchers.Main) { context.toast(MR.strings.queued_work_delete_failed) }
+                            }
+                        }
+                    },
+                    onDismiss = { cancel = null },
+                )
+            }
+        }
         Scaffold(
             topBar = { AppBar(title = stringResource(MR.strings.ai_download_queue), navigateUp = navigator::pop) },
         ) { padding ->
@@ -217,59 +256,130 @@ internal object AiDownloadScreen : Screen() {
             } else {
                 LazyColumn(contentPadding = padding) {
                     item { DownloadNotificationsAction() }
-                    items(tasks, key = { it.id }) { task ->
-                        val active = progress?.takeIf { it.id == task.id }
-                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(task.chapter, style = MaterialTheme.typography.titleSmall)
-                                Text(task.title, style = MaterialTheme.typography.bodyMedium)
-                                val settings = task.settings
-                                val profile = if (settings.remote) {
-                                    val width = if (settings.width == 0) {
-                                        stringResource(MR.strings.ai_native)
-                                    } else {
-                                        "${settings.width} px"
-                                    }
-                                    "${stringResource(settings.model.titleRes)} · $width"
-                                } else {
-                                    stringResource(MR.strings.ai_local_profile, settings.scale)
-                                }
-                                Text(
-                                    "$profile · ${settings.output.name}",
-                                    style = MaterialTheme.typography.bodySmall,
+                    groups.forEach { (mangaId, rows) ->
+                        val showDetails = expanded == mangaId
+                        val completed = rows.count { it.state == AiTaskState.COMPLETE }
+                        val active = progress?.takeIf { current -> rows.any { it.id == current.id } }
+                        item(key = "ai-manga-$mangaId") {
+                            val manga by produceState<Manga?>(null, mangaId) {
+                                value = withContext(Dispatchers.IO) { graph.getManga.await(mangaId) }
+                            }
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                QueuedWorkHeader(
+                                    title = rows.first().title,
+                                    cover = manga,
+                                    completed = completed,
+                                    total = rows.size,
+                                    expanded = showDetails,
+                                    onClick = { expanded = if (showDetails) null else mangaId },
+                                    activeChapter = active?.takeIf { it.total > 0 && it.stage != AiStage.COMPLETE }
+                                        ?.let { it.done.toFloat() / it.total } ?: 0f,
                                 )
-                                Text(stringResource(active?.stage?.title() ?: task.state.title()))
-                                if (task.state == AiTaskState.COMPLETE) {
-                                    Text(
-                                        stringResource(
-                                            if (task.originalAvailable ==
-                                                true
-                                            ) {
-                                                MR.strings.ai_kept
+                                if (showDetails && completed < rows.size) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (rows.any { it.state in setOf(AiTaskState.QUEUED, AiTaskState.WAITING) }) {
+                                            TextButton(onClick = {
+                                                scope.launch(Dispatchers.IO) {
+                                                    queue.changeSeries(
+                                                        mangaId,
+                                                        setOf(AiTaskState.QUEUED, AiTaskState.WAITING),
+                                                        AiTaskState.PAUSED,
+                                                    )
+                                                }
+                                            }) { Text(stringResource(MR.strings.ai_pause)) }
+                                        }
+                                        if (rows.any { it.state == AiTaskState.PAUSED }) {
+                                            TextButton(onClick = {
+                                                scope.launch(Dispatchers.IO) {
+                                                    queue.changeSeries(
+                                                        mangaId,
+                                                        setOf(AiTaskState.PAUSED),
+                                                        AiTaskState.QUEUED,
+                                                    )
+                                                }
+                                            }) { Text(stringResource(MR.strings.ai_resume)) }
+                                        }
+                                        if (rows.any { it.state in setOf(AiTaskState.WAITING, AiTaskState.FAILED) }) {
+                                            TextButton(onClick = {
+                                                scope.launch(Dispatchers.IO) {
+                                                    queue.changeSeries(
+                                                        mangaId,
+                                                        setOf(AiTaskState.WAITING, AiTaskState.FAILED),
+                                                        AiTaskState.QUEUED,
+                                                    )
+                                                }
+                                            }) { Text(stringResource(MR.strings.ai_retry)) }
+                                        }
+                                        TextButton(onClick = { cancel = mangaId }) {
+                                            Text(stringResource(MR.strings.action_cancel))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (showDetails) {
+                            items(rows, key = { it.id }) { task ->
+                                val active = progress?.takeIf { it.id == task.id }
+                                Row(
+                                    Modifier.fillMaxWidth().padding(
+                                        start = 16.dp,
+                                        end = 8.dp,
+                                        top = 12.dp,
+                                        bottom = 12.dp,
+                                    ),
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(task.chapter, style = MaterialTheme.typography.titleSmall)
+                                        Text(task.title, style = MaterialTheme.typography.bodyMedium)
+                                        val settings = task.settings
+                                        val profile = if (settings.remote) {
+                                            val width = if (settings.width == 0) {
+                                                stringResource(MR.strings.ai_native)
                                             } else {
-                                                MR.strings.ai_enhanced_only
-                                            },
-                                        ),
+                                                "${settings.width} px"
+                                            }
+                                            "${stringResource(settings.model.titleRes)} · $width"
+                                        } else {
+                                            stringResource(MR.strings.ai_local_profile, settings.scale)
+                                        }
+                                        Text(
+                                            "$profile · ${settings.output.name}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        Text(stringResource(active?.stage?.title() ?: task.state.title()))
+                                        if (task.state == AiTaskState.COMPLETE) {
+                                            Text(
+                                                stringResource(
+                                                    if (task.originalAvailable ==
+                                                        true
+                                                    ) {
+                                                        MR.strings.ai_kept
+                                                    } else {
+                                                        MR.strings.ai_enhanced_only
+                                                    },
+                                                ),
+                                            )
+                                        }
+                                        if (active != null && active.total > 0) {
+                                            LinearProgressIndicator({
+                                                active.done.toFloat() / active.total
+                                            }, Modifier.fillMaxWidth())
+                                            Text(stringResource(MR.strings.ai_page_progress, active.done, active.total))
+                                        } else if (active != null) {
+                                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                                        }
+                                        task.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    }
+                                    TaskMenu(
+                                        task,
+                                        { state -> scope.launch(Dispatchers.IO) { queue.setState(task.id, state) } },
+                                        { scope.launch(Dispatchers.IO) { queue.moveUp(task.id) } },
+                                        { scope.launch(Dispatchers.IO) { queue.remove(task.id) } },
                                     )
                                 }
-                                if (active != null && active.total > 0) {
-                                    LinearProgressIndicator({
-                                        active.done.toFloat() / active.total
-                                    }, Modifier.fillMaxWidth())
-                                    Text(stringResource(MR.strings.ai_page_progress, active.done, active.total))
-                                } else if (active != null) {
-                                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                                }
-                                task.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                HorizontalDivider()
                             }
-                            TaskMenu(
-                                task,
-                                { state -> scope.launch(Dispatchers.IO) { queue.setState(task.id, state) } },
-                                { scope.launch(Dispatchers.IO) { queue.moveUp(task.id) } },
-                                { scope.launch(Dispatchers.IO) { queue.remove(task.id) } },
-                            )
                         }
-                        HorizontalDivider()
                     }
                 }
             }

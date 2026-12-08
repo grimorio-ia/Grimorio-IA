@@ -101,6 +101,7 @@ class WifiTransferService : Service() {
         val receiving = state.direction == TransferDirection.RECEIVE
         val title = when (state.phase) {
             TransferPhase.LISTENING -> MR.strings.wifi_transfer_ready
+            TransferPhase.PAUSED -> MR.strings.queued_work_paused
             TransferPhase.PAIRING -> MR.strings.wifi_transfer_check_devices
             TransferPhase.REVIEW -> MR.strings.wifi_transfer_review_incoming
             TransferPhase.WAITING_APPROVAL -> MR.strings.wifi_transfer_wait_approval

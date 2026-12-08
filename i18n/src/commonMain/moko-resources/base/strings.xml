@@ -1470,4 +1470,17 @@
     <string name="wifi_transfer_destination_missing">Choose where to save received files</string>
     <string name="wifi_transfer_stop_receiving">Stop receiving</string>
     <string name="wifi_transfer_authentication_failed">Grimório IA could not verify the device. Stop receiving on that device, make it visible again and retry.</string>
+    <string name="queued_work_count">%1$d of %2$d · %3$d remaining</string>
+    <string name="queued_work_cancel_title">Cancel this batch?</string>
+    <string name="queued_work_delete_saved">Also delete files saved by this batch</string>
+    <string name="queued_work_confirm_cancel">Cancel batch</string>
+    <string name="queued_work_back">Go back</string>
+    <string name="queued_work_delete_failed">Some files from this batch could not be deleted.</string>
+    <string name="queued_work_completed">Completed</string>
+    <string name="queued_work_active">Transferring</string>
+    <string name="queued_work_paused">Paused</string>
+    <string name="queued_work_interrupted">Interrupted</string>
+    <string name="queued_work_waiting">Waiting</string>
+    <string name="wifi_transfer_wait_resume">Ready again. Resume the transfer on the sending device.</string>
+    <string name="wifi_transfer_receiver_paused">The receiving device paused the transfer. Resume it there before trying again.</string>
 </resources>
