@@ -133,7 +133,7 @@ jobs:
           keyPassword: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE_PASSWORD }}
         run: >-
           ./gradlew :app:assembleRelease --no-daemon --no-isolated-projects --no-configuration-cache --info --stacktrace
-          ${{ matrix.task == 'apk' && '-PgrimorioArm64Only' || '' }}
+          ${{ matrix.task == 'apk' && '-PgrimorioArm64Only -PgrimorioReleaseCode=10012 -PgrimorioVersionName=1.0.8-vpn-teste -Penable-updater=true' || '' }}
 
       - name: Verify packaged ARM64 GPU backend and signature
         if: ${{ !inputs.model_only && matrix.task != 'checks' }}
