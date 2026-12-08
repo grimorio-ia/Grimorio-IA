@@ -21,13 +21,16 @@ class ConverterAndroidSmokeTest {
     fun rendersAllPdfPagesInOrder() = runBlocking {
         val pdf = File(cache, "converter-smoke.pdf")
         try {
-            PdfDocument().use { document ->
+            val document = PdfDocument()
+            try {
                 listOf(Color.BLUE, Color.RED).forEachIndexed { index, color ->
                     val page = document.startPage(PdfDocument.PageInfo.Builder(180, 240, index + 1).create())
                     page.canvas.drawColor(color)
                     document.finishPage(page)
                 }
                 pdf.outputStream().use(document::writeTo)
+            } finally {
+                document.close()
             }
             val seen = mutableListOf<Int>()
             forEachConverterPage(pdf, ConverterInputType.PDF, {}) { page, index, total ->
