@@ -1039,7 +1039,6 @@
     <string name="ai_queue_empty">Nenhum download com IA na fila</string>
     <string name="ai_width">Largura de saída</string>
     <string name="ai_native">Resolução nativa</string>
-    <string name="ai_bigme_width">1072 px (Bigme B6)</string>
     <string name="ai_custom_width">Largura personalizada</string>
     <string name="ai_width_range">Largura em pixels (64–16384)</string>
     <string name="ai_format">Formato do arquivo</string>

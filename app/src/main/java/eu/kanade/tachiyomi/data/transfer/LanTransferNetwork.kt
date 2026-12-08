@@ -30,7 +30,7 @@ import javax.security.auth.x500.X500Principal
 import kotlin.coroutines.resume
 
 private const val SERVICE_TYPE = "_grimorio-share._tcp."
-private const val RECEIVE_KEY = "grimorio.lan.transfer"
+private const val RECEIVE_KEY = "grimorio.lan.transfer.v2"
 private const val CERTIFICATE_ATTRIBUTE = "pair-v2"
 internal val wifiTransferDeviceName: String get() = Build.MODEL.ifBlank { "Grimório IA" }.take(18)
 
@@ -223,7 +223,9 @@ internal class TransferTlsReceiver private constructor(private val context: SSLC
                 KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
                     initialize(
                         KeyGenParameterSpec.Builder(RECEIVE_KEY, KeyProperties.PURPOSE_SIGN)
+                            // Conscrypt passes an already hashed ECDSA signature input to Android Keystore.
                             .setDigests(
+                                KeyProperties.DIGEST_NONE,
                                 KeyProperties.DIGEST_SHA256,
                                 KeyProperties.DIGEST_SHA384,
                                 KeyProperties.DIGEST_SHA512,

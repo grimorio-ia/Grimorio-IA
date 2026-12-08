@@ -78,10 +78,9 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
         )
     }
     var model by remember { mutableStateOf(preferences.remoteAiModel.get()) }
-    val initialWidth = remember { preferences.remoteAiConfig().targetWidth }
-    val presets = listOf(0, 1072, 1440, 2048)
-    var selectedWidth by remember { mutableIntStateOf(initialWidth.takeIf { it in presets } ?: CUSTOM_WIDTH) }
-    var widthText by remember { mutableStateOf(initialWidth.toString()) }
+    val presets = listOf(1072, 1440, 2048)
+    var selectedWidth by remember { mutableIntStateOf(0) }
+    var widthText by remember { mutableStateOf("") }
     var selectedOutput by remember { mutableStateOf(AiOutput.JPEG) }
     var keepOriginal by remember { mutableStateOf(true) }
     var reuse by remember { mutableStateOf(true) }
@@ -113,13 +112,11 @@ internal fun AiDownloadDialog(count: Int, onDismiss: () -> Unit, onSubmit: (AiDo
                     }
                     Text(stringResource(MR.strings.ai_width), style = MaterialTheme.typography.titleSmall)
                     AiChoice(stringResource(MR.strings.ai_native), selectedWidth == 0) { selectedWidth = 0 }
-                    presets.drop(1).forEach { preset ->
-                        val name = if (preset == 1072) stringResource(MR.strings.ai_bigme_width) else "$preset px"
-                        AiChoice(name, selectedWidth == preset) { selectedWidth = preset }
+                    presets.forEach { preset ->
+                        AiChoice("$preset px", selectedWidth == preset) { selectedWidth = preset }
                     }
                     AiChoice(stringResource(MR.strings.ai_custom_width), selectedWidth == CUSTOM_WIDTH) {
                         selectedWidth = CUSTOM_WIDTH
-                        if (widthText == "0") widthText = ""
                     }
                     if (selectedWidth == CUSTOM_WIDTH) {
                         OutlinedTextField(
