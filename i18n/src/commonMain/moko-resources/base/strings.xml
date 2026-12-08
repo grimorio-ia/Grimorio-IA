@@ -1483,4 +1483,6 @@
     <string name="queued_work_waiting">Waiting</string>
     <string name="wifi_transfer_wait_resume">Ready again. Resume the transfer on the sending device.</string>
     <string name="wifi_transfer_receiver_paused">The receiving device paused the transfer. Resume it there before trying again.</string>
+    <string name="queued_work_expanded">Expanded</string>
+    <string name="queued_work_collapsed">Collapsed</string>
 </resources>

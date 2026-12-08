@@ -719,16 +719,21 @@ private fun ReceivePane(
                 state.incoming?.let { offer ->
                     TransferSummary(offer)
                     val names = offer.items.filter { it.edition == TransferEdition.FILE }.map { it.files.single().name }
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                    if (names.isNotEmpty()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = MaterialTheme.shapes.medium,
                         ) {
-                            names.take(5).forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                            if (names.size >
-                                5
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Supporting(stringResource(MR.strings.wifi_transfer_more, names.size - 5))
+                                names.take(5).forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                if (names.size >
+                                    5
+                                ) {
+                                    Supporting(stringResource(MR.strings.wifi_transfer_more, names.size - 5))
+                                }
                             }
                         }
                     }

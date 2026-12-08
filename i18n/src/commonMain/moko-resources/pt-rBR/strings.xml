@@ -1312,4 +1312,6 @@
     <string name="queued_work_waiting">Na fila</string>
     <string name="wifi_transfer_wait_resume">Recebimento retomado. Retome o envio no outro aparelho.</string>
     <string name="wifi_transfer_receiver_paused">O aparelho receptor pausou a transferência. Retome nele antes de tentar novamente.</string>
+    <string name="queued_work_expanded">Capítulos à mostra</string>
+    <string name="queued_work_collapsed">Capítulos recolhidos</string>
 </resources>

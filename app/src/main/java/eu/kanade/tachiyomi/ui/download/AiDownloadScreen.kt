@@ -259,7 +259,6 @@ internal object AiDownloadScreen : Screen() {
                     groups.forEach { (mangaId, rows) ->
                         val showDetails = expanded == mangaId
                         val completed = rows.count { it.state == AiTaskState.COMPLETE }
-                        val active = progress?.takeIf { current -> rows.any { it.id == current.id } }
                         item(key = "ai-manga-$mangaId") {
                             val manga by produceState<Manga?>(null, mangaId) {
                                 value = withContext(Dispatchers.IO) { graph.getManga.await(mangaId) }
@@ -272,8 +271,6 @@ internal object AiDownloadScreen : Screen() {
                                     total = rows.size,
                                     expanded = showDetails,
                                     onClick = { expanded = if (showDetails) null else mangaId },
-                                    activeChapter = active?.takeIf { it.total > 0 && it.stage != AiStage.COMPLETE }
-                                        ?.let { it.done.toFloat() / it.total } ?: 0f,
                                 )
                                 if (showDetails && completed < rows.size) {
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
