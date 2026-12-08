@@ -95,6 +95,8 @@ class Downloader(
      */
     private val _queueState = MutableStateFlow<List<Download>>(emptyList())
     val queueState = _queueState.asStateFlow()
+    internal val completedSeries = store.completedSeries
+    internal val pausedSeries = store.pausedSeries
 
     // Held by every start, stop and queue edit, which come from the main thread, the download worker and the
     // deletion jobs, so a check of isRunning can't interleave with another caller's start or stop
@@ -128,7 +130,7 @@ class Downloader(
      *
      * @return true if the downloader is started, false otherwise.
      */
-    suspend fun start(): Boolean = lock.withLock { startLocked() }
+    suspend fun start(retryErrors: Boolean = true): Boolean = lock.withLock { startLocked(retryErrors) }
 
     /**
      * Stops the downloader.
@@ -163,19 +165,22 @@ class Downloader(
         notifier.dismissProgress()
     }
 
-    private fun startLocked(): Boolean {
+    private fun startLocked(retryErrors: Boolean = true): Boolean {
         if (isRunning || queueState.value.isEmpty()) {
             return false
         }
 
-        val pending = queueState.value.filter { it.status != Download.State.DOWNLOADED }
+        val pending = queueState.value.filter {
+            it.manga.id !in pausedSeries.value && it.status != Download.State.DOWNLOADED &&
+                (retryErrors || it.status != Download.State.ERROR)
+        }
+        if (pending.isEmpty()) return false
         pending.forEach { if (it.status != Download.State.QUEUE) it.status = Download.State.QUEUE }
 
         isPaused = false
 
         launchDownloaderJob()
-
-        return pending.isNotEmpty()
+        return true
     }
 
     private fun stopLocked(reason: String? = null) {
@@ -226,7 +231,10 @@ class Downloader(
                 while (true) {
                     val activeDownloads = queue.asSequence()
                         // Ignore completed downloads, leave them in the queue
-                        .filter { it.status.value <= Download.State.DOWNLOADING.value }
+                        .filter {
+                            it.manga.id !in pausedSeries.value &&
+                                it.status.value <= Download.State.DOWNLOADING.value
+                        }
                         .groupBy { it.source }
                         .toList()
                         .take(parallelCount)
@@ -289,7 +297,7 @@ class Downloader(
             val download = queueState
                 .map { queue ->
                     queue.firstOrNull {
-                        it.source == source &&
+                        it.source == source && it.manga.id !in pausedSeries.value &&
                             (it.status == Download.State.QUEUE || it.status == Download.State.DOWNLOADING) &&
                             it !in downloadJobs
                     }
@@ -323,6 +331,7 @@ class Downloader(
             // Remove successful download from queue
             if (download.status == Download.State.DOWNLOADED) {
                 removeFromQueue(download)
+                if (queueState.value.none { it.manga.id == download.manga.id }) store.forgetSeries(download.manga.id)
             }
             stopIfFinished(owner)
         } catch (e: Throwable) {
@@ -504,10 +513,22 @@ class Downloader(
             )
 
             // Only rename the directory if it's downloaded
-            if (downloadPreferences.saveChaptersAsCBZ.get()) {
+            val filename = if (downloadPreferences.saveChaptersAsCBZ.get()) {
                 archiveChapter(mangaDir, chapterDirname, tmpDir)
+                "$chapterDirname.cbz"
             } else {
-                tmpDir.renameTo(chapterDirname)
+                check(tmpDir.renameTo(chapterDirname)) { "Could not save chapter directory" }
+                chapterDirname
+            }
+            mangaDir.findFile(filename)?.let { saved ->
+                store.recordCompleted(
+                    QueuedChapterFile(
+                        download.manga.id,
+                        download.chapter.id,
+                        saved.uri.toString(),
+                        saved.lastModified(),
+                    ),
+                )
             }
             cache.addChapter(chapterDirname, mangaDir, download.manga)
 
@@ -705,7 +726,7 @@ class Downloader(
                 writer.write(file)
             }
         }
-        zip.renameTo("$dirname.cbz")
+        check(zip.renameTo("$dirname.cbz")) { "Could not save chapter archive" }
         tmpDir.delete()
     }
 
@@ -730,7 +751,10 @@ class Downloader(
      * Returns true if all the queued downloads are in DOWNLOADED or ERROR state.
      */
     private fun areAllDownloadsFinished(): Boolean {
-        return queueState.value.none { it.status.value <= Download.State.DOWNLOADING.value }
+        return queueState.value.none {
+            it.manga.id !in pausedSeries.value &&
+                it.status.value <= Download.State.DOWNLOADING.value
+        }
     }
 
     private fun addAllToQueue(downloads: List<Download>) {
@@ -820,14 +844,35 @@ class Downloader(
         removeFromQueue(chapters)
     }
 
-    private suspend inline fun editQueue(edit: () -> Unit) = lock.withLock {
+    internal suspend fun setSeriesPaused(mangaId: Long, paused: Boolean, retry: Boolean = false) = editQueue(
+        retryErrors = false,
+    ) {
+        store.setPaused(mangaId, paused)
+        if (retry) {
+            queueState.value.filter { it.manga.id == mangaId && it.status == Download.State.ERROR }
+                .forEach { it.status = Download.State.QUEUE }
+        }
+    }
+
+    internal suspend fun cancelSeries(mangaId: Long): List<QueuedChapterFile> = lock.withLock {
+        val wasRunning = isRunning
+        if (wasRunning) pauseLocked()
+        downloaderJob?.join()
+        removeFromQueueIf { it.manga.id == mangaId }
+        store.setPaused(mangaId, false)
+        val files = store.forgetSeries(mangaId)
+        if (wasRunning && !startLocked(retryErrors = false)) stopLocked()
+        files
+    }
+
+    private suspend inline fun editQueue(retryErrors: Boolean = true, edit: () -> Unit) = lock.withLock {
         val wasRunning = isRunning
         if (wasRunning) pauseLocked()
 
         edit()
 
         if (wasRunning) {
-            if (queueState.value.isEmpty()) stopLocked() else startLocked()
+            if (!startLocked(retryErrors)) stopLocked()
         }
     }
 

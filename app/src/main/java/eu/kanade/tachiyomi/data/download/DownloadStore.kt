@@ -7,6 +7,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import tachiyomi.domain.chapter.interactor.GetChapter
@@ -31,6 +33,42 @@ class DownloadStore(
      * Preference file where active downloads are stored.
      */
     private val preferences by lazy { context.getSharedPreferences("active_downloads", Context.MODE_PRIVATE) }
+    private val seriesPrefs by lazy { context.getSharedPreferences("download_queue_series", Context.MODE_PRIVATE) }
+    private val completed = MutableStateFlow(
+        runCatching {
+            json.decodeFromString<List<QueuedChapterFile>>(seriesPrefs.getString("completed", null) ?: "[]")
+        }.getOrDefault(emptyList()).groupBy { it.mangaId },
+    )
+    internal val completedSeries = completed.asStateFlow()
+    private val paused = MutableStateFlow(
+        seriesPrefs.getStringSet("paused", emptySet()).orEmpty().mapNotNull(String::toLongOrNull).toSet(),
+    )
+    internal val pausedSeries = paused.asStateFlow()
+
+    @Synchronized
+    internal fun recordCompleted(file: QueuedChapterFile) {
+        val group = completed.value[file.mangaId].orEmpty().filterNot { it.chapterId == file.chapterId }
+        saveCompleted(completed.value + (file.mangaId to (group + file)))
+    }
+
+    @Synchronized
+    internal fun forgetSeries(mangaId: Long): List<QueuedChapterFile> {
+        val files = completed.value[mangaId] ?: return emptyList()
+        saveCompleted(completed.value - mangaId)
+        return files
+    }
+
+    @Synchronized
+    internal fun setPaused(mangaId: Long, value: Boolean) {
+        val updated = if (value) paused.value + mangaId else paused.value - mangaId
+        seriesPrefs.edit { putStringSet("paused", updated.map(Long::toString).toSet()) }
+        paused.value = updated
+    }
+
+    private fun saveCompleted(updated: Map<Long, List<QueuedChapterFile>>) {
+        seriesPrefs.edit { putString("completed", json.encodeToString(updated.values.flatten())) }
+        completed.value = updated
+    }
 
     /**
      * Counter used to keep the queue order.
@@ -150,6 +188,14 @@ class DownloadStore(
  * @param chapterId the id of the chapter.
  * @param order the order of the download in the queue.
  */
+@Serializable
+internal data class QueuedChapterFile(
+    val mangaId: Long,
+    val chapterId: Long,
+    val uri: String,
+    val modified: Long,
+)
+
 @Serializable
 private data class DownloadObject(
     val mangaId: Long,

@@ -14,6 +14,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -39,6 +41,7 @@ import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.presentation.components.NestedMenuItem
 import eu.kanade.presentation.download.DownloadQueueList
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.util.system.toast
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Sort
 import mihon.icons.materialsymbols.rounded.AutoFixHigh
@@ -57,6 +60,16 @@ object DownloadQueueScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val viewModel = metroViewModel<DownloadQueueViewModel>()
         val downloadList by viewModel.state.collectAsStateWithLifecycle()
+        val completedByManga by viewModel.completedByManga.collectAsStateWithLifecycle()
+        val pausedSeries by viewModel.pausedSeries.collectAsStateWithLifecycle()
+        val cancelError by viewModel.cancelError.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        LaunchedEffect(cancelError) {
+            if (cancelError) {
+                context.toast(MR.strings.queued_work_delete_failed)
+                viewModel.clearCancelError()
+            }
+        }
         val downloadCount by remember {
             derivedStateOf { downloadList.sumOf { it.downloads.size } }
         }
@@ -241,6 +254,9 @@ object DownloadQueueScreen : Screen() {
                 onMoveSeries = viewModel::moveSeries,
                 onCancel = { viewModel.cancel(listOf(it)) },
                 onCancelSeries = viewModel::cancelSeries,
+                onSeriesPause = viewModel::setSeriesPaused,
+                completedByManga = completedByManga,
+                pausedSeries = pausedSeries,
                 modifier = Modifier.nestedScroll(nestedScrollConnection),
             )
         }

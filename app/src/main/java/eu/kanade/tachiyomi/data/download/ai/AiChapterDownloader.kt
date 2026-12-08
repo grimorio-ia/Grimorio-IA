@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.data.download.QueuedChapterFile
 import eu.kanade.tachiyomi.data.download.downloadComicInfo
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -66,7 +67,7 @@ internal class AiChapterDownloader(
     private val workRoot = File(app.noBackupFilesDir, "ai-download-work")
     private val pageCache = File(app.cacheDir, "ai-download-pages")
 
-    suspend fun download(task: AiDownloadTask): Boolean {
+    suspend fun download(task: AiDownloadTask): AiDownloadResult {
         check(task.settings.remote || task.settings.scale == LOCAL_GPU_SCALE) { "Unsupported local GPU scale" }
         val manga = requireNotNull(getManga.await(task.mangaId))
         val chapter = requireNotNull(getChapter.await(task.chapterId))
@@ -150,7 +151,11 @@ internal class AiChapterDownloader(
             if (!originalAvailable && original != null) cache.removeChapter(chapter, manga)
             cache.addChapter(originalName, mangaDir, manga, enhanced = true)
             report(task, AiStage.COMPLETE, originals.size, originals.size)
-            return originalAvailable
+            val files = listOfNotNull(
+                directory.findFile(archiveName),
+                if (savedOriginal) mangaDir.findFile("$originalName.cbz") else null,
+            ).map { file -> QueuedChapterFile(manga.id, chapter.id, file.uri.toString(), file.lastModified()) }
+            return AiDownloadResult(originalAvailable, files)
         } catch (e: Exception) {
             if (publicationAttempted) cache.invalidateCache()
             throw e

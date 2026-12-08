@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.download.ai
 
+import eu.kanade.tachiyomi.data.download.QueuedChapterFile
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -67,7 +68,11 @@ internal data class AiDownloadTask(
     val error: String? = null,
     val revision: Long = 0,
     val originalAvailable: Boolean? = null,
+    val batchId: String? = null,
+    val savedFiles: List<QueuedChapterFile> = emptyList(),
 )
+
+internal data class AiDownloadResult(val originalAvailable: Boolean, val savedFiles: List<QueuedChapterFile>)
 
 internal data class AiProgress(val id: String, val stage: AiStage, val done: Int = 0, val total: Int = 0)
 

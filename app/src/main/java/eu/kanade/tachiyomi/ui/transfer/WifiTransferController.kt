@@ -6,6 +6,7 @@ import android.net.nsd.NsdServiceInfo
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.data.download.QueuedChapterFile
 import eu.kanade.tachiyomi.data.transfer.LanTransferStorage
 import eu.kanade.tachiyomi.data.transfer.MangaTransferEdition
 import eu.kanade.tachiyomi.data.transfer.NearbyTransferPairing
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
+import mihon.app.di.appGraph
 import mihon.core.metro.AppCoroutineScope
 import tachiyomi.core.common.util.system.logcat
 import java.io.Closeable
@@ -48,6 +50,7 @@ internal enum class TransferPhase {
     WAITING_APPROVAL,
     REVIEW,
     TRANSFERRING,
+    PAUSED,
     COMPLETE,
     ERROR,
     ;
@@ -65,6 +68,8 @@ internal enum class TransferIssue {
     SOURCE_UNAVAILABLE,
     SERVICE_BLOCKED,
     AUTHENTICATION,
+    PEER_PAUSED,
+    DELETE_FAILED,
     CODE,
     MANUAL_REQUIRED,
     DECLINED,
@@ -90,6 +95,8 @@ internal data class WifiTransferState(
     val completed: Int = 0,
     val bytes: Long = 0,
     val kept: Int = 0,
+    val saved: Int = 0,
+    val canRetry: Boolean = false,
 )
 
 @Inject
@@ -111,6 +118,10 @@ class WifiTransferController(
     @Volatile private var approval: CompletableDeferred<ReceiveDecision>? = null
 
     @Volatile private var senderConfirmation: CompletableDeferred<Boolean>? = null
+
+    @Volatile private var receiving: TransferOperation? = null
+
+    @Volatile private var lastDestination: TransferDestination? = null
 
     internal fun discover() {
         if (discovery != null) return
@@ -141,7 +152,8 @@ class WifiTransferController(
 
     private fun prepare(buildOffer: suspend () -> OutgoingTransfer) {
         launch(TransferPhase.PREPARING) { operation ->
-            update(operation) { it.copy(outgoing = null, completed = 0, bytes = 0) }
+            lastDestination = null
+            update(operation) { it.copy(outgoing = null, completed = 0, bytes = 0, canRetry = false) }
             val plan = buildOffer()
             if (plan.offer.items.isNotEmpty()) plan.offer.validate()
             update(operation) {
@@ -161,9 +173,12 @@ class WifiTransferController(
             mutableState.update { it.copy(issue = TransferIssue.CODE) }
             return
         }
+        if (running != null) return
+        val destination = TransferDestination(service, address, code, plan.offer.id)
+        lastDestination = destination
         launch(TransferPhase.CONNECTING, TransferDirection.SEND) { operation ->
             val wifi = network.wifi() ?: throw TransferFailure(TransferIssue.WIFI)
-            update(operation) { it.copy(peerName = service?.serviceName) }
+            update(operation) { it.copy(peerName = service?.serviceName, canRetry = true) }
             val resolved = service?.let {
                 try {
                     network.resolve(it, wifi)
@@ -216,6 +231,7 @@ class WifiTransferController(
                         wire.writeOffer(plan.offer)
                         val start = wire.readStatus()
                         if (start == REJECTED) throw TransferFailure(TransferIssue.DECLINED)
+                        if (start == PEER_PAUSED) throw TransferFailure(TransferIssue.PEER_PAUSED)
                         if (start !in 0..plan.offer.items.size) throw TransferFailure(TransferIssue.INTERRUPTED)
                         var bytes = plan.offer.items.take(start).sumOf { item -> item.files.sumOf { it.bytes ?: 0 } }
                         update(operation) {
@@ -255,6 +271,7 @@ class WifiTransferController(
 
     internal fun receive() {
         launch(TransferPhase.CONNECTING, TransferDirection.RECEIVE) { operation ->
+            receiving = operation
             val wifi = network.wifi() ?: throw TransferFailure(TransferIssue.WIFI)
             val tls = TransferTlsReceiver.create()
             val server = tls.listen(wifi)
@@ -295,6 +312,7 @@ class WifiTransferController(
                         }
                         operation.use(socket) connection@{
                             if (!wifi.contains(socket.inetAddress)) return@connection
+                            operation.receivingSocket = socket
                             try {
                                 val wire = socket.transferWire()
                                 socket.soTimeout = 8_000
@@ -305,11 +323,13 @@ class WifiTransferController(
                                     wire.writeSecret(nonce)
                                     val senderNonce = wire.readSecret()
                                     if (!NearbyTransferPairing.verify(commitment, senderNonce)) return@connection
-                                    update(operation) {
-                                        it.copy(
-                                            phase = TransferPhase.PAIRING,
-                                            comparison = NearbyTransferPairing.comparison(senderNonce, nonce, pin),
-                                        )
+                                    if (!operation.paused) {
+                                        update(operation) {
+                                            it.copy(
+                                                phase = TransferPhase.PAIRING,
+                                                comparison = NearbyTransferPairing.comparison(senderNonce, nonce, pin),
+                                            )
+                                        }
                                     }
                                 } else if (!tls.pairing.matchesSecret(secret)) {
                                     wire.writeStatus(REJECTED)
@@ -321,6 +341,10 @@ class WifiTransferController(
                                 }
                                 socket.soTimeout = 180_000
                                 val offer = wire.readOffer()
+                                if (operation.paused) {
+                                    wire.writeStatus(PEER_PAUSED)
+                                    return@connection
+                                }
                                 val previous = accepted
                                 if (previous != null && previous.receipt.resume(offer) == null) {
                                     wire.writeStatus(REJECTED)
@@ -358,10 +382,22 @@ class WifiTransferController(
                                         itemBytes += it
                                         receipt.bytes + itemBytes
                                     }
-                                    val saved = storage.store(offer, index, batch.folder, wire, track)
+                                    val saved = storage.store(offer, index, batch.folder, wire, track) { file ->
+                                        operation.savedFiles += QueuedChapterFile(
+                                            -1,
+                                            -1,
+                                            file.uri.toString(),
+                                            file.lastModified(),
+                                        )
+                                    }
                                     receipt.confirm(index, itemBytes, saved)
                                     update(operation) {
-                                        it.copy(completed = receipt.next, bytes = receipt.bytes, kept = receipt.kept)
+                                        it.copy(
+                                            completed = receipt.next,
+                                            bytes = receipt.bytes,
+                                            kept = receipt.kept,
+                                            saved = operation.savedFiles.size,
+                                        )
                                     }
                                     wire.writeStatus(receipt.next)
                                 }
@@ -378,9 +414,14 @@ class WifiTransferController(
                                 if (batch != null) {
                                     update(operation) {
                                         it.copy(
-                                            phase = TransferPhase.LISTENING,
-                                            issue = TransferIssue.INTERRUPTED,
+                                            phase = if (operation.paused) {
+                                                TransferPhase.PAUSED
+                                            } else {
+                                                TransferPhase.LISTENING
+                                            },
+                                            issue = TransferIssue.INTERRUPTED.takeUnless { operation.paused },
                                             bytes = batch.receipt.bytes,
+                                            saved = operation.savedFiles.size,
                                             comparison = null,
                                         )
                                     }
@@ -389,7 +430,65 @@ class WifiTransferController(
                                         it.copy(phase = TransferPhase.LISTENING, incoming = null, comparison = null)
                                     }
                                 }
+                            } finally {
+                                operation.receivingSocket = null
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    internal fun pauseTransfer() {
+        val operation = running ?: return
+        val snapshot = state.value
+        if (snapshot.phase != TransferPhase.TRANSFERRING) return
+        mutableState.update { it.copy(phase = TransferPhase.PAUSED, issue = null) }
+        if (snapshot.direction == TransferDirection.RECEIVE) {
+            operation.paused = true
+            runCatching { operation.receivingSocket?.close() }
+        } else {
+            running = null
+            operation.close()
+            operation.job?.cancel()
+        }
+    }
+
+    @Synchronized
+    internal fun resumeTransfer() {
+        if (state.value.direction == TransferDirection.RECEIVE) {
+            val operation = running ?: return
+            if (!operation.paused) return
+            operation.paused = false
+            mutableState.update { it.copy(phase = TransferPhase.LISTENING, issue = null) }
+        } else {
+            val destination = lastDestination ?: return
+            if (state.value.outgoing?.offer?.id == destination.offerId) {
+                send(destination.service, destination.address, destination.code)
+            }
+        }
+    }
+
+    @Synchronized
+    internal fun cancelTransfer(delete: Boolean) {
+        val current = receiving.takeIf { state.value.direction == TransferDirection.RECEIVE }
+        stop()
+        receiving = null
+        if (delete && current != null) {
+            scope.launch(Dispatchers.IO) {
+                current.job?.join()
+                try {
+                    context.appGraph.downloadManager.deleteQueuedFiles(current.savedFiles)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    mutableState.update {
+                        if (it.phase == TransferPhase.IDLE) {
+                            it.copy(phase = TransferPhase.ERROR, issue = TransferIssue.DELETE_FAILED)
+                        } else {
+                            it
                         }
                     }
                 }
@@ -462,6 +561,8 @@ class WifiTransferController(
                 completed = 0,
                 bytes = 0,
                 kept = 0,
+                saved = 0,
+                canRetry = direction == TransferDirection.SEND,
             )
         }
         if (direction != null) {
@@ -535,6 +636,14 @@ class WifiTransferController(
 }
 
 private const val REJECTED = -1
+private const val PEER_PAUSED = -2
+
+private data class TransferDestination(
+    val service: NsdServiceInfo?,
+    val address: String,
+    val code: String,
+    val offerId: String,
+)
 private data class ReceiveDecision(val allowed: Boolean, val folder: Uri?)
 private data class ReceivedTransfer(
     val receipt: TransferReceipt,
@@ -545,6 +654,11 @@ private class TransferFailure(val issue: TransferIssue, cause: Throwable? = null
 
 private class TransferOperation : Closeable {
     var job: Job? = null
+
+    @Volatile var paused = false
+
+    @Volatile var receivingSocket: SSLSocket? = null
+    val savedFiles = mutableListOf<QueuedChapterFile>()
     private val sockets = mutableSetOf<Closeable>()
     private var closed = false
 

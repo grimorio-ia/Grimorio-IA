@@ -1299,4 +1299,17 @@
     <string name="wifi_transfer_destination_missing">Escolha onde salvar os arquivos recebidos</string>
     <string name="wifi_transfer_stop_receiving">Parar de receber</string>
     <string name="wifi_transfer_authentication_failed">O Grimório IA não conseguiu verificar o outro aparelho. Nele, pare de receber, volte a ficar visível e tente novamente.</string>
+    <string name="queued_work_count">%1$d de %2$d · faltam %3$d</string>
+    <string name="queued_work_cancel_title">Cancelar este lote?</string>
+    <string name="queued_work_delete_saved">Excluir também os arquivos salvos por este lote</string>
+    <string name="queued_work_confirm_cancel">Cancelar lote</string>
+    <string name="queued_work_back">Voltar</string>
+    <string name="queued_work_delete_failed">Alguns arquivos deste lote não puderam ser excluídos.</string>
+    <string name="queued_work_completed">Concluído</string>
+    <string name="queued_work_active">Transferindo</string>
+    <string name="queued_work_paused">Pausado</string>
+    <string name="queued_work_interrupted">Interrompido</string>
+    <string name="queued_work_waiting">Na fila</string>
+    <string name="wifi_transfer_wait_resume">Recebimento retomado. Retome o envio no outro aparelho.</string>
+    <string name="wifi_transfer_receiver_paused">O aparelho receptor pausou a transferência. Retome nele antes de tentar novamente.</string>
 </resources>

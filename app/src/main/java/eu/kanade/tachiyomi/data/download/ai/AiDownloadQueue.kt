@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download.ai
 
 import android.content.Context
+import eu.kanade.tachiyomi.data.download.QueuedChapterFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
@@ -23,6 +24,8 @@ class AiDownloadQueue internal constructor(private val context: Context) {
         val downloadSettings = settings.forDownload()
         update { current ->
             val active = current.filter { it.state != AiTaskState.COMPLETE }.map { it.chapterId }.toSet()
+            val batchId = current.firstOrNull { it.mangaId == manga.id && it.state != AiTaskState.COMPLETE }?.batchId
+                ?: UUID.randomUUID().toString()
             val added = chapters.distinctBy { it.id }.filterNot { it.id in active }.map { chapter ->
                 AiDownloadTask(
                     UUID.randomUUID().toString(),
@@ -31,6 +34,7 @@ class AiDownloadQueue internal constructor(private val context: Context) {
                     manga.title,
                     chapter.name,
                     downloadSettings,
+                    batchId = batchId,
                 )
             }
             current.filterNot { task ->
@@ -52,6 +56,9 @@ class AiDownloadQueue internal constructor(private val context: Context) {
                         id = UUID.randomUUID().toString(),
                         state = state,
                         settings = task.settings.forDownload().copy(reuse = false),
+                        batchId = tasks.firstOrNull { it.mangaId == task.mangaId && it.state != AiTaskState.COMPLETE }
+                            ?.batchId ?: UUID.randomUUID().toString(),
+                        savedFiles = emptyList(),
                     )
                 } else {
                     task.copy(state = state, error = error, revision = task.revision + 1)
@@ -65,14 +72,19 @@ class AiDownloadQueue internal constructor(private val context: Context) {
         task: AiDownloadTask,
         state: AiTaskState,
         error: String? = null,
-        originalAvailable: Boolean? = null,
+        result: AiDownloadResult? = null,
     ) {
         update { tasks ->
             tasks.map {
                 if (it ==
                     task
                 ) {
-                    it.copy(state = state, error = error, originalAvailable = originalAvailable)
+                    it.copy(
+                        state = state,
+                        error = error,
+                        originalAvailable = result?.originalAvailable,
+                        savedFiles = result?.savedFiles.orEmpty(),
+                    )
                 } else {
                     it
                 }
@@ -90,6 +102,32 @@ class AiDownloadQueue internal constructor(private val context: Context) {
     internal fun remove(id: String) {
         update { tasks -> tasks.filterNot { it.id == id } }
         AiDownloadWorker.schedule(context)
+    }
+
+    internal fun changeSeries(mangaId: Long, from: Set<AiTaskState>, to: AiTaskState) {
+        update { tasks ->
+            tasks.map { task ->
+                if (task.mangaId == mangaId && task.state in from) {
+                    task.copy(state = to, error = null, revision = task.revision + 1)
+                } else {
+                    task
+                }
+            }
+        }
+        if (to == AiTaskState.QUEUED) AiDownloadWorker.schedule(context)
+    }
+
+    internal fun cancelSeries(mangaId: Long): List<QueuedChapterFile> {
+        var files = emptyList<QueuedChapterFile>()
+        update { tasks ->
+            val current = currentAiBatch(tasks.filter { it.mangaId == mangaId })
+                .takeIf { rows -> rows.any { it.state != AiTaskState.COMPLETE } }.orEmpty()
+            files = current.flatMap { it.savedFiles }
+            val ids = current.mapTo(HashSet()) { it.id }
+            tasks.filterNot { it.id in ids }
+        }
+        AiDownloadWorker.schedule(context)
+        return files
     }
 
     internal fun cancelPending(ids: Set<String>) {
@@ -115,4 +153,11 @@ class AiDownloadQueue internal constructor(private val context: Context) {
             mutableTasks.value = updated
         }
     }
+}
+
+internal fun currentAiBatch(tasks: List<AiDownloadTask>): List<AiDownloadTask> {
+    val active = tasks.filterNot { it.state == AiTaskState.COMPLETE }
+    if (active.isEmpty()) return tasks
+    val ids = active.mapNotNullTo(HashSet()) { it.batchId }
+    return tasks.filter { it.state != AiTaskState.COMPLETE || it.batchId in ids }
 }

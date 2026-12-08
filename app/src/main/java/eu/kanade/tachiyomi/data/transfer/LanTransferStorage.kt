@@ -26,6 +26,7 @@ internal data class OutgoingTransfer(
     val offer: TransferOffer,
     val inputs: List<List<Uri>>,
     val missing: List<MissingTransferChapter> = emptyList(),
+    val covers: List<Manga> = emptyList(),
 )
 
 internal data class MissingTransferChapter(val manga: String, val chapter: String, val edition: TransferEdition)
@@ -59,6 +60,7 @@ internal class LanTransferStorage(private val context: Context) {
 
     suspend fun library(ids: Set<Long>, edition: MangaTransferEdition): OutgoingTransfer {
         val works = mutableListOf<TransferManga>()
+        val covers = mutableListOf<Manga>()
         val items = mutableListOf<TransferItem>()
         val inputs = mutableListOf<List<Uri>>()
         val missing = mutableListOf<MissingTransferChapter>()
@@ -136,6 +138,7 @@ internal class LanTransferStorage(private val context: Context) {
                 }
             }
             if (items.lastOrNull()?.manga == mangaIndex) {
+                covers += manga
                 works +=
                     TransferManga(
                         manga.source,
@@ -151,6 +154,7 @@ internal class LanTransferStorage(private val context: Context) {
             TransferOffer(UUID.randomUUID().toString(), works = works, items = items),
             inputs,
             missing,
+            covers,
         )
     }
 
@@ -163,12 +167,13 @@ internal class LanTransferStorage(private val context: Context) {
         destination: Uri?,
         wire: TransferWire,
         progress: (Int) -> Unit,
+        onSaved: (UniFile) -> Unit,
     ): Boolean {
         val item = offer.items[index]
         if (item.edition == TransferEdition.FILE) {
             val directory = requireNotNull(UniFile.fromUri(context, requireNotNull(destination)))
             if (!directory.isDirectory || !directory.canWrite()) throw IOException("Receive folder is unavailable")
-            return saveItem(directory, item.files.single().name, item, wire, progress)
+            return saveItem(directory, item.files.single().name, item, wire, progress, onSaved)
         }
 
         val work = offer.works[requireNotNull(item.manga)]
@@ -204,7 +209,7 @@ internal class LanTransferStorage(private val context: Context) {
             val root = requireNotNull(graph.storageManager.getLocalSourceDirectory())
             val folder = requireNotNull(root.createDirectory(manga.url))
             val filename = targetChapter.url.substringAfterLast('/')
-            saveChapter(folder, filename, item, wire, progress) { folder.findFile(filename) }
+            saveChapter(folder, filename, item, wire, progress, onSaved) { folder.findFile(filename) }
         } else {
             val root = provider.getMangaDir(manga.title, source).getOrThrow()
             val folder = if (enhanced) {
@@ -218,7 +223,7 @@ internal class LanTransferStorage(private val context: Context) {
                 item.directory -> name
                 else -> "$name.cbz"
             }
-            val written = saveChapter(folder, filename, item, wire, progress) {
+            val written = saveChapter(folder, filename, item, wire, progress, onSaved) {
                 findChapterFile(context, manga, source, targetChapter, enhanced)
             }
             graph.downloadCache.addChapter(name, root, manga, enhanced = enhanced)
@@ -273,13 +278,14 @@ internal class LanTransferStorage(private val context: Context) {
         item: TransferItem,
         wire: TransferWire,
         progress: (Int) -> Unit,
+        onSaved: (UniFile) -> Unit,
         existing: suspend () -> UniFile?,
     ): Boolean {
         if (existing() != null) {
             item.files.forEach { wire.receiveFile(it, DiscardTransfer, progress) }
             return false
         }
-        return saveItem(folder, name, item, wire, progress, existing)
+        return saveItem(folder, name, item, wire, progress, onSaved, existing)
     }
 
     private suspend fun saveItem(
@@ -288,6 +294,7 @@ internal class LanTransferStorage(private val context: Context) {
         item: TransferItem,
         wire: TransferWire,
         progress: (Int) -> Unit,
+        onSaved: (UniFile) -> Unit,
         existing: suspend () -> UniFile? = { null },
     ): Boolean {
         val pendingName = ".transfer-${UUID.randomUUID()}.part"
@@ -304,6 +311,7 @@ internal class LanTransferStorage(private val context: Context) {
             val finalName = if (item.edition == TransferEdition.FILE) freeFileName(folder, name) else name
             if (!pending.renameTo(finalName)) throw IOException("Unable to save the completed transfer")
             committed = true
+            (folder.findFile(finalName) ?: pending).let(onSaved)
             return true
         } finally {
             if (!committed) pending.delete()

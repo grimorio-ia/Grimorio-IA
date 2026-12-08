@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +24,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
@@ -71,10 +74,15 @@ fun DownloadQueueList(
     onMove: (Download, toTop: Boolean) -> Unit,
     onMoveSeries: (Download, toTop: Boolean) -> Unit,
     onCancel: (Download) -> Unit,
-    onCancelSeries: (Download) -> Unit,
+    onCancelSeries: (Long, Boolean) -> Unit,
+    onSeriesPause: (Long, Boolean, Boolean) -> Unit,
+    completedByManga: Map<Long, Int>,
+    pausedSeries: Set<Long>,
     modifier: Modifier = Modifier,
 ) {
     val sectionsState = remember { sections.toMutableStateList() }
+    var expandedManga by rememberSaveable { mutableStateOf<Long?>(null) }
+    var cancelManga by rememberSaveable { mutableStateOf<Long?>(null) }
     // While a section is dragged its downloads are hidden, so it moves past whole sections
     var isSectionDragging by remember { mutableStateOf(false) }
     // While a download is dragged only its own section's rows can be swapped with it
@@ -135,6 +143,19 @@ fun DownloadQueueList(
         onReorder(sectionsState.flatMap { it.downloads })
     }
 
+    val cancelTarget = sections.flatMap { it.downloads }.firstOrNull { it.manga.id == cancelManga }
+    cancelTarget?.let {
+        CancelQueuedWorkDialog(
+            title = it.manga.title,
+            canDelete = completedByManga.getOrDefault(it.manga.id, 0) > 0,
+            onCancel = { delete ->
+                cancelManga = null
+                onCancelSeries(it.manga.id, delete)
+            },
+            onDismiss = { cancelManga = null },
+        )
+    }
+
     val firstDownload = sectionsState.firstOrNull()?.downloads?.firstOrNull()
     val lastDownload = sectionsState.lastOrNull()?.downloads?.lastOrNull()
 
@@ -157,42 +178,104 @@ fun DownloadQueueList(
                 }
             }
             if (!isSectionDragging) {
-                items(
-                    items = section.downloads,
-                    key = { it.key },
-                ) { download ->
-                    ReorderableItem(
-                        state = reorderableState,
-                        key = download.key,
-                        enabled = draggingSectionId == null || draggingSectionId == section.id,
-                    ) { isDragging ->
-                        DownloadQueueItem(
-                            download = download,
-                            isDragging = isDragging,
-                            modifier = if (isDragging || download.key == lastDraggedKey) {
-                                Modifier.keepInSection(
-                                    lazyListState = lazyListState,
-                                    listCoordinates = listCoordinates,
-                                    sectionKey = section.key,
-                                    lastDownloadKey = section.downloads.last().key,
-                                )
-                            } else {
-                                Modifier
-                            },
-                            canMoveToTop = download != firstDownload,
-                            canMoveToBottom = download != lastDownload,
-                            onDragStarted = {
-                                draggingSectionId = section.id
-                                lastDraggedKey = download.key
-                            },
-                            onDragStopped = onDragStopped,
-                            onMove = { toTop -> onMove(download, toTop) },
-                            onMoveSeries = { toTop -> onMoveSeries(download, toTop) },
-                            onCancel = { onCancel(download) },
-                            onCancelSeries = { onCancelSeries(download) },
+                section.downloads.groupBy { it.manga.id }.forEach { (mangaId, downloads) ->
+                    val manga = downloads.first().manga
+                    val expanded = expandedManga == mangaId
+                    val paused = mangaId in pausedSeries
+                    item(key = "manga-$mangaId") {
+                        OriginalQueueGroup(
+                            downloads = downloads,
+                            completed = completedByManga.getOrDefault(mangaId, 0),
+                            expanded = expanded,
+                            paused = paused,
+                            onToggle = { expandedManga = if (expanded) null else mangaId },
+                            onPause = { onSeriesPause(mangaId, !paused, false) },
+                            onRetry = { onSeriesPause(mangaId, false, true) },
+                            onCancel = { cancelManga = manga.id },
                         )
                     }
+                    if (expanded) {
+                        items(
+                            items = downloads,
+                            key = { it.key },
+                        ) { download ->
+                            ReorderableItem(
+                                state = reorderableState,
+                                key = download.key,
+                                enabled = draggingSectionId == null || draggingSectionId == section.id,
+                            ) { isDragging ->
+                                DownloadQueueItem(
+                                    download = download,
+                                    isDragging = isDragging,
+                                    modifier = if (isDragging || download.key == lastDraggedKey) {
+                                        Modifier.keepInSection(
+                                            lazyListState = lazyListState,
+                                            listCoordinates = listCoordinates,
+                                            sectionKey = section.key,
+                                            lastDownloadKey = section.downloads.last().key,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                    canMoveToTop = download != firstDownload,
+                                    canMoveToBottom = download != lastDownload,
+                                    onDragStarted = {
+                                        draggingSectionId = section.id
+                                        lastDraggedKey = download.key
+                                    },
+                                    onDragStopped = onDragStopped,
+                                    onMove = { toTop -> onMove(download, toTop) },
+                                    onMoveSeries = { toTop -> onMoveSeries(download, toTop) },
+                                    onCancel = { onCancel(download) },
+                                    onCancelSeries = { cancelManga = mangaId },
+                                )
+                            }
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OriginalQueueGroup(
+    downloads: List<Download>,
+    completed: Int,
+    expanded: Boolean,
+    paused: Boolean,
+    onToggle: () -> Unit,
+    onPause: () -> Unit,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val statesFlow = remember(downloads) { combine(downloads.map { it.statusFlow }) { it.toList() } }
+    val states by statesFlow.collectAsState(initial = downloads.map { it.status })
+    val current = downloads.getOrNull(states.indexOf(Download.State.DOWNLOADING))
+    val fraction = current?.let {
+        val percent by it.progressFlow.collectAsState(initial = 0)
+        percent / 100f
+    } ?: 0f
+    val manga = downloads.first().manga
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        QueuedWorkHeader(
+            manga.title,
+            manga,
+            completed,
+            completed + downloads.size,
+            expanded,
+            onToggle,
+            activeChapter = fraction,
+        )
+        if (expanded) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onPause) {
+                    Text(stringResource(if (paused) MR.strings.action_resume else MR.strings.action_pause))
+                }
+                if (Download.State.ERROR in states) {
+                    TextButton(onClick = onRetry) { Text(stringResource(MR.strings.action_retry)) }
+                }
+                TextButton(onClick = onCancel) { Text(stringResource(MR.strings.action_cancel)) }
             }
         }
     }
