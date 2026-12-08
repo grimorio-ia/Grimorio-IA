@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.transfer
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.download.QueuedWorkHeader
 import eu.kanade.tachiyomi.data.transfer.TransferEdition
 import eu.kanade.tachiyomi.data.transfer.TransferOffer
+import eu.kanade.tachiyomi.data.transfer.decodeTransferThumbnail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
@@ -62,9 +64,16 @@ internal fun LazyListScope.wifiTransferQueue(
                     }
                 }
             }
+            val receivedCover by produceState<Bitmap?>(null, work?.coverThumbnail, outgoingCover) {
+                if (outgoingCover == null) {
+                    value = withContext(Dispatchers.IO) { work?.coverThumbnail?.let(::decodeTransferThumbnail) }
+                } else {
+                    value = null
+                }
+            }
             QueuedWorkHeader(
                 title = work?.title ?: stringResource(MR.strings.wifi_transfer_files),
-                cover = outgoingCover ?: localCover,
+                cover = outgoingCover ?: receivedCover ?: localCover,
                 completed = transfers.count { it.index < state.completed },
                 total = transfers.size,
                 expanded = expanded,
