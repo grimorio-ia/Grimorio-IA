@@ -162,6 +162,8 @@ class Downloader(
         cancelDownloaderJob()
 
         internalClearQueue()
+        downloaderJob?.join()
+        store.resetSeries()
         notifier.dismissProgress()
     }
 
@@ -842,6 +844,11 @@ class Downloader(
      */
     suspend fun dequeue(chapters: List<Chapter>) = editQueue {
         removeFromQueue(chapters)
+        val stillQueued = queueState.value.mapTo(HashSet()) { it.manga.id }
+        chapters.map { it.mangaId }.distinct().filterNot { it in stillQueued }.forEach { mangaId ->
+            store.setPaused(mangaId, false)
+            store.forgetSeries(mangaId)
+        }
     }
 
     internal suspend fun setSeriesPaused(mangaId: Long, paused: Boolean, retry: Boolean = false) = editQueue(

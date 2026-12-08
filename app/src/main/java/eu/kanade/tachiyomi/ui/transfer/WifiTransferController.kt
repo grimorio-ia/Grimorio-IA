@@ -175,8 +175,9 @@ class WifiTransferController(
         }
         if (running != null) return
         val destination = TransferDestination(service, address, code, plan.offer.id)
+        val retry = state.value.canRetry && lastDestination == destination
         lastDestination = destination
-        launch(TransferPhase.CONNECTING, TransferDirection.SEND) { operation ->
+        launch(TransferPhase.CONNECTING, TransferDirection.SEND, preserveProgress = retry) { operation ->
             val wifi = network.wifi() ?: throw TransferFailure(TransferIssue.WIFI)
             update(operation) { it.copy(peerName = service?.serviceName, canRetry = true) }
             val resolved = service?.let {
@@ -542,6 +543,7 @@ class WifiTransferController(
     private fun launch(
         phase: TransferPhase,
         direction: TransferDirection? = null,
+        preserveProgress: Boolean = false,
         action: suspend (TransferOperation) -> Unit,
     ) {
         if (running != null) return
@@ -558,8 +560,8 @@ class WifiTransferController(
                 peerName = null,
                 localName = null,
                 incoming = null,
-                completed = 0,
-                bytes = 0,
+                completed = if (preserveProgress) it.completed else 0,
+                bytes = if (preserveProgress) it.bytes else 0,
                 kept = 0,
                 saved = 0,
                 canRetry = direction == TransferDirection.SEND,
