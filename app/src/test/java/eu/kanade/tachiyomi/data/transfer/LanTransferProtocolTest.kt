@@ -73,6 +73,36 @@ class LanTransferProtocolTest {
     }
 
     @Test
+    fun `cover thumbnails are optional for receivers that only understand the original protocol`() {
+        val offer = TransferOffer(
+            UUID.randomUUID().toString(),
+            works = listOf(TransferManga(3, "/work", "Work", coverThumbnail = "AA==")),
+            items = listOf(
+                TransferItem(
+                    listOf(TransferFile("chapter.cbz", 1)),
+                    edition = TransferEdition.ORIGINAL,
+                    manga = 0,
+                    chapter = TransferChapter("/chapter", "Chapter"),
+                ),
+            ),
+        )
+        val out = ByteArrayOutputStream()
+        TransferWire(ByteArrayInputStream(byteArrayOf()), out).writeOffer(offer.forReceiver(false))
+        assertFalse(out.toString(Charsets.UTF_8).contains("coverThumbnail"))
+        assertEquals(
+            null,
+            TransferWire(out.toByteArray().inputStream(), ByteArrayOutputStream()).readOffer()
+                .works.single().coverThumbnail,
+        )
+        out.reset()
+        TransferWire(ByteArrayInputStream(byteArrayOf()), out).writeOffer(offer.forReceiver(true))
+        assertEquals(offer, TransferWire(out.toByteArray().inputStream(), ByteArrayOutputStream()).readOffer())
+        assertThrows(IllegalArgumentException::class.java) {
+            offer.copy(works = listOf(offer.works.single().copy(coverThumbnail = "x".repeat(12_001)))).validate()
+        }
+    }
+
+    @Test
     fun `corrupted payload fails verification`() {
         val file = TransferFile("page.png", 4)
         val framed = encode(file, byteArrayOf(1, 2, 3, 4))

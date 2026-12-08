@@ -23,6 +23,7 @@ internal data class TransferManga(
     val author: String? = null,
     val artist: String? = null,
     val description: String? = null,
+    val coverThumbnail: String? = null,
 )
 
 @Serializable
@@ -56,11 +57,18 @@ internal data class TransferOffer(
     val knownBytes get() = items.sumOf { item -> item.files.sumOf { it.bytes ?: 0 } }
     val hasUnknownSize get() = items.any { item -> item.files.any { it.bytes == null } }
 
+    fun forReceiver(supportsCoverThumbnails: Boolean): TransferOffer {
+        if (supportsCoverThumbnails || works.none { it.coverThumbnail != null }) return this
+        return copy(works = works.map { it.copy(coverThumbnail = null) })
+    }
+
     fun validate(): TransferOffer {
         require(version == 1 && runCatching { UUID.fromString(id).toString() }.getOrNull() == id)
         require(items.isNotEmpty() && items.size <= 10_000 && works.size <= items.size)
         require(items.sumOf { it.files.size.toLong() } <= 100_000)
         require(works.all { it.title.isNotBlank() && it.title.length <= 500 && it.url.length in 1..4096 })
+        require(works.all { it.coverThumbnail == null || it.coverThumbnail.length in 1..MAX_TRANSFER_COVER_CHARS })
+        require(works.sumOf { it.coverThumbnail?.length ?: 0 } <= MAX_TRANSFER_COVERS_TOTAL_CHARS)
         for (item in items) {
             require(item.files.isNotEmpty() && (item.directory || item.files.size == 1))
             require(
@@ -98,6 +106,8 @@ internal data class TransferOffer(
     }
 }
 
+internal const val MAX_TRANSFER_COVER_CHARS = 12_000
+internal const val MAX_TRANSFER_COVERS_TOTAL_CHARS = 512_000
 private const val MAX_FILE_BYTES = 1L shl 40
 private const val MAX_OFFER_BYTES = 8 * 1024 * 1024
 private const val CHUNK_BYTES = 128 * 1024

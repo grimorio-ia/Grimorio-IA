@@ -229,7 +229,7 @@ class WifiTransferController(
                             if (wire.readStatus() != 0) throw TransferFailure(TransferIssue.CODE)
                         }
                         update(operation) { it.copy(phase = TransferPhase.WAITING_APPROVAL, comparison = null) }
-                        wire.writeOffer(plan.offer)
+                        wire.writeOffer(plan.offer.forReceiver(resolved?.supportsCoverThumbnails == true))
                         val start = wire.readStatus()
                         if (start == REJECTED) throw TransferFailure(TransferIssue.DECLINED)
                         if (start == PEER_PAUSED) throw TransferFailure(TransferIssue.PEER_PAUSED)
