@@ -31,7 +31,9 @@ internal fun LazyListScope.wifiTransferQueue(
     expandedKey: String?,
     onToggle: (String?) -> Unit,
 ) {
-    val groups = offer.items.withIndex().groupBy { it.value.manga }
+    val groups = offer.items.withIndex()
+        .filter { state.phase != TransferPhase.REVIEW || it.value.edition != TransferEdition.FILE }
+        .groupBy { it.value.manga }
     val current = state.completed.takeIf { state.phase == TransferPhase.TRANSFERRING }
         ?.let(offer.items::getOrNull)
     val pendingSize = current?.files?.takeIf { it.all { file -> file.bytes != null } }
