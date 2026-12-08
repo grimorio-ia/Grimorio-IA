@@ -230,6 +230,7 @@ baselineProfile {
 }
 
 dependencies {
+    androidTestImplementation(libs.androidx.test.junit)
     baselineProfile(projects.baselineProfile)
     implementation("com.google.ai.edge.litert:litert:1.4.2")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")

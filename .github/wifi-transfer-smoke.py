@@ -36,7 +36,7 @@ def wait_text(text, label):
             continue
         (DEST / (label + ".xml")).write_bytes(raw)
         for element in ElementTree.fromstring(raw).iter("node"):
-            if element.attrib.get("text") == text:
+            if text in (element.attrib.get("text"), element.attrib.get("content-desc")):
                 return element
         time.sleep(1)
     raise AssertionError(f"Did not find {text!r}")
@@ -76,7 +76,8 @@ adb(
     data=preferences,
 )
 try:
-    print(adb("shell", "am", "start", "-W", "-n", MAIN, "-a", "grimorio.transfer.OPEN").decode())
+    print(adb("shell", "am", "start", "-W", "-n", MAIN).decode())
+    tap("Wi-Fi transfer", "library")
     wait_text("Nearby devices", "transfer-light")
     capture("transfer-light")
     adb("shell", "cmd", "uimode", "night", "yes")
@@ -96,6 +97,18 @@ try:
     adb("shell", "cmd", "statusbar", "expand-notifications")
     wait_text("Visible and ready to receive", "background-notification")
     capture("background-notification")
+    tap("Visible and ready to receive", "background-notification")
+    wait_text("Receive", "reopened-receive")
+    assert_foreground()
 finally:
     capture("last-screen")
     (DEST / "android-runtime.txt").write_bytes(adb("logcat", "-d", "-s", "AndroidRuntime:E"))
+
+test_apk, = Path("app/build/outputs/apk/androidTest/debug").glob("*.apk")
+adb("install", "-g", str(test_apk))
+output = adb(
+    "shell", "am", "instrument", "-w", "-e", "class", "dev.nooir.mangabridge.PreserveEpubImageSmokeTest",
+    PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner",
+)
+(DEST / "export-instrumentation.txt").write_bytes(output)
+assert b"OK (2 tests)" in output, output.decode()
