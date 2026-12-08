@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -48,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -59,6 +61,7 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.download.CancelQueuedWorkDialog
+import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.transfer.MangaTransferEdition
 import eu.kanade.tachiyomi.data.transfer.TransferEdition
@@ -71,11 +74,14 @@ import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowForward
+import mihon.icons.materialsymbols.rounded.Close
 import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.Folder
 import mihon.icons.materialsymbols.rounded.Refresh
+import mihon.icons.materialsymbols.rounded.Search
 import mihon.icons.materialsymbols.rounded.Sync
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -324,13 +330,29 @@ internal class WifiTransferScreen(
                         pickingLibrary -> {
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Heading(stringResource(MR.strings.wifi_transfer_choose_chapters))
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Heading(stringResource(MR.strings.wifi_transfer_choose_chapters))
+                                        Supporting(stringResource(MR.strings.wifi_transfer_manga_hint))
+                                    }
                                     OutlinedTextField(
                                         value = search,
                                         onValueChange = { search = it },
                                         modifier = Modifier.fillMaxWidth(),
                                         singleLine = true,
                                         label = { Text(stringResource(MR.strings.wifi_transfer_search_library)) },
+                                        leadingIcon = {
+                                            Icon(MaterialSymbols.Rounded.Search, contentDescription = null)
+                                        },
+                                        trailingIcon = {
+                                            if (search.isNotEmpty()) {
+                                                IconButton(onClick = { search = "" }) {
+                                                    Icon(
+                                                        MaterialSymbols.Rounded.Close,
+                                                        stringResource(MR.strings.wifi_transfer_clear_search),
+                                                    )
+                                                }
+                                            }
+                                        },
                                     )
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         MangaTransferEdition.entries.forEach { option ->
@@ -365,34 +387,18 @@ internal class WifiTransferScreen(
                                     }
                                 }
                             }
-                            items(results, key = { it.id }) { manga ->
-                                val checked = manga.id in selected
-                                ListItem(
-                                    headlineContent = {
-                                        Text(manga.title, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            items(results, key = { it.id }, contentType = { "manga" }) { manga ->
+                                TransferLibraryItem(
+                                    manga = manga,
+                                    checked = manga.id in selected,
+                                    enabled = !state.phase.active,
+                                    onCheckedChange = { value ->
+                                        selected = if (value) {
+                                            selected + manga.id
+                                        } else {
+                                            selected.filter { it != manga.id }.toLongArray()
+                                        }
                                     },
-                                    trailingContent = {
-                                        Checkbox(
-                                            checked = checked,
-                                            onCheckedChange = null,
-                                            enabled = !state.phase.active,
-                                        )
-                                    },
-                                    colors = ListItemDefaults.colors(
-                                        containerColor = MaterialTheme.colorScheme.background,
-                                    ),
-                                    modifier = Modifier.toggleable(
-                                        value = checked,
-                                        enabled = !state.phase.active,
-                                        role = Role.Checkbox,
-                                        onValueChange = { value ->
-                                            selected = if (value) {
-                                                selected + manga.id
-                                            } else {
-                                                selected.filter { it != manga.id }.toLongArray()
-                                            }
-                                        },
-                                    ),
                                 )
                             }
                         }
@@ -467,6 +473,52 @@ private fun TransferHub(openLibrary: () -> Unit, openFiles: () -> Unit, receive:
             )
         }
     }
+}
+
+@Composable
+private fun TransferLibraryItem(
+    manga: Manga,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val author = manga.author?.takeUnless { it.isBlank() }
+    ListItem(
+        headlineContent = {
+            Text(
+                text = manga.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        supportingContent = author?.let {
+            { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        },
+        leadingContent = {
+            MangaCover.Book(
+                data = manga.asMangaCover(),
+                modifier = Modifier.width(52.dp),
+            )
+        },
+        trailingContent = {
+            Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        },
+        colors = ListItemDefaults.colors(
+            containerColor = if (checked) colors.secondaryContainer else colors.surfaceContainerLow,
+            headlineColor = if (checked) colors.onSecondaryContainer else colors.onSurface,
+            supportingColor = if (checked) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        ),
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.medium)
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange,
+            ),
+    )
 }
 
 @Composable

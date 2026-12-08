@@ -1396,8 +1396,9 @@
     <string name="wifi_transfer_make_visible">Make this device visible</string>
     <string name="wifi_transfer_manga_hint">Send downloaded chapters, original or AI-enhanced.</string>
     <string name="wifi_transfer_files_hint">Photos, PDFs, APKs, and other files.</string>
-    <string name="wifi_transfer_choose_chapters">Choose what to send</string>
+    <string name="wifi_transfer_choose_chapters">Select titles</string>
     <string name="wifi_transfer_search_library">Search the library</string>
+    <string name="wifi_transfer_clear_search">Clear search</string>
     <string name="wifi_transfer_no_results">No matching titles.</string>
     <string name="wifi_transfer_review_selection">Review selection (%1$d)</string>
     <string name="wifi_transfer_discover_hint">On the other device, open Wi-Fi transfer and make it visible to receive files.</string>

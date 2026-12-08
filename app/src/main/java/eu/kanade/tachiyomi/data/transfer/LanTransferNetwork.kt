@@ -208,7 +208,9 @@ internal class WifiLink(val network: Network, private val local: LinkAddress) {
         }
 
         // Use Android's routing policy when it refuses explicit Wi-Fi selection.
-        logcat(priority = LogPriority.INFO) { "Wi-Fi transfer using Android routing after explicit network binding failed" }
+        logcat(priority = LogPriority.INFO) {
+            "Wi-Fi transfer using Android routing after explicit network binding failed"
+        }
         return Socket().apply {
             try {
                 bind(InetSocketAddress(address, 0))

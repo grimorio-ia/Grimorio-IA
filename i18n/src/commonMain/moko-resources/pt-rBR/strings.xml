@@ -1225,8 +1225,9 @@
     <string name="wifi_transfer_make_visible">Ficar visível para receber</string>
     <string name="wifi_transfer_manga_hint">Envie capítulos baixados, originais ou com IA.</string>
     <string name="wifi_transfer_files_hint">Fotos, PDFs, APKs e outros arquivos.</string>
-    <string name="wifi_transfer_choose_chapters">Escolha o que enviar</string>
+    <string name="wifi_transfer_choose_chapters">Selecione os títulos</string>
     <string name="wifi_transfer_search_library">Buscar na biblioteca</string>
+    <string name="wifi_transfer_clear_search">Limpar busca</string>
     <string name="wifi_transfer_no_results">Nenhum título encontrado.</string>
     <string name="wifi_transfer_review_selection">Revisar seleção (%1$d)</string>
     <string name="wifi_transfer_discover_hint">No outro aparelho, abra a transferência por Wi-Fi e toque em Ficar visível para receber.</string>
