@@ -78,9 +78,17 @@ fixture.write_bytes(photo)
 secondary = None
 secondary_log = (DEST / "secondary-emulator.log").open("w")
 try:
+    sdk = Path(os.environ["ANDROID_HOME"])
+    managers = sorted(sdk.glob("cmdline-tools/*/bin/avdmanager"))
+    assert managers, "AVD Manager is missing"
+    subprocess.run(
+        [str(managers[-1]), "create", "avd", "-n", "grimorio-peer", "-k",
+         "system-images;android-34;google_apis;x86_64", "-d", "pixel_5", "-f"],
+        input=b"no\n", stdout=secondary_log, stderr=subprocess.STDOUT, check=True, timeout=45,
+    )
     secondary = subprocess.Popen(
-        [str(Path(os.environ["ANDROID_HOME"]) / "emulator" / "emulator"), "-avd", "test", "-port", "5556",
-         "-read-only", "-no-snapshot", "-no-window", "-noaudio", "-no-boot-anim", "-gpu", "swiftshader_indirect"],
+        [str(sdk / "emulator" / "emulator"), "-avd", "grimorio-peer", "-port", "5556",
+         "-no-snapshot", "-no-window", "-noaudio", "-no-boot-anim", "-gpu", "swiftshader_indirect"],
         stdout=secondary_log, stderr=subprocess.STDOUT,
     )
     install(RECEIVER, apk, 720)
@@ -113,8 +121,7 @@ try:
     tap(RECEIVER, "Allow", "folder-permission")
     wait_node(RECEIVER, "GrimorioQA", "folder-saved")
 
-    adb(SENDER, "wait-for-device")
-    deadline = time.monotonic() + 100
+    deadline = time.monotonic() + 110
     while adb(SENDER, "shell", "getprop", "sys.boot_completed", check=False).strip() != b"1":
         if time.monotonic() > deadline or secondary.poll() is not None:
             raise AssertionError("The second emulator did not finish booting")
@@ -167,9 +174,11 @@ try:
     (DEST / "result.txt").write_text("Photo sent from Android sharesheet and received byte-for-byte.\n")
     assert b"OK (2 tests)" in output, output.decode()
 finally:
+    registered = subprocess.run(["adb", "devices"], capture_output=True, timeout=10).stdout.decode()
     for device in [RECEIVER, SENDER]:
-        logs = adb(device, "logcat", "-d", "-s", "AndroidRuntime:E", "System.err:W", "Tachiyomi:W", "WifiTransferController:W", check=False)
-        (DEST / (device + ".log")).write_bytes(logs)
+        if device + "\tdevice" in registered:
+            logs = adb(device, "logcat", "-d", "-s", "AndroidRuntime:E", "System.err:W", "Tachiyomi:W", "WifiTransferController:W", check=False)
+            (DEST / (device + ".log")).write_bytes(logs)
     if secondary is not None:
         secondary.terminate()
     secondary_log.close()
