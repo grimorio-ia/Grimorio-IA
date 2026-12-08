@@ -20,6 +20,9 @@ object Notifications {
      */
     const val CHANNEL_COMMON = "common_channel"
     const val ID_DOWNLOAD_IMAGE = 2
+    const val CHANNEL_WIFI_TRANSFER = "wifi_transfer"
+    const val ID_WIFI_TRANSFER = 810
+    const val ID_WIFI_TRANSFER_RESULT = 811
 
     /**
      * Notification channel and ids used by the library updater.
@@ -120,6 +123,10 @@ object Notifications {
             listOf(
                 buildNotificationChannel(CHANNEL_COMMON, IMPORTANCE_LOW) {
                     setName(context.stringResource(MR.strings.channel_common))
+                },
+                buildNotificationChannel(CHANNEL_WIFI_TRANSFER, IMPORTANCE_LOW) {
+                    setName(context.stringResource(MR.strings.wifi_transfer_title))
+                    setShowBadge(false)
                 },
                 buildNotificationChannel(CHANNEL_LIBRARY_PROGRESS, IMPORTANCE_LOW) {
                     setName(context.stringResource(MR.strings.channel_progress))

@@ -7,6 +7,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -21,6 +22,7 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.Date
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.security.auth.x500.X500Principal
@@ -28,10 +30,15 @@ import kotlin.coroutines.resume
 
 private const val SERVICE_TYPE = "_grimorio-share._tcp."
 private const val RECEIVE_KEY = "grimorio.lan.transfer"
+private const val CERTIFICATE_ATTRIBUTE = "pair-v2"
+internal val wifiTransferDeviceName: String get() = Build.MODEL.ifBlank { "Grimório IA" }.take(18)
+
+internal data class ResolvedTransferPeer(val address: InetSocketAddress, val certificatePin: String?)
 
 internal class WifiTransferNetwork(context: Context) {
     private val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
     private val nsd = requireNotNull(context.getSystemService(NsdManager::class.java))
+    private val wifiManager = context.getSystemService(WifiManager::class.java)
 
     @Suppress("DEPRECATION")
     fun wifi(): WifiLink? {
@@ -49,7 +56,7 @@ internal class WifiTransferNetwork(context: Context) {
         return null
     }
 
-    fun advertise(port: Int, failed: () -> Unit): Closeable {
+    fun advertise(port: Int, certificatePin: String, failed: () -> Unit): Closeable {
         val listener = object : NsdManager.RegistrationListener {
             override fun onRegistrationFailed(service: NsdServiceInfo, errorCode: Int) = failed()
             override fun onUnregistrationFailed(service: NsdServiceInfo, errorCode: Int) = Unit
@@ -57,38 +64,69 @@ internal class WifiTransferNetwork(context: Context) {
             override fun onServiceUnregistered(service: NsdServiceInfo) = Unit
         }
         val service = NsdServiceInfo().apply {
-            serviceName = "Grimório IA · ${Build.MODEL.take(36)}"
+            serviceName = wifiTransferDeviceName
             serviceType = SERVICE_TYPE
             setPort(port)
+            setAttribute(CERTIFICATE_ATTRIBUTE, certificatePin)
         }
-        nsd.registerService(service, NsdManager.PROTOCOL_DNS_SD, listener)
-        return Closeable { runCatching { nsd.unregisterService(listener) } }
+        return keepMulticast("receive") {
+            nsd.registerService(service, NsdManager.PROTOCOL_DNS_SD, listener)
+            Closeable { runCatching { nsd.unregisterService(listener) } }
+        }
     }
 
     fun discover(changed: (List<NsdServiceInfo>) -> Unit, failed: () -> Unit): Closeable {
         val services = linkedMapOf<String, NsdServiceInfo>()
+        val closed = AtomicBoolean(false)
         val listener = object : NsdManager.DiscoveryListener {
-            override fun onStartDiscoveryFailed(type: String, errorCode: Int) = failed()
+            override fun onStartDiscoveryFailed(type: String, errorCode: Int) {
+                if (!closed.get()) failed()
+            }
             override fun onStopDiscoveryFailed(type: String, errorCode: Int) = Unit
             override fun onDiscoveryStarted(type: String) = Unit
             override fun onDiscoveryStopped(type: String) = Unit
 
             override fun onServiceFound(service: NsdServiceInfo) = synchronized(services) {
+                if (closed.get()) return@synchronized
                 services[service.serviceName] = service
                 changed(services.values.toList())
             }
 
             override fun onServiceLost(service: NsdServiceInfo) = synchronized(services) {
+                if (closed.get()) return@synchronized
                 services.remove(service.serviceName)
                 changed(services.values.toList())
             }
         }
-        nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
-        return Closeable { runCatching { nsd.stopServiceDiscovery(listener) } }
+        return keepMulticast("discover") {
+            nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            Closeable {
+                synchronized(services) { closed.set(true) }
+                runCatching { nsd.stopServiceDiscovery(listener) }
+            }
+        }
+    }
+
+    private fun keepMulticast(name: String, start: () -> Closeable): Closeable {
+        val lock = wifiManager?.createMulticastLock("grimorio-transfer-$name")
+        lock?.acquire()
+        return try {
+            val session = start()
+            Closeable {
+                try {
+                    session.close()
+                } finally {
+                    if (lock?.isHeld == true) lock.release()
+                }
+            }
+        } catch (error: Exception) {
+            if (lock?.isHeld == true) lock.release()
+            throw error
+        }
     }
 
     @Suppress("DEPRECATION")
-    suspend fun resolve(service: NsdServiceInfo, wifi: WifiLink): InetSocketAddress? = withTimeoutOrNull(8_000) {
+    suspend fun resolve(service: NsdServiceInfo, wifi: WifiLink): ResolvedTransferPeer? = withTimeoutOrNull(8_000) {
         suspendCancellableCoroutine { result ->
             val listener = object : NsdManager.ResolveListener {
                 override fun onResolveFailed(service: NsdServiceInfo, errorCode: Int) {
@@ -103,7 +141,9 @@ internal class WifiTransferNetwork(context: Context) {
                         listOfNotNull(service.host)
                     }
                     val ip = addresses.firstOrNull(wifi::contains)
-                    result.resume(ip?.let { InetSocketAddress(it, service.port) })
+                    val pin = service.attributes[CERTIFICATE_ATTRIBUTE]?.decodeToString()
+                        ?.takeIf(TransferPairing::isCertificatePin)
+                    result.resume(ip?.let { ResolvedTransferPeer(InetSocketAddress(it, service.port), pin) })
                 }
             }
             nsd.resolveService(service, listener)

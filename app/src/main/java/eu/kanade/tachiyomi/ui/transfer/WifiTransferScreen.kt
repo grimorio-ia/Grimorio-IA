@@ -3,32 +3,40 @@ package eu.kanade.tachiyomi.ui.transfer
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.net.nsd.NsdServiceInfo
 import android.provider.DocumentsContract
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,66 +45,56 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoMap
-import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.binding
-import dev.zacsweers.metrox.viewmodel.ViewModelKey
-import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.transfer.MangaTransferEdition
 import eu.kanade.tachiyomi.data.transfer.TransferEdition
 import eu.kanade.tachiyomi.data.transfer.TransferOffer
+import eu.kanade.tachiyomi.data.transfer.wifiTransferDeviceName
+import eu.kanade.tachiyomi.ui.download.rememberDownloadNotificationPermission
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.ArrowForward
+import mihon.icons.materialsymbols.rounded.Download
+import mihon.icons.materialsymbols.rounded.Folder
+import mihon.icons.materialsymbols.rounded.Sync
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 
-@Inject
-@ViewModelKey
-@ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
-class WifiTransferViewModel(context: Context) : ViewModel() {
-    internal val controller = WifiTransferController(context.applicationContext, viewModelScope)
-
-    override fun onCleared() = controller.close()
-}
-
-private enum class TransferMode { MENU, MANGA, FILES, RECEIVE }
+private enum class TransferMode { HOME, LIBRARY, FILES, RECEIVE }
 
 internal class WifiTransferScreen(private val initialSelection: Set<Long> = emptySet()) : Screen() {
     @Composable
     override fun Content() {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
-        val controller = metroViewModel<WifiTransferViewModel>().controller
+        val controller = remember { context.appGraph.wifiTransferController }
         val state by controller.state.collectAsStateWithLifecycle()
+        val requestNotifications = rememberDownloadNotificationPermission()
         val preferences = remember { context.getSharedPreferences("wifi_transfer", Context.MODE_PRIVATE) }
         var mode by rememberSaveable {
-            mutableStateOf(if (initialSelection.isEmpty()) TransferMode.MENU else TransferMode.MANGA)
+            mutableStateOf(if (initialSelection.isEmpty()) TransferMode.HOME else TransferMode.LIBRARY)
         }
         var selected by rememberSaveable { mutableStateOf(initialSelection.toLongArray()) }
         var edition by rememberSaveable { mutableStateOf(MangaTransferEdition.BOTH) }
+        var search by rememberSaveable { mutableStateOf("") }
         var library by remember { mutableStateOf<List<Manga>?>(null) }
         var libraryFailed by remember { mutableStateOf(false) }
-        var code by remember { mutableStateOf("") }
         var showMissing by rememberSaveable { mutableStateOf(false) }
-        var address by rememberSaveable { mutableStateOf("") }
-        var peerName by rememberSaveable { mutableStateOf<String?>(null) }
         var folder by remember {
             val saved = preferences.getString("receive_folder", null)?.let(Uri::parse)
             mutableStateOf(
@@ -106,7 +104,6 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
             )
         }
         var folderError by remember { mutableStateOf(false) }
-
         val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
                 val persisted = runCatching {
@@ -115,231 +112,267 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                     )
                 }.isSuccess
-                folder = uri.takeIf { persisted }
+                if (persisted) {
+                    folder = uri
+                    preferences.edit().putString("receive_folder", uri.toString()).apply()
+                }
                 folderError = !persisted
-                preferences.edit().putString("receive_folder", folder?.toString()).apply()
             }
         }
         val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
             if (files.isNotEmpty()) controller.prepareFiles(files)
         }
         LaunchedEffect(mode) {
-            if (mode == TransferMode.MANGA && library == null) {
-                libraryFailed = false
-                try {
-                    library =
-                        withContext(Dispatchers.IO) {
-                            context.appGraph.getFavorites.await().sortedBy { it.title.lowercase() }
-                        }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    libraryFailed = true
+            if (mode != TransferMode.LIBRARY || library != null) return@LaunchedEffect
+            try {
+                library = withContext(Dispatchers.IO) {
+                    context.appGraph.getFavorites.await().sortedBy { it.title.lowercase() }
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                libraryFailed = true
             }
         }
-        LaunchedEffect(state.outgoing) {
-            if (state.outgoing?.offer?.items?.isNotEmpty() == true) controller.discover()
+        val receiving = state.direction == TransferDirection.RECEIVE || mode == TransferMode.RECEIVE
+        val offer = state.outgoing?.offer?.takeIf { it.items.isNotEmpty() }
+        val pickingLibrary = mode == TransferMode.LIBRARY && !receiving && offer == null
+        val browse = !receiving && offer != null && !state.phase.active && state.phase != TransferPhase.COMPLETE
+        DisposableEffect(browse) {
+            if (browse) controller.discover()
+            onDispose { if (browse) controller.stopDiscovery() }
+        }
+
+        fun receive() {
+            mode = TransferMode.RECEIVE
+            controller.receive()
+            requestNotifications()
         }
 
         fun back() {
-            if (mode == TransferMode.MENU || initialSelection.isNotEmpty()) {
-                controller.close()
+            if (state.direction != null && state.phase.active) {
                 navigator.pop()
             } else {
                 controller.clear()
-                mode = TransferMode.MENU
+                if (mode == TransferMode.HOME || initialSelection.isNotEmpty()) {
+                    navigator.pop()
+                } else {
+                    mode = TransferMode.HOME
+                }
             }
         }
-        BackHandler { back() }
 
+        BackHandler { back() }
+        val title = when {
+            receiving -> MR.strings.wifi_transfer_receive
+            offer != null -> MR.strings.wifi_transfer_send
+            mode == TransferMode.LIBRARY -> MR.strings.wifi_transfer_manga
+            mode == TransferMode.FILES -> MR.strings.wifi_transfer_files
+            else -> MR.strings.wifi_transfer_title
+        }
+        val results = remember(library, search) {
+            library.orEmpty().filter { it.title.contains(search.trim(), ignoreCase = true) }
+        }
         Scaffold(
-            topBar = { scrollBehavior ->
-                AppBar(
-                    title = stringResource(MR.strings.wifi_transfer_title),
-                    navigateUp = ::back,
-                    scrollBehavior = scrollBehavior,
-                )
-            },
-        ) { padding ->
-            LazyColumn(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                contentPadding = padding,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                if (mode == TransferMode.MENU) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(stringResource(MR.strings.wifi_transfer_same_network))
-                            TransferMenuButton(stringResource(MR.strings.wifi_transfer_manga)) {
-                                mode =
-                                    TransferMode.MANGA
-                            }
-                            TransferMenuButton(stringResource(MR.strings.wifi_transfer_files)) {
-                                mode =
-                                    TransferMode.FILES
-                            }
-                            TransferMenuButton(stringResource(MR.strings.wifi_transfer_receive)) {
-                                mode = TransferMode.RECEIVE
-                                controller.receive()
-                            }
+            topBar = { scroll -> AppBar(title = stringResource(title), navigateUp = ::back, scrollBehavior = scroll) },
+            bottomBar = {
+                if (pickingLibrary) {
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Box(
+                            Modifier.fillMaxWidth().navigationBarsPadding().padding(
+                                horizontal = 20.dp,
+                                vertical = 10.dp,
+                            ),
+                        ) {
+                            Button(
+                                onClick = { controller.prepareManga(selected.toSet(), edition) },
+                                enabled = !state.phase.active && selected.isNotEmpty(),
+                                modifier = Modifier.align(Alignment.Center).widthIn(max = 600.dp).fillMaxWidth(),
+                            ) { Text(stringResource(MR.strings.wifi_transfer_review_selection, selected.size)) }
                         }
                     }
-                    return@LazyColumn
                 }
-
-                if (mode == TransferMode.RECEIVE) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ReceiveStatus(
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxWidth().padding(padding), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    when {
+                        receiving -> item {
+                            ReceivePane(
                                 state = state,
                                 folderLabel = folder?.let(::folderName),
                                 folderError = folderError,
                                 chooseFolder = { folderPicker.launch(folder) },
                                 accept = { controller.decide(folder, true) },
                                 decline = { controller.decide(null, false) },
-                                retry = controller::receive,
+                                retry = ::receive,
+                                cancel = { controller.stop() },
                                 close = ::back,
                             )
                         }
-                    }
-                    return@LazyColumn
-                }
 
-                val plan = state.outgoing
-                val busy =
-                    state.phase in setOf(TransferPhase.PREPARING, TransferPhase.CONNECTING, TransferPhase.TRANSFERRING)
-                if (plan == null || plan.offer.items.isEmpty()) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (mode == TransferMode.MANGA) {
-                                Text(
-                                    stringResource(MR.strings.wifi_transfer_manga),
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    MangaTransferEdition.entries.forEach { item ->
-                                        val label = when (item) {
-                                            MangaTransferEdition.ORIGINAL -> MR.strings.wifi_transfer_original
-                                            MangaTransferEdition.ENHANCED -> MR.strings.wifi_transfer_enhanced
-                                            MangaTransferEdition.BOTH -> MR.strings.wifi_transfer_both
-                                        }
-                                        FilterChip(
-                                            selected = edition == item,
-                                            enabled = !busy,
-                                            onClick = { edition = item },
-                                            label = { Text(stringResource(label)) },
+                        offer != null -> item {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                TransferSummary(offer)
+                                when {
+                                    state.phase == TransferPhase.COMPLETE -> {
+                                        Heading(stringResource(MR.strings.wifi_transfer_sent))
+                                        Button(onClick = ::back) { Text(stringResource(MR.strings.action_close)) }
+                                    }
+
+                                    state.phase.active -> OutgoingStatus(
+                                        state,
+                                        offer,
+                                        controller::confirmPeer,
+                                        { controller.stop() },
+                                    )
+
+                                    else -> {
+                                        DevicePicker(
+                                            state,
+                                            refresh = {
+                                                controller.stopDiscovery()
+                                                controller.discover()
+                                            },
+                                            send = { peer, address, code ->
+                                                controller.send(peer, address, code)
+                                                requestNotifications()
+                                            },
                                         )
+                                        state.issue?.let { TransferError(it) }
+                                        TextButton(onClick = {
+                                            controller.clear()
+                                            showMissing = false
+                                            if (mode == TransferMode.HOME) mode = TransferMode.FILES
+                                        }) { Text(stringResource(MR.strings.wifi_transfer_edit)) }
                                     }
                                 }
-                                Button(
-                                    onClick = { controller.prepareManga(selected.toSet(), edition) },
-                                    enabled = !busy && selected.isNotEmpty(),
-                                ) { Text(stringResource(MR.strings.wifi_transfer_review)) }
-                                if (libraryFailed) TransferError(TransferIssue.FAILED)
-                                if (library?.isEmpty() ==
-                                    true
-                                ) {
-                                    Text(stringResource(MR.strings.information_empty_library))
+                                MissingChapters(state.outgoing?.missing?.size ?: 0, showMissing) {
+                                    showMissing = !showMissing
                                 }
-                                if (library == null && !libraryFailed) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            } else {
-                                Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !busy) {
+                            }
+                        }
+
+                        mode == TransferMode.HOME -> item {
+                            TransferHub(
+                                openLibrary = { mode = TransferMode.LIBRARY },
+                                openFiles = {
+                                    mode = TransferMode.FILES
+                                    filePicker.launch(arrayOf("*/*"))
+                                },
+                                receive = ::receive,
+                            )
+                        }
+
+                        pickingLibrary -> {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Heading(stringResource(MR.strings.wifi_transfer_choose_chapters))
+                                    OutlinedTextField(
+                                        value = search,
+                                        onValueChange = { search = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text(stringResource(MR.strings.wifi_transfer_search_library)) },
+                                    )
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        MangaTransferEdition.entries.forEach { option ->
+                                            val label = when (option) {
+                                                MangaTransferEdition.ORIGINAL -> MR.strings.wifi_transfer_original
+                                                MangaTransferEdition.ENHANCED -> MR.strings.wifi_transfer_enhanced
+                                                MangaTransferEdition.BOTH -> MR.strings.wifi_transfer_both
+                                            }
+                                            FilterChip(
+                                                selected = edition == option,
+                                                onClick = { edition = option },
+                                                enabled = !state.phase.active,
+                                                label = { Text(stringResource(label)) },
+                                            )
+                                        }
+                                    }
+                                    when {
+                                        libraryFailed -> TransferError(TransferIssue.FAILED)
+                                        library == null || state.phase.active -> LinearProgressIndicator(
+                                            Modifier.fillMaxWidth(),
+                                        )
+                                        library?.isEmpty() == true -> Supporting(
+                                            stringResource(MR.strings.information_empty_library),
+                                        )
+                                        results.isEmpty() -> Supporting(
+                                            stringResource(MR.strings.wifi_transfer_no_results),
+                                        )
+                                    }
+                                    state.issue?.let { TransferError(it) }
+                                    MissingChapters(state.outgoing?.missing?.size ?: 0, showMissing) {
+                                        showMissing = !showMissing
+                                    }
+                                }
+                            }
+                            items(results, key = { it.id }) { manga ->
+                                val checked = manga.id in selected
+                                ListItem(
+                                    headlineContent = {
+                                        Text(manga.title, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    },
+                                    trailingContent = {
+                                        Checkbox(
+                                            checked = checked,
+                                            onCheckedChange = null,
+                                            enabled = !state.phase.active,
+                                        )
+                                    },
+                                    colors = ListItemDefaults.colors(
+                                        containerColor = MaterialTheme.colorScheme.background,
+                                    ),
+                                    modifier = Modifier.toggleable(
+                                        value = checked,
+                                        enabled = !state.phase.active,
+                                        role = Role.Checkbox,
+                                        onValueChange = { value ->
+                                            selected = if (value) {
+                                                selected + manga.id
+                                            } else {
+                                                selected.filter { it != manga.id }.toLongArray()
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+
+                        else -> item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Supporting(stringResource(MR.strings.wifi_transfer_files_hint))
+                                if (state.phase.active) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                state.issue?.let { TransferError(it) }
+                                Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !state.phase.active) {
                                     Text(stringResource(MR.strings.wifi_transfer_choose_files))
                                 }
                             }
-                            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            state.issue?.let { TransferError(it) }
-                            MissingChaptersButton(plan?.missing?.size ?: 0, showMissing) { showMissing = !showMissing }
                         }
                     }
-                    if (mode == TransferMode.MANGA) {
-                        items(library.orEmpty(), key = { it.id }) { manga ->
-                            val checked = manga.id in selected
-                            Row(
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                                    value = checked,
-                                    enabled = !busy,
-                                    role = Role.Checkbox,
-                                    onValueChange = { value ->
-                                        selected =
-                                            if (value) {
-                                                selected + manga.id
-                                            } else {
-                                                selected.filter {
-                                                    it != manga.id
-                                                }.toLongArray()
-                                            }
-                                    },
-                                ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Checkbox(checked = checked, onCheckedChange = null, enabled = !busy)
-                                Text(manga.title)
-                            }
-                        }
-                    }
-                } else {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            TransferSummary(plan.offer)
-                            MissingChaptersButton(plan.missing.size, showMissing) { showMissing = !showMissing }
-                            if (state.phase == TransferPhase.COMPLETE) {
-                                Text(stringResource(MR.strings.wifi_transfer_sent))
-                                TextButton(onClick = ::back) { Text(stringResource(MR.strings.action_close)) }
-                            } else {
-                                SelectPeer(
-                                    peers = state.peers.map { it.serviceName },
-                                    peerName = peerName,
-                                    select = { peerName = it },
-                                    address = address,
-                                    changeAddress = { address = it },
-                                    code = code,
-                                    changeCode = { code = it },
-                                    enabled = !busy,
-                                )
-                                TransferProgress(state, plan.offer)
-                                state.issue?.let { TransferError(it) }
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(
-                                        enabled =
-                                        !busy && code.isNotBlank() &&
-                                            (state.peers.any { it.serviceName == peerName } || address.isNotBlank()),
-                                        onClick = {
-                                            val peer = state.peers.firstOrNull { it.serviceName == peerName }
-                                            controller.send(peer, address, code)
-                                        },
-                                    ) { Text(stringResource(MR.strings.wifi_transfer_send)) }
-                                    if (busy) {
-                                        TextButton(onClick = controller::stop) {
-                                            Text(stringResource(MR.strings.action_cancel))
-                                        }
-                                    } else {
-                                        TextButton(onClick = controller::clear) {
-                                            Text(stringResource(MR.strings.wifi_transfer_edit))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (showMissing) {
-                    items(plan?.missing.orEmpty()) { missing ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(missing.manga, style = MaterialTheme.typography.labelLarge)
-                            val edition = if (missing.edition == TransferEdition.ENHANCED) {
+                    if (showMissing && !receiving) {
+                        items(state.outgoing?.missing.orEmpty()) { missing ->
+                            val label = if (missing.edition == TransferEdition.ENHANCED) {
                                 MR.strings.wifi_transfer_enhanced
                             } else {
                                 MR.strings.wifi_transfer_original
                             }
-                            Text(
-                                stringResource(
-                                    MR.strings.wifi_transfer_missing_item,
-                                    missing.chapter,
-                                    stringResource(edition),
-                                ),
+                            ListItem(
+                                headlineContent = { Text(missing.manga) },
+                                supportingContent = {
+                                    Text(
+                                        stringResource(
+                                            MR.strings.wifi_transfer_missing_item,
+                                            missing.chapter,
+                                            stringResource(label),
+                                        ),
+                                    )
+                                },
                             )
                         }
                     }
@@ -350,9 +383,269 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
 }
 
 @Composable
-private fun MissingChaptersButton(count: Int, expanded: Boolean, toggle: () -> Unit) {
+private fun TransferHub(openLibrary: () -> Unit, openFiles: () -> Unit, receive: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Heading(stringResource(MR.strings.wifi_transfer_nearby))
+                Supporting(stringResource(MR.strings.wifi_transfer_same_network))
+                Button(onClick = receive) { Text(stringResource(MR.strings.wifi_transfer_make_visible)) }
+            }
+        }
+        Column {
+            Text(
+                stringResource(MR.strings.wifi_transfer_send),
+                modifier = Modifier.padding(bottom = 6.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            ActionRow(
+                title = stringResource(MR.strings.wifi_transfer_manga),
+                subtitle = stringResource(MR.strings.wifi_transfer_manga_hint),
+                icon = MaterialSymbols.Rounded.Download,
+                onClick = openLibrary,
+            )
+            HorizontalDivider()
+            ActionRow(
+                title = stringResource(MR.strings.wifi_transfer_files),
+                subtitle = stringResource(MR.strings.wifi_transfer_files_hint),
+                icon = MaterialSymbols.Rounded.Folder,
+                onClick = openFiles,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(title: String, subtitle: String?, icon: ImageVector, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = subtitle?.let { { Text(it) } },
+        leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        trailingContent = { Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null) },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+    )
+}
+
+@Composable
+private fun DevicePicker(
+    state: WifiTransferState,
+    refresh: () -> Unit,
+    send: (NsdServiceInfo?, String, String) -> Unit,
+) {
+    var manual by rememberSaveable(state.issue == TransferIssue.MANUAL_REQUIRED) {
+        mutableStateOf(state.issue == TransferIssue.MANUAL_REQUIRED)
+    }
+    var address by rememberSaveable { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Heading(stringResource(MR.strings.wifi_transfer_peer))
+        if (state.peers.isEmpty()) {
+            Supporting(
+                stringResource(
+                    if (state.discoveryFailed) {
+                        MR.strings.wifi_transfer_discovery_failed
+                    } else {
+                        MR.strings.wifi_transfer_discover_hint
+                    },
+                ),
+            )
+            TextButton(onClick = refresh) { Text(stringResource(MR.strings.wifi_transfer_refresh)) }
+        } else {
+            state.peers.forEach { peer ->
+                ActionRow(peer.serviceName, null, MaterialSymbols.Rounded.Sync) { send(peer, "", "") }
+                HorizontalDivider()
+            }
+        }
+        TextButton(onClick = { manual = !manual }) {
+            Text(stringResource(if (manual) MR.strings.wifi_transfer_hide_manual else MR.strings.wifi_transfer_manual))
+        }
+        if (manual) {
+            OutlinedTextField(
+                value = address,
+                onValueChange = { address = it.take(32) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(MR.strings.wifi_transfer_address)) },
+            )
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.take(28) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(MR.strings.wifi_transfer_code)) },
+            )
+            Button(
+                enabled = address.isNotBlank() && code.isNotBlank(),
+                onClick = { send(null, address, code) },
+            ) { Text(stringResource(MR.strings.wifi_transfer_send)) }
+        }
+    }
+}
+
+@Composable
+private fun OutgoingStatus(state: WifiTransferState, offer: TransferOffer, confirm: () -> Unit, cancel: () -> Unit) {
+    val title = when (state.phase) {
+        TransferPhase.PAIRING -> MR.strings.wifi_transfer_check_devices
+        TransferPhase.CONNECTING -> MR.strings.wifi_transfer_connecting
+        TransferPhase.WAITING_APPROVAL -> MR.strings.wifi_transfer_wait_approval
+        else -> MR.strings.wifi_transfer_sending
+    }
+    Heading(stringResource(title))
+    state.peerName?.let { Supporting(it) }
+    if (state.phase == TransferPhase.PAIRING) {
+        state.comparison?.let { Comparison(it, sending = true) }
+    } else {
+        TransferProgress(state, offer)
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.phase == TransferPhase.PAIRING) {
+            Button(onClick = confirm) { Text(stringResource(MR.strings.wifi_transfer_confirm_peer)) }
+        }
+        TextButton(onClick = cancel) { Text(stringResource(MR.strings.action_cancel)) }
+    }
+}
+
+@Composable
+private fun ReceivePane(
+    state: WifiTransferState,
+    folderLabel: String?,
+    folderError: Boolean,
+    chooseFolder: () -> Unit,
+    accept: () -> Unit,
+    decline: () -> Unit,
+    retry: () -> Unit,
+    cancel: () -> Unit,
+    close: () -> Unit,
+) {
+    var manual by rememberSaveable(state.session) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        when (state.phase) {
+            TransferPhase.IDLE, TransferPhase.ERROR -> {
+                Heading(stringResource(MR.strings.wifi_transfer_receive))
+                state.issue?.let { TransferError(it) }
+                Button(onClick = retry) { Text(stringResource(MR.strings.wifi_transfer_make_visible)) }
+                TextButton(onClick = close) { Text(stringResource(MR.strings.action_close)) }
+            }
+
+            TransferPhase.LISTENING -> {
+                Heading(stringResource(MR.strings.wifi_transfer_ready))
+                Text(wifiTransferDeviceName, style = MaterialTheme.typography.titleMedium)
+                Supporting(
+                    stringResource(
+                        if (state.discoveryFailed) {
+                            MR.strings.wifi_transfer_discovery_failed
+                        } else {
+                            MR.strings.wifi_transfer_receive_hint
+                        },
+                    ),
+                )
+                TextButton(onClick = { manual = !manual }) {
+                    Text(
+                        stringResource(
+                            if (manual) MR.strings.wifi_transfer_hide_manual else MR.strings.wifi_transfer_manual,
+                        ),
+                    )
+                }
+                if (manual) {
+                    state.code?.let {
+                        Text(it, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                    }
+                    state.address?.let { Supporting(stringResource(MR.strings.wifi_transfer_manual_address, it)) }
+                }
+                state.issue?.let { TransferError(it) }
+            }
+
+            TransferPhase.PAIRING -> {
+                Heading(stringResource(MR.strings.wifi_transfer_check_devices))
+                state.comparison?.let { Comparison(it, sending = false) }
+            }
+
+            TransferPhase.REVIEW -> {
+                Heading(stringResource(MR.strings.wifi_transfer_review_incoming))
+                state.incoming?.let { offer ->
+                    TransferSummary(offer)
+                    val names = offer.works.map { it.title } +
+                        offer.items.filter { it.edition == TransferEdition.FILE }.map { it.files.single().name }
+                    names.take(5).forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    if (names.size > 5) Supporting(stringResource(MR.strings.wifi_transfer_more, names.size - 5))
+                    state.comparison?.let {
+                        Supporting(
+                            stringResource(MR.strings.wifi_transfer_match_number, it.chunked(3).joinToString(" ")),
+                        )
+                    }
+                    val needsFolder = offer.items.any { it.edition == TransferEdition.FILE }
+                    if (needsFolder) {
+                        folderLabel?.let { Supporting(stringResource(MR.strings.wifi_transfer_folder_name, it)) }
+                        TextButton(onClick = chooseFolder) { Text(stringResource(MR.strings.wifi_transfer_folder)) }
+                        if (folderError) {
+                            Text(
+                                stringResource(MR.strings.wifi_transfer_folder_failed),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !needsFolder || folderLabel != null, onClick = accept) {
+                            Text(stringResource(MR.strings.wifi_transfer_accept))
+                        }
+                        TextButton(onClick = decline) { Text(stringResource(MR.strings.wifi_transfer_decline)) }
+                    }
+                }
+            }
+
+            TransferPhase.COMPLETE -> {
+                Heading(stringResource(MR.strings.wifi_transfer_received))
+                state.incoming?.let { TransferSummary(it) }
+                if (state.kept > 0) Supporting(stringResource(MR.strings.wifi_transfer_kept, state.kept))
+                Button(onClick = close) { Text(stringResource(MR.strings.action_close)) }
+            }
+
+            else -> {
+                Heading(stringResource(MR.strings.wifi_transfer_receiving))
+                val offer = state.incoming
+                if (offer == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else TransferProgress(state, offer)
+            }
+        }
+        if (state.phase.active && state.phase != TransferPhase.REVIEW) {
+            TextButton(onClick = cancel) { Text(stringResource(MR.strings.action_cancel)) }
+        }
+    }
+}
+
+@Composable
+private fun Comparison(code: String, sending: Boolean) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(code.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineMedium)
+            Text(
+                stringResource(
+                    if (sending) MR.strings.wifi_transfer_compare_sender else MR.strings.wifi_transfer_compare_receiver,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(text, style = MaterialTheme.typography.headlineSmall)
+}
+
+@Composable
+private fun Supporting(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun MissingChapters(count: Int, expanded: Boolean, toggle: () -> Unit) {
     if (count == 0) return
-    Text(stringResource(MR.strings.wifi_transfer_missing, count))
+    Supporting(stringResource(MR.strings.wifi_transfer_missing, count))
     TextButton(onClick = toggle) {
         Text(
             stringResource(
@@ -363,149 +656,27 @@ private fun MissingChaptersButton(count: Int, expanded: Boolean, toggle: () -> U
 }
 
 @Composable
-private fun TransferMenuButton(label: String, action: () -> Unit) {
-    OutlinedButton(onClick = action, modifier = Modifier.fillMaxWidth()) { Text(label) }
-}
-
-@Composable
 private fun TransferSummary(offer: TransferOffer) {
     val size = Formatter.formatFileSize(LocalContext.current, offer.knownBytes)
     Text(
         stringResource(MR.strings.wifi_transfer_summary, offer.items.size, size),
         style = MaterialTheme.typography.titleMedium,
     )
-    if (offer.hasUnknownSize) Text(stringResource(MR.strings.wifi_transfer_unknown_size))
-}
-
-@Composable
-private fun SelectPeer(
-    peers: List<String>,
-    peerName: String?,
-    select: (String?) -> Unit,
-    address: String,
-    changeAddress: (String) -> Unit,
-    code: String,
-    changeCode: (String) -> Unit,
-    enabled: Boolean,
-) {
-    Text(stringResource(MR.strings.wifi_transfer_peer), style = MaterialTheme.typography.titleMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        peers.forEach { name ->
-            FilterChip(
-                enabled = enabled,
-                selected = peerName == name,
-                onClick = { select(if (peerName == name) null else name) },
-                label = { Text(name) },
-            )
-        }
-    }
-    if (peerName == null || peerName !in peers) {
-        OutlinedTextField(
-            value = address,
-            onValueChange = {
-                select(null)
-                changeAddress(it.take(32))
-            },
-            enabled = enabled,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(MR.strings.wifi_transfer_address)) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-        )
-    }
-    OutlinedTextField(
-        value = code,
-        onValueChange = { changeCode(it.take(28)) },
-        enabled = enabled,
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(stringResource(MR.strings.wifi_transfer_code)) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-    )
-}
-
-@Composable
-private fun ReceiveStatus(
-    state: WifiTransferState,
-    folderLabel: String?,
-    folderError: Boolean,
-    chooseFolder: () -> Unit,
-    accept: () -> Unit,
-    decline: () -> Unit,
-    retry: () -> Unit,
-    close: () -> Unit,
-) {
-    if (state.phase == TransferPhase.CONNECTING) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (state.phase == TransferPhase.LISTENING) {
-        Text(stringResource(MR.strings.wifi_transfer_waiting))
-        state.code?.let { Text(it, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace) }
-        state.address?.let { Text(stringResource(MR.strings.wifi_transfer_manual_address, it)) }
-    }
-    state.incoming?.let { offer ->
-        TransferSummary(offer)
-        if (state.phase == TransferPhase.REVIEW) {
-            val needsFolder = offer.items.any { it.edition == TransferEdition.FILE }
-            val names =
-                offer.works.map { it.title } +
-                    offer.items.filter { it.edition == TransferEdition.FILE }.map { it.files.single().name }
-            names.take(12).forEach { Text(it) }
-            if (names.size > 12) Text(stringResource(MR.strings.wifi_transfer_more, names.size - 12))
-            if (needsFolder) {
-                folderLabel?.let { Text(stringResource(MR.strings.wifi_transfer_folder_name, it)) }
-                TextButton(onClick = chooseFolder) { Text(stringResource(MR.strings.wifi_transfer_folder)) }
-                if (folderError) {
-                    Text(
-                        stringResource(MR.strings.wifi_transfer_folder_failed),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !needsFolder || folderLabel != null, onClick = accept) {
-                    Text(stringResource(MR.strings.wifi_transfer_accept))
-                }
-                TextButton(onClick = decline) { Text(stringResource(MR.strings.wifi_transfer_decline)) }
-            }
-        }
-        TransferProgress(state, offer)
-        if (state.phase == TransferPhase.COMPLETE) {
-            Text(stringResource(MR.strings.wifi_transfer_received))
-            if (state.kept > 0) Text(stringResource(MR.strings.wifi_transfer_kept, state.kept))
-        }
-    }
-    state.issue?.let { TransferError(it) }
-    if (state.phase == TransferPhase.ERROR) {
-        TextButton(onClick = retry) { Text(stringResource(MR.strings.action_retry)) }
-    }
-    TextButton(onClick = close) {
-        Text(
-            stringResource(
-                if (state.phase ==
-                    TransferPhase.COMPLETE
-                ) {
-                    MR.strings.action_close
-                } else {
-                    MR.strings.action_cancel
-                },
-            ),
-        )
-    }
+    if (offer.hasUnknownSize) Supporting(stringResource(MR.strings.wifi_transfer_unknown_size))
 }
 
 @Composable
 private fun TransferProgress(state: WifiTransferState, offer: TransferOffer) {
-    if (state.phase == TransferPhase.CONNECTING) {
+    if (state.phase == TransferPhase.TRANSFERRING && offer.knownBytes > 0 && !offer.hasUnknownSize) {
+        LinearProgressIndicator(
+            progress = { (state.bytes.toDouble() / offer.knownBytes).toFloat().coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
         LinearProgressIndicator(Modifier.fillMaxWidth())
-    } else if (state.phase == TransferPhase.TRANSFERRING || state.completed > 0) {
-        if (offer.knownBytes > 0 && !offer.hasUnknownSize) {
-            LinearProgressIndicator(
-                progress = { (state.bytes.toDouble() / offer.knownBytes).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else if (state.phase == TransferPhase.TRANSFERRING) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        Text(stringResource(MR.strings.wifi_transfer_progress, state.completed, offer.items.size))
+    }
+    if (state.phase == TransferPhase.TRANSFERRING) {
+        Supporting(stringResource(MR.strings.wifi_transfer_progress, state.completed, offer.items.size))
     }
 }
 
@@ -516,7 +687,9 @@ private fun TransferError(issue: TransferIssue) {
         TransferIssue.WIFI -> MR.strings.wifi_transfer_wifi_required
         TransferIssue.ADDRESS -> MR.strings.wifi_transfer_address_failed
         TransferIssue.CODE -> MR.strings.wifi_transfer_code_failed
+        TransferIssue.MANUAL_REQUIRED -> MR.strings.wifi_transfer_manual_required
         TransferIssue.DECLINED -> MR.strings.wifi_transfer_declined
+        TransferIssue.TIMED_OUT -> MR.strings.wifi_transfer_timed_out
         TransferIssue.INTERRUPTED -> MR.strings.wifi_transfer_interrupted
         TransferIssue.FAILED -> MR.strings.wifi_transfer_failed
     }

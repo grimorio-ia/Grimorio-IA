@@ -138,12 +138,13 @@ internal class TransferReceipt(val offer: TransferOffer) {
 }
 
 internal class TransferPairing private constructor(private val code: String) {
+    val certificatePin: String get() = code.take(PIN_LENGTH)
     val secret: String get() = code.substring(PIN_LENGTH)
     val displayCode: String get() = code.chunked(4).joinToString("-")
 
     fun matchesCertificate(certificate: ByteArray): Boolean = constantTimeEquals(
-        code.take(PIN_LENGTH),
-        pin(certificate),
+        certificatePin,
+        certificatePin(certificate),
     )
 
     fun matchesSecret(candidate: String): Boolean = constantTimeEquals(secret, candidate)
@@ -156,7 +157,7 @@ internal class TransferPairing private constructor(private val code: String) {
 
         fun create(certificate: ByteArray): TransferPairing {
             val secret = buildString { repeat(SECRET_LENGTH) { append(ALPHABET[random.nextInt(ALPHABET.length)]) } }
-            return TransferPairing(pin(certificate) + secret)
+            return TransferPairing(certificatePin(certificate) + secret)
         }
 
         fun parse(text: String): TransferPairing? {
@@ -168,7 +169,9 @@ internal class TransferPairing private constructor(private val code: String) {
             }
         }
 
-        private fun pin(certificate: ByteArray): String {
+        fun isCertificatePin(value: String) = value.length == PIN_LENGTH && value.all { it in ALPHABET }
+
+        fun certificatePin(certificate: ByteArray): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(certificate)
             return buildString {
                 for (index in 0 until PIN_LENGTH) {

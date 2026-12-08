@@ -42,6 +42,7 @@ import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
 import eu.kanade.tachiyomi.ui.setting.track.BaseOAuthLoginActivity
+import eu.kanade.tachiyomi.ui.transfer.WifiTransferController
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.CrashLogUtil
 import kotlinx.serialization.json.Json
@@ -121,6 +122,7 @@ interface AppGraph : ViewModelGraph {
     val readerPageUpscaler: ReaderPageUpscaler
 
     val updateChecker: AppUpdateChecker
+    val wifiTransferController: WifiTransferController
 
     val trustExtension: TrustExtension
     val extensionStoreRepository: ExtensionStoreRepository

@@ -39,7 +39,11 @@ private class TransferKeyManager(
         getServerAliases(keyType, issuers)?.first()
 }
 
-internal fun transferClientTls(socket: Socket, peer: InetSocketAddress, pairing: TransferPairing): SSLSocket {
+internal fun transferClientTls(socket: Socket, peer: InetSocketAddress, pairing: TransferPairing): SSLSocket =
+    transferClientTls(socket, peer, pairing.certificatePin)
+
+internal fun transferClientTls(socket: Socket, peer: InetSocketAddress, certificatePin: String): SSLSocket {
+    require(TransferPairing.isCertificatePin(certificatePin))
     val trust = object : X509TrustManager {
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
@@ -49,7 +53,9 @@ internal fun transferClientTls(socket: Socket, peer: InetSocketAddress, pairing:
         override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
             val certificate = chain?.singleOrNull() ?: throw CertificateException("Missing paired certificate")
             certificate.checkValidity()
-            if (!pairing.matchesCertificate(certificate.encoded)) throw CertificateException("Wrong pairing code")
+            if (TransferPairing.certificatePin(certificate.encoded) != certificatePin) {
+                throw CertificateException("Wrong transfer certificate")
+            }
         }
     }
     val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trust), null) }
