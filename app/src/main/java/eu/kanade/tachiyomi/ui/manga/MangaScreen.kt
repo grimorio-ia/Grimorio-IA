@@ -40,7 +40,6 @@ import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.MangaCoverDialog
 import eu.kanade.presentation.manga.components.ScanlatorFilterDialog
 import eu.kanade.presentation.manga.components.SetIntervalDialog
-import eu.kanade.presentation.reader.settings.BubbleContourSwitch
 import eu.kanade.presentation.util.AssistContentScreen
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
@@ -63,7 +62,6 @@ import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.manga.notes.MangaNotesScreen
 import eu.kanade.tachiyomi.ui.manga.track.TrackInfoDialogHomeScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
-import eu.kanade.tachiyomi.ui.reader.bubble.BubblePreparationWorker
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import eu.kanade.tachiyomi.util.system.copyToClipboard
@@ -116,7 +114,6 @@ class MangaScreen(
         val successState = state as MangaViewModel.State.Success
         val isHttpSource = remember { successState.source is HttpSource }
         val aiSelection by viewModel.aiSelection.collectAsStateWithLifecycle()
-        var bubbleSelection by remember { mutableStateOf<Pair<List<Chapter>, Boolean>?>(null) }
         var deleteDownload by remember { mutableStateOf<Pair<Chapter, Boolean>?>(null) }
         var saveId by rememberSaveable { mutableStateOf<Long?>(null) }
         var saveEnhanced by rememberSaveable { mutableStateOf(false) }
@@ -169,37 +166,6 @@ class MangaScreen(
                 },
             )
         }
-        bubbleSelection?.let { (chapters, savedEnhanced) ->
-            var includeContours by remember(bubbleSelection) { mutableStateOf(false) }
-            AlertDialog(
-                onDismissRequest = { bubbleSelection = null },
-                title = { Text(context.stringResource(MR.strings.reader_bubble_prepare_offline)) },
-                text = { BubbleContourSwitch(includeContours, offline = true, onChange = { includeContours = it }) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        bubbleSelection = null
-                        requestDownloadNotificationPermission()
-                        val backend = context.appGraph.readerPreferences.bubbleBackend.get()
-                        chapters.forEach { chapter ->
-                            BubblePreparationWorker.enqueue(
-                                context,
-                                chapter.id,
-                                savedEnhanced,
-                                backend,
-                                includeContours,
-                            )
-                        }
-                        context.toast(MR.strings.reader_bubble_prepare_queued)
-                    }) { Text(context.stringResource(MR.strings.action_ok)) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { bubbleSelection = null }) {
-                        Text(context.stringResource(MR.strings.action_cancel))
-                    }
-                },
-            )
-        }
-
         LaunchedEffect(successState.manga, viewModel.source) {
             if (isHttpSource) {
                 try {
@@ -226,10 +192,6 @@ class MangaScreen(
             } else {
                 { items, action ->
                     when (action) {
-                        ChapterDownloadAction.PREPARE_ORIGINAL_BUBBLES, ChapterDownloadAction.PREPARE_AI_BUBBLES -> {
-                            bubbleSelection =
-                                items.map { it.chapter } to (action == ChapterDownloadAction.PREPARE_AI_BUBBLES)
-                        }
                         ChapterDownloadAction.SAVE_AI, ChapterDownloadAction.SAVE_ORIGINAL -> {
                             val chapter = items.single().chapter
                             saveId = chapter.id

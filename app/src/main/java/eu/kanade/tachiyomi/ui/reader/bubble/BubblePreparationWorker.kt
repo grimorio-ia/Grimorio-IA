@@ -5,12 +5,9 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -33,7 +30,7 @@ class BubblePreparationWorker(context: Context, parameters: WorkerParameters) : 
     override suspend fun getForegroundInfo(): ForegroundInfo = ForegroundInfo(
         0x425A,
         applicationContext.notificationBuilder(Notifications.CHANNEL_DOWNLOADER_PROGRESS) {
-            setContentTitle(applicationContext.stringResource(MR.strings.reader_bubble_prepare_offline))
+            setContentTitle(applicationContext.stringResource(MR.strings.reader_bubble_preparation_in_progress))
             setSmallIcon(android.R.drawable.stat_sys_download)
             setProgress(0, 0, true)
             setOngoing(true)
@@ -134,28 +131,5 @@ class BubblePreparationWorker(context: Context, parameters: WorkerParameters) : 
 
         fun info(context: Context, chapterId: Long, enhanced: Boolean) =
             WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(workName(chapterId, enhanced))
-
-        fun enqueue(
-            context: Context,
-            chapterId: Long,
-            enhanced: Boolean,
-            backend: BubbleBackend,
-            includeContours: Boolean = false,
-        ) {
-            val input = workDataOf(
-                CHAPTER to chapterId,
-                ENHANCED to enhanced,
-                BACKEND to backend.name,
-                CONTOURS to includeContours,
-            )
-            val request = OneTimeWorkRequestBuilder<BubblePreparationWorker>().setInputData(input).build()
-            WorkManager.getInstance(
-                context,
-            ).enqueueUniqueWork(
-                workName(chapterId, enhanced),
-                if (includeContours) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
-                request,
-            )
-        }
     }
 }

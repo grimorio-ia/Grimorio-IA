@@ -3,10 +3,13 @@ package dev.nooir.mangabridge
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
+import android.graphics.Color
 import android.graphics.Rect
 import dev.nooir.bridge.ArchiveImageType
 import dev.nooir.bridge.ArchivePage
 import dev.nooir.bridge.AreaDownsampler
+import dev.nooir.bridge.PageRegion
+import dev.nooir.bridge.PanelWhitespaceCrop
 import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.data.download.ai.copyToChecked
 import java.io.ByteArrayOutputStream
@@ -19,35 +22,70 @@ private val ereaderPageExtensions = setOf("png", "jpg", "jpeg", "webp", "bmp", "
 internal fun isEreaderPageImage(name: String): Boolean =
     name.substringAfterLast('.', "").lowercase() in ereaderPageExtensions
 
-internal fun preservedEpubPage(chapter: String, open: () -> InputStream, checkActive: () -> Unit): ArchivePage {
+internal fun preservedEpubPage(
+    chapter: String,
+    open: () -> InputStream,
+    cropWhiteMargins: Boolean,
+    checkActive: () -> Unit,
+): ArchivePage {
     val (width, height, mime) = checkNotNull(MangaImageDecoding.readInfo(open)) { "Unsupported manga image" }
     val type = when (mime) {
         "image/jpeg" -> ArchiveImageType.JPEG
         "image/png" -> ArchiveImageType.PNG
         else -> null
     }
-    val bytes = ByteArrayOutputStream().use { buffer ->
-        if (type != null) {
-            open().use { input ->
-                input.copyToChecked(buffer, checkActive, 128L * 1024 * 1024)
-            }
-        } else {
-            // EPUB 2/3 and Kindle can share PNG when the input uses another image format.
-            require(width.toLong() * height <= minOf(24_000_000L, Runtime.getRuntime().maxMemory() / 12)) {
-                "Image too large for lossless conversion to PNG"
-            }
-            val bitmap = checkNotNull(MangaImageDecoding.decode(open)) { "Image decoding failed" }
-            try {
-                checkActive()
-                check(bitmap.width == width && bitmap.height == height)
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, buffer))
-            } finally {
-                bitmap.recycle()
-            }
+    if (cropWhiteMargins || type == null) {
+        require(width.toLong() * height <= minOf(24_000_000L, Runtime.getRuntime().maxMemory() / 12)) {
+            "Image too large for lossless conversion to PNG"
         }
+        val bitmap = checkNotNull(MangaImageDecoding.decode(open)) { "Image decoding failed" }
+        try {
+            checkActive()
+            check(bitmap.width == width && bitmap.height == height)
+            val full = PageRegion(0, 0, width, height)
+            val region = if (cropWhiteMargins) trimVerifiedWhitespace(bitmap, full, checkActive) else full
+            if (type == null || region != full) {
+                val image = if (region == full) {
+                    bitmap
+                } else {
+                    Bitmap.createBitmap(bitmap, region.left, region.top, region.width, region.height)
+                }
+                try {
+                    val png = ByteArrayOutputStream().use { buffer ->
+                        checkActive()
+                        check(image.compress(Bitmap.CompressFormat.PNG, 100, buffer))
+                        buffer.toByteArray()
+                    }
+                    return ArchivePage(chapter, png, region.width, region.height)
+                } finally {
+                    if (image !== bitmap) image.recycle()
+                }
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+    val bytes = ByteArrayOutputStream().use { buffer ->
+        open().use { input -> input.copyToChecked(buffer, checkActive, 128L * 1024 * 1024) }
         buffer.toByteArray()
     }
-    return ArchivePage(chapter, bytes, width, height, imageType = type ?: ArchiveImageType.PNG)
+    return ArchivePage(chapter, bytes, width, height, imageType = checkNotNull(type))
+}
+
+internal fun trimVerifiedWhitespace(bitmap: Bitmap, region: PageRegion, checkActive: () -> Unit): PageRegion {
+    val row = IntArray(region.width)
+    var loadedY = -1
+    return PanelWhitespaceCrop.trim(region) { x, y ->
+        if (loadedY != y) {
+            checkActive()
+            bitmap.getPixels(row, 0, region.width, region.left, y, region.width, 1)
+            loadedY = y
+        }
+        val color = row[x - region.left]
+        val alpha = Color.alpha(color)
+        val luminance = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
+        (luminance * alpha + 255 * (255 - alpha)) / 255 < 249
+    }
 }
 
 /** Reads the original image in strips so ZIP pages do not need a second full-size bitmap. */

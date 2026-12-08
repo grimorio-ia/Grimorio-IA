@@ -38,6 +38,7 @@ data class ExtendedMetadata(
     val status: String = "",
     val rights: String = "",
     val direction: ReadingDirection = ReadingDirection.RIGHT_TO_LEFT,
+    val epubLandscape: Boolean = false,
 ) {
     fun xtc() = BookMetadata(
         title = title,

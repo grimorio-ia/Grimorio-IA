@@ -44,8 +44,6 @@ import tachiyomi.presentation.core.util.secondaryItemAlpha
 enum class ChapterDownloadAction {
     START,
     START_NOW,
-    PREPARE_ORIGINAL_BUBBLES,
-    PREPARE_AI_BUBBLES,
     SAVE_ORIGINAL,
     SAVE_AI,
     AI,
@@ -232,7 +230,6 @@ private fun DownloadedIndicator(
                     MR.strings.reader_export_original to ChapterDownloadAction.EXPORT_ORIGINAL,
                     MR.strings.ai_share_original to ChapterDownloadAction.SHARE_ORIGINAL,
                     MR.strings.reader_export_save_cbz to ChapterDownloadAction.SAVE_ORIGINAL,
-                    MR.strings.reader_bubble_prepare_offline to ChapterDownloadAction.PREPARE_ORIGINAL_BUBBLES,
                     MR.strings.ai_delete_original to ChapterDownloadAction.DELETE_ORIGINAL,
                 )
             } else {

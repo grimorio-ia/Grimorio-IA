@@ -230,6 +230,7 @@ object BookArchiveWriter {
             ?.let { "<dc:rights>${xml(it)}</dc:rights>" }.orEmpty()
         val subjects = m.genres.filter(String::isNotBlank)
             .joinToString("") { "<dc:subject>${xml(it)}</dc:subject>" }
+        val orientation = if (m.epubLandscape) "landscape" else "auto"
         val direction = if (m.direction == ReadingDirection.RIGHT_TO_LEFT) "rtl" else "ltr"
         entry(
             zip,
@@ -241,7 +242,7 @@ object BookArchiveWriter {
                 title,
             )}</dc:title>$creator$publisher<dc:language>${xml(
                 language,
-            )}</dc:language>$description$rights$subjects<meta name="cover" content="i1"/><meta property="dcterms:modified">1970-01-01T00:00:00Z</meta><meta property="rendition:layout">pre-paginated</meta><meta property="rendition:orientation">auto</meta><meta property="rendition:spread">none</meta></metadata><manifest>$manifest</manifest><spine page-progression-direction="$direction">$spine</spine></package>""",
+            )}</dc:language>$description$rights$subjects<meta name="cover" content="i1"/><meta property="dcterms:modified">1970-01-01T00:00:00Z</meta><meta property="rendition:layout">pre-paginated</meta><meta property="rendition:orientation">$orientation</meta><meta property="rendition:spread">none</meta></metadata><manifest>$manifest</manifest><spine page-progression-direction="$direction">$spine</spine></package>""",
         )
         val chapters = sections.entries.joinToString("") { (title, pages) ->
             val start = groups.lastOrNull { it.first <= pages.first() }?.first ?: pages.first()

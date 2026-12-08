@@ -749,8 +749,6 @@ class MangaViewModel(
                 deleteChapters(items.map { it.chapter })
             }
             ChapterDownloadAction.AI -> aiSelection.value = items.map { it.chapter }
-            ChapterDownloadAction.PREPARE_ORIGINAL_BUBBLES,
-            ChapterDownloadAction.PREPARE_AI_BUBBLES,
             ChapterDownloadAction.SAVE_ORIGINAL,
             ChapterDownloadAction.SAVE_AI,
             ChapterDownloadAction.SHARE_AI,
