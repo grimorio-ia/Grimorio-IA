@@ -78,6 +78,7 @@ fun DownloadQueueList(
     onSeriesPause: (Long, Boolean, Boolean) -> Unit,
     completedByManga: Map<Long, Int>,
     pausedSeries: Set<Long>,
+    downloaderRunning: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val sectionsState = remember { sections.toMutableStateList() }
@@ -181,7 +182,7 @@ fun DownloadQueueList(
                 section.downloads.groupBy { it.manga.id }.forEach { (mangaId, downloads) ->
                     val manga = downloads.first().manga
                     val expanded = expandedManga == mangaId
-                    val paused = mangaId in pausedSeries
+                    val paused = mangaId in pausedSeries || !downloaderRunning
                     item(key = "manga-$mangaId") {
                         OriginalQueueGroup(
                             downloads = downloads,
