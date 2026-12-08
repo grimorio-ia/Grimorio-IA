@@ -353,6 +353,9 @@
     <string name="app_update_channel">Canal de atualização</string>
     <string name="app_update_stable">Estável</string>
     <string name="app_update_nightly">Nightly (testes)</string>
+    <string name="app_update_stable_description">Versões oficiais do Grimório IA.</string>
+    <string name="app_update_nightly_description">Versões de teste com novidades antecipadas e possíveis instabilidades.</string>
+    <string name="app_update_channel_change_hint">Você pode trocar depois em %1$s → %2$s → %3$s → %4$s.</string>
     <string name="app_update_check_failed">Não foi possível buscar atualizações. Confira a conexão e tente novamente.</string>
     <string name="local_source_help_guide">Guia sobre a fonte local</string>
     <string name="restore_duration">%1$02d min e %2$02d seg</string>

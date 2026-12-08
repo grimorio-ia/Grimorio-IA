@@ -33,7 +33,7 @@ def hierarchy(device, name):
     except ET.ParseError:
         return []
 
-def wait_node(device, labels, name, seconds=20):
+def wait_node(device, labels, name, seconds=20, resource_id=None):
     if isinstance(labels, str):
         labels = (labels,)
     until = time.monotonic() + seconds
@@ -49,6 +49,8 @@ def wait_node(device, labels, name, seconds=20):
                 time.sleep(1)
                 continue
         for node in nodes:
+            if resource_id is not None and node.attrib.get("resource-id") != resource_id:
+                continue
             if any(str(node.attrib.get(key, "")).lower() in [label.lower() for label in labels]
                    for key in ("text", "content-desc")):
                 return node
@@ -85,7 +87,29 @@ def install(device, apk, width):
  <boolean name="__APP_STATE_donation_campaign_shown" value="true"/>
 </map>
 """
+    if device == SENDER:
+        prefs = prefs.replace(b"</map>", b' <string name="grimorio_update_channel">Stable</string>\n</map>')
     adb(device, "shell", "-T", f"run-as {PACKAGE} sh -c 'mkdir -p shared_prefs; cat > shared_prefs/{PACKAGE}_preferences.xml'", data=prefs)
+
+
+def verify_first_update_channel():
+    adb(RECEIVER, "shell", "am", "start", "-W", "-n", MAIN)
+    wait_node(RECEIVER, "Update channel", "update-channel-first-open", 55)
+    wait_node(RECEIVER, "Stable", "update-channel-stable")
+    wait_node(RECEIVER, "You can change this later in More → Settings → About → Update channel.",
+              "update-channel-instructions")
+    capture(RECEIVER, "update-channel-first-open")
+    tap(RECEIVER, "Nightly (testing)", "update-channel-nightly")
+    tap(RECEIVER, "Save", "update-channel-save")
+    wait_node(RECEIVER, "Wi-Fi transfer", "after-update-channel")
+    adb(RECEIVER, "shell", "am", "force-stop", PACKAGE)
+    preferences = adb(RECEIVER, "exec-out", "run-as", PACKAGE, "cat",
+                      f"shared_prefs/{PACKAGE}_preferences.xml")
+    assert b'name="grimorio_update_channel">Nightly</string>' in preferences, "Nightly selection was not saved"
+    start_app(RECEIVER)
+    assert all(node.attrib.get("text") != "Update channel" for node in hierarchy(RECEIVER, "update-channel-reopen"))
+    (DEST / "update-channel-result.txt").write_text("Channel selection, instructions and persistence passed.\n")
+
 
 apk = Path("app/build/outputs/apk/debug/app-x86_64-debug.apk")
 test, = Path("app/build/outputs/apk/androidTest/debug").glob("*.apk")
@@ -110,7 +134,7 @@ try:
                  PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner")
     (DEST / "instrumentation.txt").write_bytes(output)
     adb(RECEIVER, "shell", "cmd", "uimode", "night", "yes")
-    start_app(RECEIVER)
+    verify_first_update_channel()
     tap(RECEIVER, "Wi-Fi transfer", "receiver-home")
     tap(RECEIVER, "Make this device visible", "receive-start")
     wait_node(RECEIVER, "Visible and ready to receive", "receive-ready")
@@ -169,7 +193,7 @@ try:
         node = wait_node(SENDER, PHOTO, "files-recent", 8)
     except AssertionError:
         tap(SENDER, ("Show roots", "Open navigation drawer"), "files-roots")
-        tap(SENDER, "Downloads", "files-downloads")
+        tap_node(SENDER, wait_node(SENDER, "Downloads", "files-downloads", resource_id="android:id/title"))
         node = wait_node(SENDER, PHOTO, "files-photo")
     tap_node(SENDER, node, hold=True)
     tap(SENDER, ("Share", "Share selected items"), "photo-share")

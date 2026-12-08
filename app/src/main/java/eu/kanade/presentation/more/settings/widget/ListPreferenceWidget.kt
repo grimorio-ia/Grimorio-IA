@@ -1,6 +1,7 @@
 package eu.kanade.presentation.more.settings.widget
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
@@ -81,10 +83,11 @@ fun <T> ListPreferenceWidget(
 }
 
 @Composable
-private fun DialogRow(
+internal fun DialogRow(
     label: String,
     isSelected: Boolean,
     onSelected: () -> Unit,
+    supportingText: String? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -92,6 +95,7 @@ private fun DialogRow(
             .clip(MaterialTheme.shapes.small)
             .selectable(
                 selected = isSelected,
+                role = Role.RadioButton,
                 onClick = { if (!isSelected) onSelected() },
             )
             .fillMaxWidth()
@@ -101,10 +105,15 @@ private fun DialogRow(
             selected = isSelected,
             onClick = null,
         )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge.merge(),
-            modifier = Modifier.padding(start = 24.dp),
-        )
+        Column(modifier = Modifier.padding(start = 24.dp)) {
+            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+            if (supportingText != null) {
+                Text(
+                    text = supportingText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
