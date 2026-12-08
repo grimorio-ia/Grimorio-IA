@@ -2,18 +2,24 @@ package eu.kanade.tachiyomi.ui.transfer
 
 import android.content.ClipData
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
+import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import eu.kanade.tachiyomi.data.transfer.NearbyTransferPairing
 import eu.kanade.tachiyomi.data.transfer.TransferTlsReceiver
 import eu.kanade.tachiyomi.data.transfer.WifiTransferNetwork
+import eu.kanade.tachiyomi.data.transfer.decodeTransferThumbnail
 import eu.kanade.tachiyomi.data.transfer.transferClientTls
 import eu.kanade.tachiyomi.data.transfer.transferWire
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.Executors
@@ -61,6 +67,29 @@ class TransferAndroidSmokeTest {
         } finally {
             executor.shutdownNow()
         }
+    }
+
+    @Test
+    fun onlyBoundedJpegThumbnailsAreDecoded() {
+        val image = Bitmap.createBitmap(72, 108, Bitmap.Config.ARGB_8888)
+        val jpeg = try {
+            image.eraseColor(Color.RED)
+            ByteArrayOutputStream().use { output ->
+                check(image.compress(Bitmap.CompressFormat.JPEG, 75, output))
+                Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+            }
+        } finally {
+            image.recycle()
+        }
+        val decoded = checkNotNull(decodeTransferThumbnail(jpeg))
+        try {
+            assertEquals(72, decoded.width)
+            assertEquals(108, decoded.height)
+        } finally {
+            decoded.recycle()
+        }
+        assertNull(decodeTransferThumbnail("invalid!"))
+        assertNull(decodeTransferThumbnail("A".repeat(12_001)))
     }
 
     @Test

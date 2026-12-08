@@ -180,7 +180,7 @@ try:
     received = adb(RECEIVER, "exec-out", "cat", "/sdcard/Documents/GrimorioQA/" + PHOTO)
     assert received == photo, "The received photo bytes were different"
     (DEST / "result.txt").write_text("Photo sent from Android sharesheet and received byte-for-byte.\n")
-    assert b"OK (2 tests)" in output, output.decode()
+    assert b"OK (3 tests)" in output, output.decode()
 finally:
     registered = subprocess.run(["adb", "devices"], capture_output=True, timeout=10).stdout.decode()
     for device in [RECEIVER, SENDER]:
