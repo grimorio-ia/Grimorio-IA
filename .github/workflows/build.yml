@@ -133,7 +133,7 @@ jobs:
           keyPassword: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE_PASSWORD }}
         run: >-
           ./gradlew :app:assembleRelease --no-daemon --no-isolated-projects --no-configuration-cache --info --stacktrace
-          ${{ matrix.task == 'apk' && '-PgrimorioArm64Only' || '' }}
+          ${{ matrix.task == 'apk' && '-PgrimorioArm64Only -PgrimorioReleaseCode=10009 -PgrimorioReleaseChannel=Stable -PgrimorioVersionName=1.0.6-wifi-teste -Penable-updater=true' || '' }}
 
       - name: Verify packaged ARM64 GPU backend and signature
         if: ${{ !inputs.model_only && matrix.task != 'checks' }}
@@ -148,6 +148,9 @@ jobs:
           grep -F 'certificate SHA-256 digest: 8638a5b26be147b1fbe160e176b267205d01036c1c871d3d6f25e0be789803ec' build/android-validation/signature.txt
           "$build_tools/aapt" dump badging "$apk" > build/android-validation/badging.txt
           grep -F "native-code: 'arm64-v8a'" build/android-validation/badging.txt
+          if [ "${{ matrix.task }}" = apk ]; then
+            grep -F "package: name='app.mihon.remote' versionCode='10009' versionName='1.0.6-wifi-teste'" build/android-validation/badging.txt
+          fi
           if grep -q '^application-debuggable' build/android-validation/badging.txt; then exit 1; fi
           sha256sum "$apk" > build/android-validation/SHA256SUMS
 
