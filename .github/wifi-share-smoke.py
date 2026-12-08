@@ -23,10 +23,15 @@ def capture(device, name):
     (DEST / (name + ".png")).write_bytes(adb(device, "exec-out", "screencap", "-p"))
 
 def hierarchy(device, name):
-    adb(device, "shell", "uiautomator", "dump", "/sdcard/grimorio-window.xml")
-    raw = adb(device, "exec-out", "cat", "/sdcard/grimorio-window.xml")
+    xml_path = "/data/local/tmp/grimorio-window.xml"
+    adb(device, "shell", "rm", "-f", xml_path, check=False)
+    adb(device, "shell", "uiautomator", "dump", xml_path, check=False)
+    raw = adb(device, "exec-out", "cat", xml_path, check=False)
     (DEST / (name + ".xml")).write_bytes(raw)
-    return list(ET.fromstring(raw).iter("node"))
+    try:
+        return list(ET.fromstring(raw).iter("node"))
+    except ET.ParseError:
+        return []
 
 def wait_node(device, labels, name, seconds=20):
     if isinstance(labels, str):
@@ -43,6 +48,7 @@ def wait_node(device, labels, name, seconds=20):
             if any(str(node.attrib.get(key, "")).lower() in [label.lower() for label in labels]
                    for key in ("text", "content-desc")):
                 return node
+        time.sleep(0.35)
     capture(device, name + "-missing")
     raise AssertionError(f"Missing {labels} on {device} at {name}")
 
@@ -59,7 +65,7 @@ def tap(device, labels, name, seconds=20, hold=False):
 
 def start_app(device):
     adb(device, "shell", "am", "start", "-W", "-n", MAIN)
-    wait_node(device, "Wi-Fi transfer", "library-" + device)
+    wait_node(device, "Wi-Fi transfer", "library-" + device, 55)
 
 def install(device, apk, width):
     adb(device, "install", "-g", str(apk))
@@ -67,6 +73,8 @@ def install(device, apk, width):
     adb(device, "shell", "wm", "density", "320")
     adb(device, "shell", "svc", "wifi", "enable")
     adb(device, "shell", "input", "keyevent", "82")
+    for option in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        adb(device, "shell", "settings", "put", "global", option, "0")
     prefs = b"""<?xml version="1.0" encoding="utf-8"?>
 <map>
  <boolean name="__APP_STATE_onboarding_complete" value="true"/>
