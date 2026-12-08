@@ -1315,8 +1315,7 @@
     <string name="reader_bubble_processing_pages">%1$d pages</string>
     <string name="reader_bubble_processing_chapter">Entire chapter</string>
     <string name="reader_bubble_prepared">Balloons ready for offline reading</string>
-    <string name="reader_bubble_prepare_offline">Prepare Bubble Zoom for offline reading</string>
-    <string name="reader_bubble_prepare_queued">Bubble Zoom preparation added to queue</string>
+    <string name="reader_bubble_preparation_in_progress">Preparing Bubble Zoom</string>
     <string name="reader_bubble_engine">Processing engine</string>
     <string name="reader_bubble_enable">Enable Bubble Zoom</string>
     <string name="reader_bubble_disable">Turn off Bubble Zoom</string>
@@ -1338,7 +1337,8 @@
     <string name="reader_export_epub_optimize">Optimize for device</string>
     <string name="reader_export_epub_preserve">Keep saved resolution</string>
     <string name="reader_export_epub_optimize_summary">Fits pages to the selected display. Uses an area filter for enhanced images.</string>
-    <string name="reader_export_epub_preserve_summary">Creates an EPUB with the saved dimensions and colors of the pages.</string>
+    <string name="reader_export_epub_preserve_summary">Creates an EPUB without rescaling the pages or changing their colors.</string>
+    <string name="reader_export_epub_landscape_summary">Requests landscape reading on compatible e-readers without rotating the images.</string>
     <string name="reader_export_sharpening">Sharpening</string>
     <string name="reader_export_sharpening_off">Off</string>
     <string name="reader_export_sharpening_light">Light</string>

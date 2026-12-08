@@ -23,7 +23,6 @@ import dev.nooir.bridge.PanelFitSlice
 import dev.nooir.bridge.PanelReadableSliceRefiner
 import dev.nooir.bridge.PanelSafeSlicePlanner
 import dev.nooir.bridge.PanelViewportPlanner
-import dev.nooir.bridge.PanelWhitespaceCrop
 import dev.nooir.bridge.QuantizedPage
 import dev.nooir.bridge.SharpeningLevel
 import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
@@ -97,14 +96,19 @@ class AndroidPageSource(
         }
     }
 
-    internal fun preservedPages(inputUris: List<Uri>, chapter: String): Sequence<ArchivePage> =
+    internal fun preservedPages(inputUris: List<Uri>, chapter: String, cropWhiteMargins: Boolean): Sequence<ArchivePage> =
         sourcePages(inputUris) { _, _, open ->
-            yield(preservedEpubPage(chapter, open, checkActive))
+            yield(preservedEpubPage(chapter, open, cropWhiteMargins, checkActive))
         }
 
-    internal fun previewPreservedPage(sourceUri: Uri): Bitmap =
+    internal fun previewPreservedPage(sourceUri: Uri, cropWhiteMargins: Boolean): Bitmap =
         sourcePages<Bitmap>(listOf(sourceUri), firstOnly = true) { _, _, open ->
-            yield(decode(open))
+            if (cropWhiteMargins) {
+                val page = preservedEpubPage("", open, true, checkActive)
+                yield(decode { page.imagePng.inputStream() })
+            } else {
+                yield(decode(open))
+            }
         }.toList().single()
 
     private fun <T> sourcePages(
@@ -293,24 +297,8 @@ class AndroidPageSource(
      * retaining another full bitmap. The crop is opt-in and is applied only
      * after the full-coverage panel detector has accepted a split.
      */
-    private fun trimDetectedPanel(src: Bitmap, region: PageRegion): PageRegion {
-        val row = IntArray(region.width)
-        var loadedY = -1
-        return PanelWhitespaceCrop.trim(region) { x, y ->
-            if (loadedY != y) {
-                src.getPixels(row, 0, region.width, region.left, y, region.width, 1)
-                loadedY = y
-            }
-            val c = row[x - region.left]
-            val alpha = Color.alpha(c)
-            val lum = (
-                Color.red(c) * 299 + Color.green(c) * 587 +
-                    Color.blue(c) * 114
-                ) / 1000
-            // Include faint letter outlines; transparent PNG pixels are white.
-            (lum * alpha + 255 * (255 - alpha)) / 255 < 249
-        }
-    }
+    private fun trimDetectedPanel(src: Bitmap, region: PageRegion): PageRegion =
+        trimVerifiedWhitespace(src, region, checkActive)
 
     private fun decode(stream: () -> InputStream): Bitmap {
         val image = checkNotNull(MangaImageDecoding.readInfo(stream)) { "Unsupported manga image" }

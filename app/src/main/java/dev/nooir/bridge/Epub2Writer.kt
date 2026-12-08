@@ -158,6 +158,9 @@ img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;margin:a
                 }
                 metadata.genres.filter(String::isNotBlank).forEach { append("<dc:subject>${escape(it)}</dc:subject>") }
                 append("<meta name=\"cover\" content=\"cover-image\"/>")
+                if (metadata.epubLandscape) {
+                    append("<meta name=\"orientation-lock\" content=\"landscape\"/>")
+                }
             }
             val manifest = buildString {
                 append("<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>")

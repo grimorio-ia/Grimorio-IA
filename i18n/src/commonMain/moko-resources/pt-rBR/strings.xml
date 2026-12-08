@@ -1144,8 +1144,7 @@
     <string name="reader_bubble_processing_pages">%1$d páginas</string>
     <string name="reader_bubble_processing_chapter">Capítulo inteiro</string>
     <string name="reader_bubble_prepared">Balões prontos para leitura offline</string>
-    <string name="reader_bubble_prepare_offline">Preparar Zoom dos Balões para ler offline</string>
-    <string name="reader_bubble_prepare_queued">Preparação do Zoom dos Balões adicionada à fila</string>
+    <string name="reader_bubble_preparation_in_progress">Preparando Zoom dos Balões</string>
     <string name="reader_bubble_engine">Onde processar</string>
     <string name="reader_bubble_enable">Ativar Zoom dos Balões</string>
     <string name="reader_bubble_disable">Desativar Zoom dos Balões</string>
@@ -1167,7 +1166,8 @@
     <string name="reader_export_epub_optimize">Otimizar para o aparelho</string>
     <string name="reader_export_epub_preserve">Manter resolução das páginas</string>
     <string name="reader_export_epub_optimize_summary">Ajusta as páginas à tela selecionada e usa um filtro de alta qualidade nas imagens aprimoradas.</string>
-    <string name="reader_export_epub_preserve_summary">Gera um EPUB com as dimensões e as cores das páginas salvas.</string>
+    <string name="reader_export_epub_preserve_summary">Gera um EPUB sem redimensionar as páginas nem alterar as cores.</string>
+    <string name="reader_export_epub_landscape_summary">Abre em paisagem nos e-readers compatíveis, com as imagens na orientação original.</string>
     <string name="reader_export_sharpening">Nitidez</string>
     <string name="reader_export_sharpening_off">Desligada</string>
     <string name="reader_export_sharpening_light">Leve</string>

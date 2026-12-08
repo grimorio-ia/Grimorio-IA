@@ -285,8 +285,6 @@ class UpdatesViewModel(
                     deleteChapters(items)
                 }
                 ChapterDownloadAction.AI,
-                ChapterDownloadAction.PREPARE_ORIGINAL_BUBBLES,
-                ChapterDownloadAction.PREPARE_AI_BUBBLES,
                 ChapterDownloadAction.SAVE_ORIGINAL,
                 ChapterDownloadAction.SAVE_AI,
                 ChapterDownloadAction.SHARE_AI,
