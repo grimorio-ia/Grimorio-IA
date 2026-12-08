@@ -110,12 +110,13 @@ try:
 
     adb(RECEIVER, "shell", "mkdir", "-p", "/sdcard/Documents/GrimorioQA")
     tap(RECEIVER, ("Destination folder", "Choose where to save received files"), "open-folder")
-    labels = [n.attrib.get("text", "") for n in hierarchy(RECEIVER, "folder-root")]
-    if "Documents" not in labels:
-        tap(RECEIVER, ("Show roots", "Open navigation drawer"), "folder-roots")
+    first = wait_node(RECEIVER, ("Documents", "Show roots", "Open navigation drawer"), "folder-root", 28)
+    if first.attrib.get("text") != "Documents":
+        tap_node(RECEIVER, first)
         model = adb(RECEIVER, "shell", "getprop", "ro.product.model").decode().strip()
         tap(RECEIVER, (model, "Internal storage", "This device"), "folder-internal")
-    tap(RECEIVER, "Documents", "folder-documents")
+        first = wait_node(RECEIVER, "Documents", "folder-documents")
+    tap_node(RECEIVER, first)
     tap(RECEIVER, "GrimorioQA", "folder-choice")
     tap(RECEIVER, "Use this folder", "folder-use")
     tap(RECEIVER, "Allow", "folder-permission")
