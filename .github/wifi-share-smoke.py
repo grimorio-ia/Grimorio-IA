@@ -179,31 +179,21 @@ try:
                   "-a", "android.intent.action.SEND", "-t", "image/png")
     (DEST / "sharesheet-targets.txt").write_bytes(options)
     assert b"ShareToGrimorio" in options, options.decode()
-    launch = adb(SENDER, "shell", "cmd", "package", "resolve-activity", "--brief",
-                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.APP_FILES",
-                 check=False).decode().strip().splitlines()
-    if launch and "documentsui" in launch[-1]:
-        files = launch[-1]
-    else:
-        packages = adb(SENDER, "shell", "pm", "list", "packages").decode()
-        authority = "com.google.android.documentsui" if "com.google.android.documentsui" in packages else "com.android.documentsui"
-        files = authority + "/com.android.documentsui.files.FilesActivity"
-    adb(SENDER, "shell", "am", "start", "-n", files)
+    start_app(SENDER)
+    tap(SENDER, "Wi-Fi transfer", "sender-home")
+    tap(SENDER, "Files on this device", "sender-file-picker")
     try:
-        node = wait_node(SENDER, PHOTO, "files-recent", 8)
+        node = wait_node(SENDER, PHOTO, "picker-recent", 8)
     except AssertionError:
-        tap(SENDER, ("Show roots", "Open navigation drawer"), "files-roots")
-        tap_node(SENDER, wait_node(SENDER, "Downloads", "files-downloads", resource_id="android:id/title"))
-        node = wait_node(SENDER, PHOTO, "files-photo")
-    tap_node(SENDER, node, hold=True)
-    tap(SENDER, ("Share", "Share selected items"), "photo-share")
-    capture(SENDER, "sharesheet")
-    chooser = wait_node(SENDER, "Sharing image", "sharesheet-headline")
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", chooser.attrib["bounds"]))
-    adb(SENDER, "shell", "input", "swipe", "360", str(y1 + 15), "360", "330", "500")
-    capture(SENDER, "sharesheet-expanded")
-    tap(SENDER, ("Grimório IA", "Grimório IA Dev", "Grimório IA (Dev)"), "system-share", 30)
-    wait_node(SENDER, "Choose a receiving device", "share-opens-send")
+        tap(SENDER, ("Show roots", "Open navigation drawer"), "picker-roots")
+        tap_node(SENDER, wait_node(SENDER, "Downloads", "picker-downloads", resource_id="android:id/title"))
+        node = wait_node(SENDER, PHOTO, "picker-photo")
+    tap_node(SENDER, node)
+    try:
+        wait_node(SENDER, "Choose a receiving device", "picker-opens-send", 8)
+    except AssertionError:
+        tap(SENDER, ("Open", "Select"), "picker-confirm")
+        wait_node(SENDER, "Choose a receiving device", "picker-opens-send")
     capture(SENDER, "devices-light-phone")
     model = adb(RECEIVER, "shell", "getprop", "ro.product.model").decode().strip()[:18]
     tap(SENDER, model, "nearby-device", 35)
@@ -218,7 +208,7 @@ try:
     wait_node(SENDER, "Transfer completed.", "sender-complete", 25)
     received = adb(RECEIVER, "exec-out", "cat", "/sdcard/Documents/GrimorioQA/" + PHOTO)
     assert received == photo, "The received photo bytes were different"
-    (DEST / "result.txt").write_text("Photo sent from Android sharesheet and received byte-for-byte.\n")
+    (DEST / "result.txt").write_text("Photo sent from the app picker and received byte-for-byte.\n")
     assert b"OK (3 tests)" in output, output.decode()
 finally:
     registered = subprocess.run(["adb", "devices"], capture_output=True, timeout=10).stdout.decode()
