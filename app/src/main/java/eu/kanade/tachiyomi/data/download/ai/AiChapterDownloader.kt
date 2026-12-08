@@ -67,7 +67,7 @@ internal class AiChapterDownloader(
     private val workRoot = File(app.noBackupFilesDir, "ai-download-work")
     private val pageCache = File(app.cacheDir, "ai-download-pages")
 
-    suspend fun download(task: AiDownloadTask): AiDownloadResult {
+    suspend fun download(task: AiDownloadTask): Boolean {
         check(task.settings.remote || task.settings.scale == LOCAL_GPU_SCALE) { "Unsupported local GPU scale" }
         val manga = requireNotNull(getManga.await(task.mangaId))
         val chapter = requireNotNull(getChapter.await(task.chapterId))
@@ -126,9 +126,16 @@ internal class AiChapterDownloader(
             val savedOriginal = queue.publishIfActive(task) {
                 publicationAttempted = true
                 check(enhancedPending.renameTo(archiveName)) { "Unable to publish the enhanced CBZ" }
-                check(directory.findFile(archiveName)?.isFile == true) { "The storage provider changed the CBZ name" }
+                val enhancedFile =
+                    checkNotNull(directory.findFile(archiveName)) { "The storage provider changed the CBZ name" }
+                check(enhancedFile.isFile)
                 val existing = originalNames.firstNotNullOfOrNull(mangaDir::findFile)
                 val published = originalPending?.takeIf { existing == null }?.renameTo("$originalName.cbz") == true
+                val files = listOfNotNull(
+                    enhancedFile,
+                    if (published) mangaDir.findFile("$originalName.cbz") else null,
+                ).map { file -> QueuedChapterFile(manga.id, chapter.id, file.uri.toString(), file.lastModified()) }
+                queue.recordPublishedFiles(task, files)
                 if (!task.settings.keepOriginal && existing != null && existing.uri == original?.uri &&
                     !existing.delete()
                 ) {
@@ -151,11 +158,7 @@ internal class AiChapterDownloader(
             if (!originalAvailable && original != null) cache.removeChapter(chapter, manga)
             cache.addChapter(originalName, mangaDir, manga, enhanced = true)
             report(task, AiStage.COMPLETE, originals.size, originals.size)
-            val files = listOfNotNull(
-                directory.findFile(archiveName),
-                if (savedOriginal) mangaDir.findFile("$originalName.cbz") else null,
-            ).map { file -> QueuedChapterFile(manga.id, chapter.id, file.uri.toString(), file.lastModified()) }
-            return AiDownloadResult(originalAvailable, files)
+            return originalAvailable
         } catch (e: Exception) {
             if (publicationAttempted) cache.invalidateCache()
             throw e

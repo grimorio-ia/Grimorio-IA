@@ -72,19 +72,30 @@ class AiDownloadQueue internal constructor(private val context: Context) {
         task: AiDownloadTask,
         state: AiTaskState,
         error: String? = null,
-        result: AiDownloadResult? = null,
+        originalAvailable: Boolean? = null,
     ) {
         update { tasks ->
             tasks.map {
-                if (it ==
-                    task
-                ) {
+                if (it.hasRevision(task)) {
                     it.copy(
                         state = state,
                         error = error,
-                        originalAvailable = result?.originalAvailable,
-                        savedFiles = result?.savedFiles.orEmpty(),
+                        originalAvailable = originalAvailable,
                     )
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    internal fun recordPublishedFiles(task: AiDownloadTask, files: List<QueuedChapterFile>) {
+        if (files.isEmpty()) return
+        update { tasks ->
+            tasks.map {
+                if (it.hasRevision(task)) {
+                    it.copy(savedFiles = (it.savedFiles + files).distinctBy { file -> file.uri })
                 } else {
                     it
                 }

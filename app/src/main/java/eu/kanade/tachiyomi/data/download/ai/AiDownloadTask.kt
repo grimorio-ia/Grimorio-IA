@@ -72,7 +72,8 @@ internal data class AiDownloadTask(
     val savedFiles: List<QueuedChapterFile> = emptyList(),
 )
 
-internal data class AiDownloadResult(val originalAvailable: Boolean, val savedFiles: List<QueuedChapterFile>)
+internal fun AiDownloadTask.hasRevision(task: AiDownloadTask): Boolean = id == task.id && revision == task.revision &&
+    state == task.state
 
 internal data class AiProgress(val id: String, val stage: AiStage, val done: Int = 0, val total: Int = 0)
 
