@@ -9,6 +9,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.ext.SdkExtensions
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -33,7 +34,11 @@ private const val RECEIVE_KEY = "grimorio.lan.transfer"
 private const val CERTIFICATE_ATTRIBUTE = "pair-v2"
 internal val wifiTransferDeviceName: String get() = Build.MODEL.ifBlank { "Grimório IA" }.take(18)
 
-internal data class ResolvedTransferPeer(val address: InetSocketAddress, val certificatePin: String?)
+internal data class ResolvedTransferPeer(
+    val wifi: WifiLink,
+    val address: InetSocketAddress,
+    val certificatePin: String?,
+)
 
 internal class WifiTransferNetwork(context: Context) {
     private val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
@@ -42,31 +47,44 @@ internal class WifiTransferNetwork(context: Context) {
 
     @Suppress("DEPRECATION")
     fun wifi(): WifiLink? {
-        for (network in listOfNotNull(connectivity.activeNetwork) + connectivity.allNetworks) {
-            val caps = connectivity.getNetworkCapabilities(network) ?: continue
-            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            ) {
-                continue
-            }
-            val address = connectivity.getLinkProperties(network)?.linkAddresses
-                ?.firstOrNull { it.address is Inet4Address && !it.address.isLoopbackAddress }
-            if (address != null) return WifiLink(network, address)
-        }
-        return null
+        return (listOfNotNull(connectivity.activeNetwork) + connectivity.allNetworks).distinct()
+            .firstNotNullOfOrNull(::wifiLink)
     }
 
-    fun advertise(port: Int, certificatePin: String, failed: () -> Unit): Closeable {
+    private fun wifiLink(network: Network): WifiLink? {
+        val caps = connectivity.getNetworkCapabilities(network) ?: return null
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        ) {
+            return null
+        }
+        val address = connectivity.getLinkProperties(network)?.linkAddresses
+            ?.firstOrNull { it.address is Inet4Address && !it.address.isLoopbackAddress }
+        return address?.let { WifiLink(network, it) }
+    }
+
+    private fun hasNsdExtension(version: Int): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            SdkExtensions.getExtensionVersion(Build.VERSION_CODES.TIRAMISU) >= version
+
+    fun advertise(
+        wifi: WifiLink,
+        port: Int,
+        certificatePin: String,
+        registered: (String) -> Unit,
+        failed: () -> Unit,
+    ): Closeable {
         val listener = object : NsdManager.RegistrationListener {
             override fun onRegistrationFailed(service: NsdServiceInfo, errorCode: Int) = failed()
             override fun onUnregistrationFailed(service: NsdServiceInfo, errorCode: Int) = Unit
-            override fun onServiceRegistered(service: NsdServiceInfo) = Unit
+            override fun onServiceRegistered(service: NsdServiceInfo) = registered(service.serviceName)
             override fun onServiceUnregistered(service: NsdServiceInfo) = Unit
         }
         val service = NsdServiceInfo().apply {
             serviceName = wifiTransferDeviceName
             serviceType = SERVICE_TYPE
             setPort(port)
+            if (hasNsdExtension(3)) network = wifi.network
             setAttribute(CERTIFICATE_ATTRIBUTE, certificatePin)
         }
         return keepMulticast("receive") {
@@ -135,15 +153,18 @@ internal class WifiTransferNetwork(context: Context) {
 
                 override fun onServiceResolved(service: NsdServiceInfo) {
                     if (!result.isActive) return
-                    val addresses = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        service.hostAddresses
-                    } else {
-                        listOfNotNull(service.host)
-                    }
-                    val ip = addresses.firstOrNull(wifi::contains)
+                    val advertisedNetwork = if (hasNsdExtension(3)) service.network else null
+                    val local = if (advertisedNetwork == null) wifi else wifiLink(advertisedNetwork)
+                    val addresses = if (hasNsdExtension(7)) service.hostAddresses else listOfNotNull(service.host)
+                    val ip = local?.let { link -> addresses.firstOrNull(link::contains) }
                     val pin = service.attributes[CERTIFICATE_ATTRIBUTE]?.decodeToString()
                         ?.takeIf(TransferPairing::isCertificatePin)
-                    result.resume(ip?.let { ResolvedTransferPeer(InetSocketAddress(it, service.port), pin) })
+                    val peer = if (local != null && ip != null && service.port in 1..65535) {
+                        ResolvedTransferPeer(local, InetSocketAddress(ip, service.port), pin)
+                    } else {
+                        null
+                    }
+                    result.resume(peer)
                 }
             }
             nsd.resolveService(service, listener)

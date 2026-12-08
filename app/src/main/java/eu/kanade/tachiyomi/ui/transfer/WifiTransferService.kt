@@ -50,7 +50,7 @@ class WifiTransferService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
             )
         } catch (_: RuntimeException) {
-            controller.stop(requested, TransferIssue.FAILED)
+            controller.stop(requested, TransferIssue.SERVICE_BLOCKED)
             stopSelf(startId)
             return START_NOT_STICKY
         }

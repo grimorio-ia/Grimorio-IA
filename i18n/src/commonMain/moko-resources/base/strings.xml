@@ -1384,7 +1384,7 @@
     <string name="wifi_transfer_code_failed">Check the pairing code on the receiving device.</string>
     <string name="wifi_transfer_declined">The other device declined the transfer.</string>
     <string name="wifi_transfer_interrupted">The transfer was interrupted. Retry from the sending device to continue.</string>
-    <string name="wifi_transfer_failed">The transfer could not be completed. Check Wi-Fi and available storage.</string>
+    <string name="wifi_transfer_failed">The transfer could not be completed. Try again.</string>
     <string name="reader_export_updating_queue">Updating the download queue…</string>
     <string name="reader_export_downloads_pending_count">In the download queue: %1$d</string>
     <string name="reader_export_download_current">%1$s · %2$d%% of the current step</string>
@@ -1456,4 +1456,18 @@
     <string name="file_converter_no_images">No compatible images to upscale.</string>
     <string name="file_converter_protected">This file is protected. Choose an unprotected copy.</string>
     <string name="file_converter_failed">Could not convert this file. Check that it opens and try again.</string>
+    <string name="wifi_transfer_peer_unreachable">The device did not respond. Keep its receive screen open and check that both devices are on the same Wi-Fi.</string>
+    <string name="wifi_transfer_source_unavailable">Grimório IA could not read the file. Select it or share it again from the original app.</string>
+    <string name="wifi_transfer_service_blocked">Android blocked the transfer from starting. Keep Grimório IA open and try again.</string>
+    <string name="wifi_transfer_in_progress">Finish the current Wi-Fi transfer before sharing more files.</string>
+    <string name="wifi_transfer_looking">Looking for devices…</string>
+    <string name="wifi_transfer_discovery_stopped">Device search interrupted</string>
+    <string name="wifi_transfer_select_ready">Choose the device that is ready to receive.</string>
+    <string name="wifi_transfer_connect_manual">Connect with a code</string>
+    <string name="wifi_transfer_manual_details">On the receiving device, open Code and address.</string>
+    <string name="wifi_transfer_connect">Connect</string>
+    <string name="wifi_transfer_manual_receive">Ready for manual connection</string>
+    <string name="wifi_transfer_destination">Destination folder</string>
+    <string name="wifi_transfer_destination_missing">Choose where to save received files</string>
+    <string name="wifi_transfer_stop_receiving">Stop receiving</string>
 </resources>

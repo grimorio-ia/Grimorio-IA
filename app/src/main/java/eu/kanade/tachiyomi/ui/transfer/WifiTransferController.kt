@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import tachiyomi.core.common.util.system.logcat
 import java.io.Closeable
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -59,6 +61,9 @@ internal enum class TransferIssue {
     NO_FILES,
     WIFI,
     ADDRESS,
+    PEER_UNREACHABLE,
+    SOURCE_UNAVAILABLE,
+    SERVICE_BLOCKED,
     CODE,
     MANUAL_REQUIRED,
     DECLINED,
@@ -80,6 +85,7 @@ internal data class WifiTransferState(
     val code: String? = null,
     val comparison: String? = null,
     val peerName: String? = null,
+    val localName: String? = null,
     val completed: Int = 0,
     val bytes: Long = 0,
     val kept: Int = 0,
@@ -120,7 +126,15 @@ class WifiTransferController(
         mutableState.update { it.copy(peers = emptyList()) }
     }
 
-    internal fun prepareFiles(uris: List<Uri>) = prepare { storage.files(uris) }
+    internal fun prepareFiles(uris: List<Uri>) = prepare {
+        try {
+            storage.files(uris)
+        } catch (error: SecurityException) {
+            throw TransferFailure(TransferIssue.SOURCE_UNAVAILABLE, error)
+        } catch (error: IOException) {
+            throw TransferFailure(TransferIssue.SOURCE_UNAVAILABLE, error)
+        }
+    }
 
     internal fun prepareManga(ids: Set<Long>, edition: MangaTransferEdition) = prepare { storage.library(ids, edition) }
 
@@ -148,16 +162,35 @@ class WifiTransferController(
         }
         launch(TransferPhase.CONNECTING, TransferDirection.SEND) { operation ->
             val wifi = network.wifi() ?: throw TransferFailure(TransferIssue.WIFI)
-            val resolved = service?.let { network.resolve(it, wifi) }
+            update(operation) { it.copy(peerName = service?.serviceName) }
+            val resolved = service?.let {
+                try {
+                    network.resolve(it, wifi)
+                } catch (error: SecurityException) {
+                    throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
+                } catch (error: IllegalArgumentException) {
+                    throw TransferFailure(TransferIssue.ADDRESS, error)
+                }
+            }
             val peer = (if (service == null) wifi.manualEndpoint(address) else resolved?.address)
                 ?: throw TransferFailure(TransferIssue.ADDRESS)
             val pin = pairing?.certificatePin ?: resolved?.certificatePin
                 ?: throw TransferFailure(TransferIssue.MANUAL_REQUIRED)
-            update(operation) { it.copy(peerName = service?.serviceName) }
-            val raw = wifi.network.socketFactory.createSocket()
+            val link = resolved?.wifi ?: wifi
+            val raw = try {
+                link.network.socketFactory.createSocket()
+            } catch (error: IOException) {
+                throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
+            }
             operation.use(raw) {
-                raw.connect(peer, 8_000)
-                raw.soTimeout = 8_000
+                try {
+                    raw.connect(peer, 8_000)
+                    raw.soTimeout = 8_000
+                } catch (error: IOException) {
+                    throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
+                } catch (error: SecurityException) {
+                    throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
+                }
                 try {
                     transferClientTls(raw, peer, pin).use { socket ->
                         val wire = socket.transferWire()
@@ -195,7 +228,14 @@ class WifiTransferController(
                             val item = plan.offer.items[index]
                             for ((file, uri) in item.files.zip(plan.inputs[index])) {
                                 currentCoroutineContext().ensureActive()
-                                storage.open(uri).use { wire.sendFile(file, it, track) }
+                                val input = try {
+                                    storage.open(uri)
+                                } catch (error: SecurityException) {
+                                    throw TransferFailure(TransferIssue.SOURCE_UNAVAILABLE, error)
+                                } catch (error: IOException) {
+                                    throw TransferFailure(TransferIssue.SOURCE_UNAVAILABLE, error)
+                                }
+                                input.use { wire.sendFile(file, it, track) }
                             }
                             if (wire.readStatus() != index + 1) throw TransferFailure(TransferIssue.INTERRUPTED)
                             update(operation) { it.copy(completed = index + 1, bytes = bytes) }
@@ -220,7 +260,13 @@ class WifiTransferController(
                 val noAdvertisement = { update(operation) { it.copy(discoveryFailed = true) } }
                 val pin = tls.pairing.certificatePin
                 val announcement = runCatching {
-                    network.advertise(server.localPort, pin, noAdvertisement)
+                    network.advertise(
+                        wifi,
+                        server.localPort,
+                        pin,
+                        registered = { name -> update(operation) { it.copy(localName = name) } },
+                        failed = noAdvertisement,
+                    )
                 }.onFailure { noAdvertisement() }.getOrNull()
                 announcement.use {
                     val endpoint = InetSocketAddress(wifi.address, server.localPort)
@@ -409,6 +455,7 @@ class WifiTransferController(
                 session = session,
                 comparison = null,
                 peerName = null,
+                localName = null,
                 incoming = null,
                 completed = 0,
                 bytes = 0,
@@ -418,13 +465,10 @@ class WifiTransferController(
         if (direction != null) {
             try {
                 WifiTransferService.start(context, session)
-            } catch (_: IllegalStateException) {
+            } catch (error: RuntimeException) {
+                logcat(LogPriority.WARN) { "Could not start Wi-Fi transfer service: ${error.javaClass.simpleName}" }
                 running = null
-                mutableState.update { it.copy(phase = TransferPhase.ERROR, issue = TransferIssue.FAILED) }
-                return
-            } catch (_: SecurityException) {
-                running = null
-                mutableState.update { it.copy(phase = TransferPhase.ERROR, issue = TransferIssue.FAILED) }
+                mutableState.update { it.copy(phase = TransferPhase.ERROR, issue = TransferIssue.SERVICE_BLOCKED) }
                 return
             }
         }
@@ -434,11 +478,15 @@ class WifiTransferController(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                val issue = (error as? TransferFailure)?.issue ?: TransferIssue.FAILED
+                logcat(LogPriority.WARN) {
+                    val cause = error.cause ?: error
+                    "Wi-Fi transfer ${state.value.phase} failed: $issue (${cause.javaClass.simpleName})"
+                }
                 update(operation) {
                     it.copy(
                         phase = TransferPhase.ERROR,
-                        issue =
-                        (error as? TransferFailure)?.issue ?: TransferIssue.FAILED,
+                        issue = issue,
                     )
                 }
             } finally {
@@ -491,7 +539,7 @@ private data class ReceivedTransfer(
     val folder: Uri?,
 )
 
-private class TransferFailure(val issue: TransferIssue) : Exception()
+private class TransferFailure(val issue: TransferIssue, cause: Throwable? = null) : Exception(cause)
 
 private class TransferOperation : Closeable {
     var job: Job? = null

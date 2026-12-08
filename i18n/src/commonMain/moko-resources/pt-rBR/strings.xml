@@ -1213,7 +1213,7 @@
     <string name="wifi_transfer_code_failed">Confira o código de pareamento no aparelho de destino.</string>
     <string name="wifi_transfer_declined">O aparelho de destino recusou o envio.</string>
     <string name="wifi_transfer_interrupted">A transferência foi interrompida. Tente novamente no aparelho de origem para continuar.</string>
-    <string name="wifi_transfer_failed">Confira a conexão Wi-Fi e o espaço disponível e tente novamente.</string>
+    <string name="wifi_transfer_failed">Não foi possível concluir a transferência. Tente novamente.</string>
     <string name="reader_export_updating_queue">Atualizando a fila de downloads…</string>
     <string name="reader_export_downloads_pending_count">Na fila de download: %1$d</string>
     <string name="reader_export_download_current">%1$s · %2$d%% da etapa atual</string>
@@ -1285,4 +1285,18 @@
     <string name="file_converter_no_images">Nenhuma imagem compatível para aprimorar.</string>
     <string name="file_converter_protected">Este arquivo é protegido. Selecione uma cópia sem proteção.</string>
     <string name="file_converter_failed">Não foi possível converter este arquivo. Confira se ele abre e tente novamente.</string>
+    <string name="wifi_transfer_peer_unreachable">O aparelho não respondeu. Deixe a tela de recebimento aberta e confirme que os dois estão no mesmo Wi-Fi.</string>
+    <string name="wifi_transfer_source_unavailable">O Grimório IA não conseguiu acessar o arquivo. Selecione-o ou compartilhe de novo pelo app de origem.</string>
+    <string name="wifi_transfer_service_blocked">O Android bloqueou o início da transferência. Deixe o Grimório IA aberto e tente novamente.</string>
+    <string name="wifi_transfer_in_progress">Conclua a transferência por Wi-Fi em andamento antes de compartilhar mais arquivos.</string>
+    <string name="wifi_transfer_looking">Buscando aparelhos…</string>
+    <string name="wifi_transfer_discovery_stopped">Busca de aparelhos interrompida</string>
+    <string name="wifi_transfer_select_ready">Selecione o aparelho que está pronto para receber.</string>
+    <string name="wifi_transfer_connect_manual">Conectar com um código</string>
+    <string name="wifi_transfer_manual_details">No aparelho de destino, abra Código e endereço.</string>
+    <string name="wifi_transfer_connect">Conectar</string>
+    <string name="wifi_transfer_manual_receive">Pronto para receber com código</string>
+    <string name="wifi_transfer_destination">Pasta de destino</string>
+    <string name="wifi_transfer_destination_missing">Escolha onde salvar os arquivos recebidos</string>
+    <string name="wifi_transfer_stop_receiving">Parar de receber</string>
 </resources>

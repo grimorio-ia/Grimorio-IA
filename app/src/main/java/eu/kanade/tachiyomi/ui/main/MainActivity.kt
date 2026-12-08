@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.main
 import android.animation.ValueAnimator
 import android.app.SearchManager
 import android.app.assist.AssistContent
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -95,9 +96,11 @@ import eu.kanade.tachiyomi.ui.more.OnboardingScreen
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.ui.transfer.WifiTransferScreen
 import eu.kanade.tachiyomi.ui.transfer.WifiTransferService
+import eu.kanade.tachiyomi.ui.transfer.sharedTransferUris
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.isBenchmarkBuildType
 import eu.kanade.tachiyomi.util.system.isNavigationBarNeedsScrim
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.updaterEnabled
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import kotlinx.coroutines.CancellationException
@@ -587,6 +590,35 @@ class MainActivity : BaseActivity() {
     }
 
     private fun handleIntentAction(intent: Intent, navigator: Navigator): Boolean {
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val files = runCatching { intent.sharedTransferUris() }.getOrDefault(emptyList())
+            if (files.isNotEmpty()) {
+                val controller = appGraph.wifiTransferController
+                when {
+                    controller.state.value.phase.active -> toast(MR.strings.wifi_transfer_in_progress)
+                    files.any {
+                        it.scheme != ContentResolver.SCHEME_CONTENT ||
+                            checkUriPermission(
+                                it,
+                                android.os.Process.myPid(),
+                                android.os.Process.myUid(),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                            ) != PackageManager.PERMISSION_GRANTED
+                    } -> toast(MR.strings.wifi_transfer_source_unavailable)
+                    else -> {
+                        controller.prepareFiles(files)
+                        if (navigator.lastItem is WifiTransferScreen) navigator.pop()
+                        navigator.push(WifiTransferScreen(startInFiles = true))
+                    }
+                }
+                return true
+            }
+            if (intent.action == Intent.ACTION_SEND_MULTIPLE || intent.type?.startsWith("text/") != true) {
+                toast(MR.strings.wifi_transfer_source_unavailable)
+                return true
+            }
+        }
+
         val notificationId = intent.getIntExtra("notificationId", -1)
         if (notificationId > -1) {
             NotificationReceiver.dismissNotification(

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -27,10 +28,12 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,6 +72,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowForward
 import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.Folder
+import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.Sync
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
@@ -77,7 +81,10 @@ import tachiyomi.presentation.core.i18n.stringResource
 
 private enum class TransferMode { HOME, LIBRARY, FILES, RECEIVE }
 
-internal class WifiTransferScreen(private val initialSelection: Set<Long> = emptySet()) : Screen() {
+internal class WifiTransferScreen(
+    private val initialSelection: Set<Long> = emptySet(),
+    private val startInFiles: Boolean = false,
+) : Screen() {
     @Composable
     override fun Content() {
         val context = LocalContext.current
@@ -87,7 +94,13 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
         val requestNotifications = rememberDownloadNotificationPermission()
         val preferences = remember { context.getSharedPreferences("wifi_transfer", Context.MODE_PRIVATE) }
         var mode by rememberSaveable {
-            mutableStateOf(if (initialSelection.isEmpty()) TransferMode.HOME else TransferMode.LIBRARY)
+            mutableStateOf(
+                when {
+                    startInFiles -> TransferMode.FILES
+                    initialSelection.isNotEmpty() -> TransferMode.LIBRARY
+                    else -> TransferMode.HOME
+                },
+            )
         }
         var selected by rememberSaveable { mutableStateOf(initialSelection.toLongArray()) }
         var edition by rememberSaveable { mutableStateOf(MangaTransferEdition.BOTH) }
@@ -137,7 +150,12 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
         val receiving = state.direction == TransferDirection.RECEIVE || mode == TransferMode.RECEIVE
         val offer = state.outgoing?.offer?.takeIf { it.items.isNotEmpty() }
         val pickingLibrary = mode == TransferMode.LIBRARY && !receiving && offer == null
-        val browse = !receiving && offer != null && !state.phase.active && state.phase != TransferPhase.COMPLETE
+        val browse = !receiving && offer != null && when (state.phase) {
+            TransferPhase.IDLE, TransferPhase.ERROR, TransferPhase.CONNECTING -> true
+            else -> false
+        }
+        val folderLabel = folder?.let(::folderName)
+        val needsFolder = state.incoming?.items?.any { it.edition == TransferEdition.FILE } == true
         DisposableEffect(browse) {
             if (browse) controller.discover()
             onDispose { if (browse) controller.stopDiscovery() }
@@ -176,7 +194,15 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
         Scaffold(
             topBar = { scroll -> AppBar(title = stringResource(title), navigateUp = ::back, scrollBehavior = scroll) },
             bottomBar = {
-                if (pickingLibrary) {
+                if (receiving && state.phase.active) {
+                    ReceiveActions(
+                        phase = state.phase,
+                        canAccept = !needsFolder || folderLabel != null,
+                        accept = { controller.decide(folder, true) },
+                        decline = { controller.decide(null, false) },
+                        stop = { controller.stop() },
+                    )
+                } else if (pickingLibrary) {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                         Box(
                             Modifier.fillMaxWidth().navigationBarsPadding().padding(
@@ -204,13 +230,10 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
                         receiving -> item {
                             ReceivePane(
                                 state = state,
-                                folderLabel = folder?.let(::folderName),
+                                folderLabel = folderLabel,
                                 folderError = folderError,
                                 chooseFolder = { folderPicker.launch(folder) },
-                                accept = { controller.decide(folder, true) },
-                                decline = { controller.decide(null, false) },
                                 retry = ::receive,
-                                cancel = { controller.stop() },
                                 close = ::back,
                             )
                         }
@@ -243,7 +266,6 @@ internal class WifiTransferScreen(private val initialSelection: Set<Long> = empt
                                                 requestNotifications()
                                             },
                                         )
-                                        state.issue?.let { TransferError(it) }
                                         TextButton(onClick = {
                                             controller.clear()
                                             showMissing = false
@@ -438,29 +460,71 @@ private fun DevicePicker(
     }
     var address by rememberSaveable { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Heading(stringResource(MR.strings.wifi_transfer_peer))
-        if (state.peers.isEmpty()) {
-            Supporting(
-                stringResource(
-                    if (state.discoveryFailed) {
-                        MR.strings.wifi_transfer_discovery_failed
-                    } else {
-                        MR.strings.wifi_transfer_discover_hint
-                    },
-                ),
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(MR.strings.wifi_transfer_peer),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = refresh) { Text(stringResource(MR.strings.wifi_transfer_refresh)) }
+            IconButton(onClick = refresh) {
+                Icon(MaterialSymbols.Rounded.Refresh, stringResource(MR.strings.wifi_transfer_refresh))
+            }
+        }
+        state.issue?.let { TransferError(it) }
+        if (state.peers.isEmpty()) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(
+                            if (state.discoveryFailed) {
+                                MR.strings.wifi_transfer_discovery_stopped
+                            } else {
+                                MR.strings.wifi_transfer_looking
+                            },
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Supporting(
+                        stringResource(
+                            if (state.discoveryFailed) {
+                                MR.strings.wifi_transfer_discovery_failed
+                            } else {
+                                MR.strings.wifi_transfer_discover_hint
+                            },
+                        ),
+                    )
+                }
+            }
         } else {
-            state.peers.forEach { peer ->
-                ActionRow(peer.serviceName, null, MaterialSymbols.Rounded.Sync) { send(peer, "", "") }
-                HorizontalDivider()
+            Supporting(stringResource(MR.strings.wifi_transfer_select_ready))
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
+                Column {
+                    state.peers.sortedBy { it.serviceName.lowercase() }.forEachIndexed { index, peer ->
+                        if (index > 0) HorizontalDivider()
+                        ListItem(
+                            headlineContent = { Text(peer.serviceName) },
+                            trailingContent = {
+                                Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null)
+                            },
+                            colors = ListItemDefaults.colors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            ),
+                            modifier = Modifier.clickable(role = Role.Button) { send(peer, "", "") },
+                        )
+                    }
+                }
             }
         }
         TextButton(onClick = { manual = !manual }) {
-            Text(stringResource(if (manual) MR.strings.wifi_transfer_hide_manual else MR.strings.wifi_transfer_manual))
+            Text(
+                stringResource(
+                    if (manual) MR.strings.wifi_transfer_hide_manual else MR.strings.wifi_transfer_connect_manual,
+                ),
+            )
         }
         if (manual) {
+            Supporting(stringResource(MR.strings.wifi_transfer_manual_details))
             OutlinedTextField(
                 value = address,
                 onValueChange = { address = it.take(32) },
@@ -478,7 +542,8 @@ private fun DevicePicker(
             Button(
                 enabled = address.isNotBlank() && code.isNotBlank(),
                 onClick = { send(null, address, code) },
-            ) { Text(stringResource(MR.strings.wifi_transfer_send)) }
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(MR.strings.wifi_transfer_connect)) }
         }
     }
 }
@@ -512,25 +577,51 @@ private fun ReceivePane(
     folderLabel: String?,
     folderError: Boolean,
     chooseFolder: () -> Unit,
-    accept: () -> Unit,
-    decline: () -> Unit,
     retry: () -> Unit,
-    cancel: () -> Unit,
     close: () -> Unit,
 ) {
     var manual by rememberSaveable(state.session) { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         when (state.phase) {
             TransferPhase.IDLE, TransferPhase.ERROR -> {
                 Heading(stringResource(MR.strings.wifi_transfer_receive))
                 state.issue?.let { TransferError(it) }
-                Button(onClick = retry) { Text(stringResource(MR.strings.wifi_transfer_make_visible)) }
+                Button(onClick = retry, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(MR.strings.wifi_transfer_make_visible))
+                }
                 TextButton(onClick = close) { Text(stringResource(MR.strings.action_close)) }
             }
 
             TransferPhase.LISTENING -> {
-                Heading(stringResource(MR.strings.wifi_transfer_ready))
-                Text(wifiTransferDeviceName, style = MaterialTheme.typography.titleMedium)
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(MaterialSymbols.Rounded.Download, contentDescription = null)
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                stringResource(
+                                    if (state.discoveryFailed) {
+                                        MR.strings.wifi_transfer_manual_receive
+                                    } else {
+                                        MR.strings.wifi_transfer_ready
+                                    },
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                state.localName ?: wifiTransferDeviceName,
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                        }
+                    }
+                }
                 Supporting(
                     stringResource(
                         if (state.discoveryFailed) {
@@ -540,6 +631,7 @@ private fun ReceivePane(
                         },
                     ),
                 )
+                ReceiveFolder(folderLabel, folderError, chooseFolder)
                 TextButton(onClick = { manual = !manual }) {
                     Text(
                         stringResource(
@@ -548,10 +640,15 @@ private fun ReceivePane(
                     )
                 }
                 if (manual) {
+                    state.address?.let {
+                        Text(
+                            stringResource(MR.strings.wifi_transfer_manual_address, it),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
                     state.code?.let {
                         Text(it, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
                     }
-                    state.address?.let { Supporting(stringResource(MR.strings.wifi_transfer_manual_address, it)) }
                 }
                 state.issue?.let { TransferError(it) }
             }
@@ -567,29 +664,26 @@ private fun ReceivePane(
                     TransferSummary(offer)
                     val names = offer.works.map { it.title } +
                         offer.items.filter { it.edition == TransferEdition.FILE }.map { it.files.single().name }
-                    names.take(5).forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                    if (names.size > 5) Supporting(stringResource(MR.strings.wifi_transfer_more, names.size - 5))
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            names.take(5).forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                            if (names.size >
+                                5
+                            ) {
+                                Supporting(stringResource(MR.strings.wifi_transfer_more, names.size - 5))
+                            }
+                        }
+                    }
                     state.comparison?.let {
                         Supporting(
                             stringResource(MR.strings.wifi_transfer_match_number, it.chunked(3).joinToString(" ")),
                         )
                     }
-                    val needsFolder = offer.items.any { it.edition == TransferEdition.FILE }
-                    if (needsFolder) {
-                        folderLabel?.let { Supporting(stringResource(MR.strings.wifi_transfer_folder_name, it)) }
-                        TextButton(onClick = chooseFolder) { Text(stringResource(MR.strings.wifi_transfer_folder)) }
-                        if (folderError) {
-                            Text(
-                                stringResource(MR.strings.wifi_transfer_folder_failed),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = !needsFolder || folderLabel != null, onClick = accept) {
-                            Text(stringResource(MR.strings.wifi_transfer_accept))
-                        }
-                        TextButton(onClick = decline) { Text(stringResource(MR.strings.wifi_transfer_decline)) }
+                    if (offer.items.any { it.edition == TransferEdition.FILE }) {
+                        ReceiveFolder(folderLabel, folderError, chooseFolder)
                     }
                 }
             }
@@ -607,8 +701,62 @@ private fun ReceivePane(
                 if (offer == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else TransferProgress(state, offer)
             }
         }
-        if (state.phase.active && state.phase != TransferPhase.REVIEW) {
-            TextButton(onClick = cancel) { Text(stringResource(MR.strings.action_cancel)) }
+    }
+}
+
+@Composable
+private fun ReceiveFolder(label: String?, error: Boolean, choose: () -> Unit) {
+    Column {
+        HorizontalDivider()
+        ListItem(
+            headlineContent = { Text(stringResource(MR.strings.wifi_transfer_destination)) },
+            supportingContent = { Text(label ?: stringResource(MR.strings.wifi_transfer_destination_missing)) },
+            leadingContent = { Icon(MaterialSymbols.Rounded.Folder, contentDescription = null) },
+            trailingContent = { Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null) },
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+            modifier = Modifier.clickable(role = Role.Button, onClick = choose),
+        )
+        if (error) {
+            Text(
+                stringResource(MR.strings.wifi_transfer_folder_failed),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReceiveActions(
+    phase: TransferPhase,
+    canAccept: Boolean,
+    accept: () -> Unit,
+    decline: () -> Unit,
+    stop: () -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Box(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+                if (phase == TransferPhase.REVIEW) {
+                    Button(onClick = accept, enabled = canAccept, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(MR.strings.wifi_transfer_accept))
+                    }
+                    TextButton(onClick = decline, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(MR.strings.wifi_transfer_decline))
+                    }
+                } else {
+                    OutlinedButton(onClick = stop, modifier = Modifier.fillMaxWidth()) {
+                        val label = if (phase == TransferPhase.LISTENING) {
+                            MR.strings.wifi_transfer_stop_receiving
+                        } else {
+                            MR.strings.action_cancel
+                        }
+                        Text(stringResource(label))
+                    }
+                }
+            }
         }
     }
 }
@@ -686,6 +834,9 @@ private fun TransferError(issue: TransferIssue) {
         TransferIssue.NO_FILES -> MR.strings.wifi_transfer_no_files
         TransferIssue.WIFI -> MR.strings.wifi_transfer_wifi_required
         TransferIssue.ADDRESS -> MR.strings.wifi_transfer_address_failed
+        TransferIssue.PEER_UNREACHABLE -> MR.strings.wifi_transfer_peer_unreachable
+        TransferIssue.SOURCE_UNAVAILABLE -> MR.strings.wifi_transfer_source_unavailable
+        TransferIssue.SERVICE_BLOCKED -> MR.strings.wifi_transfer_service_blocked
         TransferIssue.CODE -> MR.strings.wifi_transfer_code_failed
         TransferIssue.MANUAL_REQUIRED -> MR.strings.wifi_transfer_manual_required
         TransferIssue.DECLINED -> MR.strings.wifi_transfer_declined
