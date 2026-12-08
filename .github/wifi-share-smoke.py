@@ -198,7 +198,11 @@ try:
     tap_node(SENDER, node, hold=True)
     tap(SENDER, ("Share", "Share selected items"), "photo-share")
     capture(SENDER, "sharesheet")
-    tap(SENDER, ("Grimório IA", "Grimório IA Dev", "Grimório IA (Dev)"), "system-share", 28)
+    chooser = wait_node(SENDER, "Sharing image", "sharesheet-headline")
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", chooser.attrib["bounds"]))
+    adb(SENDER, "shell", "input", "swipe", "360", str(y1 + 15), "360", "330", "500")
+    capture(SENDER, "sharesheet-expanded")
+    tap(SENDER, ("Grimório IA", "Grimório IA Dev", "Grimório IA (Dev)"), "system-share", 30)
     wait_node(SENDER, "Choose a receiving device", "share-opens-send")
     capture(SENDER, "devices-light-phone")
     model = adb(RECEIVER, "shell", "getprop", "ro.product.model").decode().strip()[:18]
