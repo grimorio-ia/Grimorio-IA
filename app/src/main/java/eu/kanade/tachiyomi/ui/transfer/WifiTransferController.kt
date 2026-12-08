@@ -64,6 +64,7 @@ internal enum class TransferIssue {
     PEER_UNREACHABLE,
     SOURCE_UNAVAILABLE,
     SERVICE_BLOCKED,
+    AUTHENTICATION,
     CODE,
     MANUAL_REQUIRED,
     DECLINED,
@@ -202,7 +203,7 @@ class WifiTransferController(
                                     receiverNonce,
                                 )
                             ) {
-                                throw TransferFailure(TransferIssue.CODE)
+                                throw TransferFailure(TransferIssue.AUTHENTICATION)
                             }
                             wire.writeSecret(nonce)
                             val comparison = NearbyTransferPairing.comparison(nonce, receiverNonce, pin)
@@ -243,7 +244,8 @@ class WifiTransferController(
                         update(operation) { it.copy(phase = TransferPhase.COMPLETE) }
                     }
                 } catch (error: SSLHandshakeException) {
-                    throw TransferFailure(TransferIssue.CODE)
+                    val issue = if (pairing == null) TransferIssue.AUTHENTICATION else TransferIssue.CODE
+                    throw TransferFailure(issue, error)
                 } catch (error: IOException) {
                     throw TransferFailure(TransferIssue.INTERRUPTED)
                 }

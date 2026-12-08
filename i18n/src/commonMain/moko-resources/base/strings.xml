@@ -1470,4 +1470,5 @@
     <string name="wifi_transfer_destination">Destination folder</string>
     <string name="wifi_transfer_destination_missing">Choose where to save received files</string>
     <string name="wifi_transfer_stop_receiving">Stop receiving</string>
+    <string name="wifi_transfer_authentication_failed">Grimório IA could not verify the device. Stop receiving on that device, make it visible again and retry.</string>
 </resources>

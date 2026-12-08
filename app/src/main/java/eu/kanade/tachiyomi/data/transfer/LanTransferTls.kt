@@ -33,8 +33,11 @@ private class TransferKeyManager(
     override fun getCertificateChain(alias: String?) = if (alias == TLS_ALIAS) arrayOf(cert) else null
     override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = null
     override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = null
-    override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) =
-        if (keyType == key.algorithm) arrayOf(TLS_ALIAS) else null
+    override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? {
+        // Some Android TLS providers request the signing algorithm alongside the EC key type.
+        val ecSigned = key.algorithm == "EC" && keyType == "EC_EC" && cert.sigAlgName.contains("ECDSA", true)
+        return if (keyType == key.algorithm || ecSigned) arrayOf(TLS_ALIAS) else null
+    }
     override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) =
         getServerAliases(keyType, issuers)?.first()
 }
