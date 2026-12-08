@@ -32,6 +32,45 @@ permissions:
   contents: read
 
 jobs:
+  wifi-screen:
+    name: Transfer an Android photo over Wi-Fi
+    runs-on: ubuntu-26.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
+      - name: Build debug APK
+        run: >-
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --info -Penable-updater=true -PgrimorioReleaseCode=2000000000
+          -Dorg.gradle.internal.http.connectionTimeout=20000 -Dorg.gradle.internal.http.socketTimeout=30000
+      - name: Allow emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_5
+          target: google_apis
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          script: python3 .github/wifi-share-smoke.py
+      - name: Upload native transfer captures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wifi-share-android-screens
+          path: build/wifi-share-captures/
+          if-no-files-found: warn
+
   build:
     name: ${{ matrix.task == 'apk' && 'Signed ARM64 test APK' || matrix.task == 'checks' && 'Android validation' || 'Build & Test App' }}
     runs-on: 'ubuntu-26.04'
@@ -133,7 +172,7 @@ jobs:
           keyPassword: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE_PASSWORD }}
         run: >-
           ./gradlew :app:assembleRelease --no-daemon --no-isolated-projects --no-configuration-cache --info --stacktrace
-          ${{ matrix.task == 'apk' && '-PgrimorioArm64Only' || '' }}
+          ${{ matrix.task == 'apk' && '-PgrimorioArm64Only -PgrimorioReleaseCode=10011 -PgrimorioVersionName=1.0.7-wifi-teste -Penable-updater=true' || '' }}
 
       - name: Verify packaged ARM64 GPU backend and signature
         if: ${{ !inputs.model_only && matrix.task != 'checks' }}
