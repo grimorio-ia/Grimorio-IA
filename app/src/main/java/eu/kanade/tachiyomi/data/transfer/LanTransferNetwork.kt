@@ -32,17 +32,18 @@ import kotlin.coroutines.resume
 private const val SERVICE_TYPE = "_grimorio-share._tcp."
 private const val RECEIVE_KEY = "grimorio.lan.transfer.v2"
 private const val CERTIFICATE_ATTRIBUTE = "pair-v2"
+private const val LISTENER_IPV4_ATTRIBUTE = "ipv4"
 private const val COVERS_ATTRIBUTE = "covers"
 internal val wifiTransferDeviceName: String get() = Build.MODEL.ifBlank { "Grimório IA" }.take(18)
 
 internal data class ResolvedTransferPeer(
     val wifi: WifiLink,
-    val address: InetSocketAddress,
+    val endpoints: List<InetSocketAddress>,
     val certificatePin: String?,
     val supportsCoverThumbnails: Boolean,
 )
 
-internal class WifiTransferNetwork(context: Context) {
+internal class WifiTransferNetwork(private val context: Context) {
     private val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
     private val nsd = requireNotNull(context.getSystemService(NsdManager::class.java))
     private val wifiManager = context.getSystemService(WifiManager::class.java)
@@ -88,6 +89,7 @@ internal class WifiTransferNetwork(context: Context) {
             setPort(port)
             if (hasNsdExtension(3)) network = wifi.network
             setAttribute(CERTIFICATE_ATTRIBUTE, certificatePin)
+            setAttribute(LISTENER_IPV4_ATTRIBUTE, wifi.address.hostAddress)
             setAttribute(COVERS_ATTRIBUTE, "1")
         }
         return keepMulticast("receive") {
@@ -120,7 +122,18 @@ internal class WifiTransferNetwork(context: Context) {
             }
         }
         return keepMulticast("discover") {
-            nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            val currentWifi = wifi()
+            if (currentWifi != null && hasNsdExtension(3)) {
+                nsd.discoverServices(
+                    SERVICE_TYPE,
+                    NsdManager.PROTOCOL_DNS_SD,
+                    currentWifi.network,
+                    context.mainExecutor,
+                    listener,
+                )
+            } else {
+                nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            }
             Closeable {
                 synchronized(services) { closed.set(true) }
                 runCatching { nsd.stopServiceDiscovery(listener) }
@@ -159,12 +172,13 @@ internal class WifiTransferNetwork(context: Context) {
                     val advertisedNetwork = if (hasNsdExtension(3)) service.network else null
                     val local = if (advertisedNetwork == null) wifi else wifiLink(advertisedNetwork)
                     val addresses = if (hasNsdExtension(7)) service.hostAddresses else listOfNotNull(service.host)
-                    val ip = local?.let { link -> addresses.firstOrNull(link::contains) }
+                    val listenerIpv4 = service.attributes[LISTENER_IPV4_ATTRIBUTE]?.decodeToString()
+                    val endpoints = local?.peerEndpoints(listenerIpv4, addresses, service.port).orEmpty()
                     val pin = service.attributes[CERTIFICATE_ATTRIBUTE]?.decodeToString()
                         ?.takeIf(TransferPairing::isCertificatePin)
-                    val peer = if (local != null && ip != null && service.port in 1..65535) {
+                    val peer = if (local != null && endpoints.isNotEmpty()) {
                         val supportsCovers = service.attributes[COVERS_ATTRIBUTE]?.decodeToString() == "1"
-                        ResolvedTransferPeer(local, InetSocketAddress(ip, service.port), pin, supportsCovers)
+                        ResolvedTransferPeer(local, endpoints, pin, supportsCovers)
                     } else {
                         null
                     }
@@ -179,8 +193,20 @@ internal class WifiTransferNetwork(context: Context) {
 internal class WifiLink(val network: Network, private val local: LinkAddress) {
     val address: InetAddress get() = local.address
 
+    fun peerEndpoints(listenerIpv4: String?, addresses: List<InetAddress>, port: Int): List<InetSocketAddress> {
+        if (port !in 1..65535) return emptyList()
+        // The TLS server listens on one IPv4 address. DNS-SD may return other host addresses first.
+        val listener = listenerIpv4?.let { manualEndpoint("$it:$port") }
+        return (listOfNotNull(listener) + addresses.filter(::contains).map { InetSocketAddress(it, port) })
+            .distinct()
+            .take(3)
+    }
+
     fun contains(address: InetAddress): Boolean {
-        if (address !is Inet4Address || address.isAnyLocalAddress || address.isLoopbackAddress ||
+        if (address !is Inet4Address ||
+            address.isAnyLocalAddress ||
+            address.isLoopbackAddress ||
+            address.isMulticastAddress ||
             address == local.address
         ) {
             return false

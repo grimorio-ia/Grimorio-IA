@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.transfer.TransferOffer
 import eu.kanade.tachiyomi.data.transfer.TransferPairing
 import eu.kanade.tachiyomi.data.transfer.TransferReceipt
 import eu.kanade.tachiyomi.data.transfer.TransferTlsReceiver
+import eu.kanade.tachiyomi.data.transfer.WifiLink
 import eu.kanade.tachiyomi.data.transfer.WifiTransferNetwork
 import eu.kanade.tachiyomi.data.transfer.transferClientTls
 import eu.kanade.tachiyomi.data.transfer.transferWire
@@ -37,6 +38,7 @@ import tachiyomi.core.common.util.system.logcat
 import java.io.Closeable
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.SocketTimeoutException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLSocket
@@ -64,6 +66,7 @@ internal enum class TransferIssue {
     NO_FILES,
     WIFI,
     ADDRESS,
+    PEER_RESOLUTION,
     PEER_UNREACHABLE,
     SOURCE_UNAVAILABLE,
     SERVICE_BLOCKED,
@@ -184,30 +187,19 @@ class WifiTransferController(
                 try {
                     network.resolve(it, wifi)
                 } catch (error: SecurityException) {
-                    throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
+                    throw TransferFailure(TransferIssue.PEER_RESOLUTION, error)
                 } catch (error: IllegalArgumentException) {
-                    throw TransferFailure(TransferIssue.ADDRESS, error)
+                    throw TransferFailure(TransferIssue.PEER_RESOLUTION, error)
                 }
             }
-            val peer = (if (service == null) wifi.manualEndpoint(address) else resolved?.address)
-                ?: throw TransferFailure(TransferIssue.ADDRESS)
+            val endpoints = if (service == null) {
+                listOf(wifi.manualEndpoint(address) ?: throw TransferFailure(TransferIssue.ADDRESS))
+            } else {
+                resolved?.endpoints ?: throw TransferFailure(TransferIssue.PEER_RESOLUTION)
+            }
             val pin = pairing?.certificatePin ?: resolved?.certificatePin
                 ?: throw TransferFailure(TransferIssue.MANUAL_REQUIRED)
-            val link = resolved?.wifi ?: wifi
-            val raw = try {
-                link.network.socketFactory.createSocket()
-            } catch (error: IOException) {
-                throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
-            }
-            operation.use(raw) {
-                try {
-                    raw.connect(peer, 8_000)
-                    raw.soTimeout = 8_000
-                } catch (error: IOException) {
-                    throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
-                } catch (error: SecurityException) {
-                    throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
-                }
+            operation.withPeerConnection(resolved?.wifi ?: wifi, endpoints) { raw, peer ->
                 try {
                     transferClientTls(raw, peer, pin).use { socket ->
                         val wire = socket.transferWire()
@@ -663,6 +655,39 @@ private class TransferOperation : Closeable {
     val savedFiles = mutableListOf<QueuedChapterFile>()
     private val sockets = mutableSetOf<Closeable>()
     private var closed = false
+
+    suspend fun withPeerConnection(
+        link: WifiLink,
+        endpoints: List<InetSocketAddress>,
+        transfer: suspend (Socket, InetSocketAddress) -> Unit,
+    ) {
+        var lastFailure: IOException? = null
+        val connectTimeout = 8_000 / endpoints.size
+        for (peer in endpoints) {
+            currentCoroutineContext().ensureActive()
+            val raw = try {
+                link.network.socketFactory.createSocket()
+            } catch (error: IOException) {
+                throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
+            } catch (error: SecurityException) {
+                throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
+            }
+            val connected = use(raw) {
+                try {
+                    raw.connect(peer, connectTimeout)
+                } catch (error: IOException) {
+                    lastFailure = error
+                    return@use false
+                } catch (error: SecurityException) {
+                    throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
+                }
+                transfer(raw, peer)
+                true
+            }
+            if (connected) return
+        }
+        throw TransferFailure(TransferIssue.PEER_UNREACHABLE, lastFailure)
+    }
 
     suspend fun <T : Closeable, R> use(resource: T, action: suspend (T) -> R): R {
         synchronized(this) {
