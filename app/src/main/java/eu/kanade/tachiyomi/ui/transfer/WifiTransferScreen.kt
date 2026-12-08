@@ -837,6 +837,7 @@ private fun TransferError(issue: TransferIssue) {
         TransferIssue.PEER_UNREACHABLE -> MR.strings.wifi_transfer_peer_unreachable
         TransferIssue.SOURCE_UNAVAILABLE -> MR.strings.wifi_transfer_source_unavailable
         TransferIssue.SERVICE_BLOCKED -> MR.strings.wifi_transfer_service_blocked
+        TransferIssue.AUTHENTICATION -> MR.strings.wifi_transfer_authentication_failed
         TransferIssue.CODE -> MR.strings.wifi_transfer_code_failed
         TransferIssue.MANUAL_REQUIRED -> MR.strings.wifi_transfer_manual_required
         TransferIssue.DECLINED -> MR.strings.wifi_transfer_declined

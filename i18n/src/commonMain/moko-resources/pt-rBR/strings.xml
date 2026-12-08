@@ -1299,4 +1299,5 @@
     <string name="wifi_transfer_destination">Pasta de destino</string>
     <string name="wifi_transfer_destination_missing">Escolha onde salvar os arquivos recebidos</string>
     <string name="wifi_transfer_stop_receiving">Parar de receber</string>
+    <string name="wifi_transfer_authentication_failed">O Grimório IA não conseguiu verificar o outro aparelho. Nele, pare de receber, volte a ficar visível e tente novamente.</string>
 </resources>
