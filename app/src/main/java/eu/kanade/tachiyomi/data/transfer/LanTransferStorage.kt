@@ -61,6 +61,7 @@ internal class LanTransferStorage(private val context: Context) {
     suspend fun library(ids: Set<Long>, edition: MangaTransferEdition): OutgoingTransfer {
         val works = mutableListOf<TransferManga>()
         val covers = mutableListOf<Manga>()
+        var coverBytesLeft = MAX_TRANSFER_COVERS_TOTAL_CHARS
         val items = mutableListOf<TransferItem>()
         val inputs = mutableListOf<List<Uri>>()
         val missing = mutableListOf<MissingTransferChapter>()
@@ -139,6 +140,12 @@ internal class LanTransferStorage(private val context: Context) {
             }
             if (items.lastOrNull()?.manga == mangaIndex) {
                 covers += manga
+                val cover = if (coverBytesLeft > 0) {
+                    thumbnailForTransfer(context, manga)?.takeIf { it.length <= coverBytesLeft }
+                } else {
+                    null
+                }
+                coverBytesLeft -= cover?.length ?: 0
                 works +=
                     TransferManga(
                         manga.source,
@@ -147,6 +154,7 @@ internal class LanTransferStorage(private val context: Context) {
                         manga.author,
                         manga.artist,
                         manga.description?.take(2_000),
+                        coverThumbnail = cover,
                     )
             }
         }

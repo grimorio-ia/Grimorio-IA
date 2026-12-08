@@ -32,12 +32,14 @@ import kotlin.coroutines.resume
 private const val SERVICE_TYPE = "_grimorio-share._tcp."
 private const val RECEIVE_KEY = "grimorio.lan.transfer.v2"
 private const val CERTIFICATE_ATTRIBUTE = "pair-v2"
+private const val COVERS_ATTRIBUTE = "covers"
 internal val wifiTransferDeviceName: String get() = Build.MODEL.ifBlank { "Grimório IA" }.take(18)
 
 internal data class ResolvedTransferPeer(
     val wifi: WifiLink,
     val address: InetSocketAddress,
     val certificatePin: String?,
+    val supportsCoverThumbnails: Boolean,
 )
 
 internal class WifiTransferNetwork(context: Context) {
@@ -86,6 +88,7 @@ internal class WifiTransferNetwork(context: Context) {
             setPort(port)
             if (hasNsdExtension(3)) network = wifi.network
             setAttribute(CERTIFICATE_ATTRIBUTE, certificatePin)
+            setAttribute(COVERS_ATTRIBUTE, "1")
         }
         return keepMulticast("receive") {
             nsd.registerService(service, NsdManager.PROTOCOL_DNS_SD, listener)
@@ -160,7 +163,8 @@ internal class WifiTransferNetwork(context: Context) {
                     val pin = service.attributes[CERTIFICATE_ATTRIBUTE]?.decodeToString()
                         ?.takeIf(TransferPairing::isCertificatePin)
                     val peer = if (local != null && ip != null && service.port in 1..65535) {
-                        ResolvedTransferPeer(local, InetSocketAddress(ip, service.port), pin)
+                        val supportsCovers = service.attributes[COVERS_ATTRIBUTE]?.decodeToString() == "1"
+                        ResolvedTransferPeer(local, InetSocketAddress(ip, service.port), pin, supportsCovers)
                     } else {
                         null
                     }
