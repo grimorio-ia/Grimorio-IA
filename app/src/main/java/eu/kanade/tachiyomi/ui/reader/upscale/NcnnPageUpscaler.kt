@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import eu.kanade.tachiyomi.data.download.ai.AiOutput
-import eu.kanade.tachiyomi.data.download.ai.LOCAL_GPU_SCALE
+import eu.kanade.tachiyomi.data.download.ai.LocalAiScale
 import eu.kanade.tachiyomi.data.download.ai.sha256
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -50,21 +50,22 @@ internal class NcnnPageUpscaler(
 
     fun downloadPipelineIdentity(): String {
         val runtime = getOrCreateRuntime()
-        val modelDir = getOrInstallModel(runtime)
+        val modelDir = getOrInstallModel(runtime, LocalAiScale.X2)
         val files = listOf(runtime.binary, File(runtime.binary.parentFile, LIBRARY_NAME)) +
-            MODEL_FILES.map { File(modelDir, it) }
+            modelFiles(LocalAiScale.X2).map { File(modelDir, it) }
         val hashes = files.joinToString("|") { file -> file.inputStream().use { it.sha256() } }
         return "$RUNTIME_VERSION_DIR|${Build.FINGERPRINT}|$hashes"
     }
 
     suspend fun upscaleSource(source: BufferedSource): ByteArray? =
-        upscale(source, AiOutput.JPEG) { it.readBytes() }
+        upscale(source, AiOutput.JPEG, LocalAiScale.X2) { it.readBytes() }
 
     suspend fun upscaleToFile(
         source: BufferedSource,
         output: AiOutput,
         destination: File,
-    ): Boolean = upscale(source, output) { result ->
+        scale: LocalAiScale = LocalAiScale.X2,
+    ): Boolean = upscale(source, output, scale) { result ->
         if (!result.renameTo(destination)) result.copyTo(destination, overwrite = true)
         true
     } ?: false
@@ -72,6 +73,7 @@ internal class NcnnPageUpscaler(
     private suspend fun <T> upscale(
         source: BufferedSource,
         output: AiOutput,
+        scale: LocalAiScale,
         readResult: (File) -> T,
     ): T? {
         require(output in AiOutput.localFormats)
@@ -103,7 +105,8 @@ internal class NcnnPageUpscaler(
                 runtime = runtime,
                 inputFile = inputFile,
                 outputFile = outputFile,
-                modelDir = getOrInstallModel(runtime),
+                modelDir = getOrInstallModel(runtime, scale),
+                scale = scale,
                 output = output,
             )
             if (!outputFile.isFile || outputFile.length() == 0L) {
@@ -114,7 +117,9 @@ internal class NcnnPageUpscaler(
                 lastErrorMessage = null
                 readResult(outputFile)
             }
-        } catch (e: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             lastErrorMessage = e.message ?: e.javaClass.simpleName
             logcat(LogPriority.WARN, e) { "Failed to run ncnn AI upscale for ${inputFile.name}" }
             null
@@ -156,6 +161,7 @@ internal class NcnnPageUpscaler(
         inputFile: File,
         outputFile: File,
         modelDir: File,
+        scale: LocalAiScale,
         output: AiOutput,
     ) {
         val processBuilder = ProcessBuilder("sh")
@@ -199,7 +205,7 @@ internal class NcnnPageUpscaler(
                 add("-o")
                 add(outputFile.absolutePath)
                 add("-s")
-                add(LOCAL_GPU_SCALE.toString())
+                add(scale.factor.toString())
                 add("-t")
                 add(TILE_SIZE.toString())
                 add("-m")
@@ -270,18 +276,22 @@ internal class NcnnPageUpscaler(
         }
     }
 
-    private fun getOrInstallModel(runtime: RuntimeFiles): File = synchronized(runtimeLock) {
-        val modelDir = File(runtime.directory, MODEL_DIRECTORY).apply { mkdirs() }
-        MODEL_FILES.forEach { fileName ->
+    private fun getOrInstallModel(runtime: RuntimeFiles, scale: LocalAiScale): File = synchronized(runtimeLock) {
+        val directory = when (scale) {
+            LocalAiScale.X2 -> "models-Real-ESRGANv3-anime"
+            LocalAiScale.X4 -> "models-Real-ESRGAN-anime"
+        }
+        val modelDir = File(runtime.directory, directory).apply { mkdirs() }
+        modelFiles(scale).forEach { fileName ->
             val modelFile = File(modelDir, fileName)
             if (!modelFile.isFile || modelFile.length() == 0L) {
                 val temporary = File(modelDir, "$fileName.partial")
                 try {
-                    app.assets.open("$RUNTIME_ASSET_ROOT/$MODEL_DIRECTORY/$fileName").use { assetStream ->
+                    app.assets.open("$RUNTIME_ASSET_ROOT/$directory/$fileName").use { assetStream ->
                         temporary.outputStream().use { outputStream -> assetStream.copyTo(outputStream) }
                     }
                     check(temporary.length() > 0L && temporary.renameTo(modelFile)) {
-                        "Failed to install the ${LOCAL_GPU_SCALE}× AI model"
+                        "Failed to install the ${scale.factor}× AI model"
                     }
                 } finally {
                     temporary.delete()
@@ -290,6 +300,8 @@ internal class NcnnPageUpscaler(
         }
         modelDir
     }
+
+    private fun modelFiles(scale: LocalAiScale) = listOf("x${scale.factor}.bin", "x${scale.factor}.param")
 
     private fun detectInputKind(sourceBytes: ByteArray): InputKind {
         return when {
@@ -343,9 +355,7 @@ internal class NcnnPageUpscaler(
         private const val WORK_DIR_NAME = "work"
 
         private const val RUNTIME_ASSET_ROOT = "ai/ncnn/arm64"
-        private const val MODEL_DIRECTORY = "models-Real-ESRGANv3-anime"
         private const val TILE_SIZE = 128
-        private val MODEL_FILES = listOf("x$LOCAL_GPU_SCALE.bin", "x$LOCAL_GPU_SCALE.param")
         private const val BINARY_NAME = "libgrimorio_realsr_exec.so"
         private const val LIBRARY_NAME = "libncnn.so"
     }

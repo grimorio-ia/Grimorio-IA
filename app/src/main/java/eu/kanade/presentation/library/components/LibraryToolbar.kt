@@ -16,6 +16,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.SearchToolbar
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.AutoFixHigh
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.FlipToBack
 import mihon.icons.materialsymbols.rounded.SelectAll
@@ -37,6 +38,7 @@ fun LibraryToolbar(
     onClickRefresh: () -> Unit,
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
+    onClickFileConverter: () -> Unit,
     onClickWifiTransfer: () -> Unit,
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
@@ -58,6 +60,7 @@ fun LibraryToolbar(
         onClickRefresh = onClickRefresh,
         onClickGlobalUpdate = onClickGlobalUpdate,
         onClickOpenRandomManga = onClickOpenRandomManga,
+        onClickFileConverter = onClickFileConverter,
         onClickWifiTransfer = onClickWifiTransfer,
         scrollBehavior = scrollBehavior,
     )
@@ -73,6 +76,7 @@ private fun LibraryRegularToolbar(
     onClickRefresh: () -> Unit,
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
+    onClickFileConverter: () -> Unit,
     onClickWifiTransfer: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
 ) {
@@ -105,6 +109,11 @@ private fun LibraryRegularToolbar(
                         title = stringResource(MR.strings.wifi_transfer_title),
                         icon = MaterialSymbols.Rounded.Share,
                         onClick = onClickWifiTransfer,
+                    ),
+                    AppBar.Action(
+                        title = stringResource(MR.strings.file_converter_title),
+                        icon = MaterialSymbols.Rounded.AutoFixHigh,
+                        onClick = onClickFileConverter,
                     ),
                     AppBar.Action(
                         title = stringResource(MR.strings.action_filter),

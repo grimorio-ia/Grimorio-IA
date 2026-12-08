@@ -942,7 +942,7 @@ class RemotePageUpscaler(
             .url(requestUrl)
             .header("Accept", "image/jpeg, image/png;q=0.9")
             .header("X-Reader-AI-Input-Format", preparedImage.extension)
-            .header("X-Reader-AI-Output-Format", REMOTE_OUTPUT_FORMAT)
+            .header("X-Reader-AI-Output-Format", downloadOutputFormat ?: REMOTE_OUTPUT_FORMAT)
             .header("X-Reader-AI-Model-Name", config.model.companionModelName)
             .header("X-Reader-AI-Target-Width", config.targetWidth.toString())
             .header("X-Reader-AI-Batch-Size", readerPreferences.remoteAiBatchMode.get().requestBatchSize.toString())
@@ -986,16 +986,16 @@ class RemotePageUpscaler(
             .build()
 
         return runCatching {
-            client.newCall(request).execute().use { response ->
+            withChapterResponse(request) { response ->
                 if (!response.isSuccessful) {
                     lastErrorMessage = response.body.string()
                         .takeIf(String::isNotBlank)
                         ?: "Remote AI server returned HTTP ${response.code}"
-                    return@use UpscaleAttempt.failure(UpscaleFailureKind.SERVER)
+                    return@withChapterResponse UpscaleAttempt.failure(UpscaleFailureKind.SERVER)
                 }
 
                 if (!acceptsTargetWidth(response, config.targetWidth)) {
-                    return@use UpscaleAttempt.failure(UpscaleFailureKind.CONFIGURATION)
+                    return@withChapterResponse UpscaleAttempt.failure(UpscaleFailureKind.CONFIGURATION)
                 }
                 val responseBody = response.body
                 val totalBytes = responseBody.contentLength()
@@ -1006,8 +1006,11 @@ class RemotePageUpscaler(
                 while (true) {
                     val count = responseSource.read(responseBuffer)
                     if (count < 0) break
-                    responseOutput.write(responseBuffer, 0, count)
                     downloadedBytes += count
+                    check(downloadOutputFormat == null || downloadedBytes <= 128L * 1024 * 1024) {
+                        "Remote image exceeds the supported size"
+                    }
+                    responseOutput.write(responseBuffer, 0, count)
                     if (totalBytes > 0) {
                         onProgress(
                             ProgressStage.DOWNLOADING_TO_PHONE,
@@ -1018,12 +1021,12 @@ class RemotePageUpscaler(
                 val responseBytes = responseOutput.toByteArray()
                 if (responseBytes.isEmpty()) {
                     lastErrorMessage = "Remote AI server returned an empty image"
-                    return@use UpscaleAttempt.failure(UpscaleFailureKind.SERVER)
+                    return@withChapterResponse UpscaleAttempt.failure(UpscaleFailureKind.SERVER)
                 }
 
                 val normalizedResponseBytes = normalizeResponseImage(
                     responseBytes = responseBytes,
-                ) ?: return@use UpscaleAttempt.failure(UpscaleFailureKind.SERVER)
+                ) ?: return@withChapterResponse UpscaleAttempt.failure(UpscaleFailureKind.SERVER)
 
                 lastErrorMessage = null
                 onProgress(ProgressStage.DOWNLOADING_TO_PHONE, 100)
@@ -1041,7 +1044,8 @@ class RemotePageUpscaler(
 
     private fun scopeForConfig(config: ReaderPreferences.RemoteAiConfig): Long? {
         val scopeId = workScope.get()
-        return scopeId.takeIf { config == readerPreferences.remoteAiConfig() && it == workScope.get() }
+        val conversion = downloadOutputFormat != null && config.targetWidth == 0
+        return scopeId.takeIf { (conversion || config == readerPreferences.remoteAiConfig()) && it == workScope.get() }
     }
 
     private fun acceptsTargetWidth(response: Response, targetWidth: Int): Boolean {

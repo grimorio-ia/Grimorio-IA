@@ -1,0 +1,309 @@
+package eu.kanade.tachiyomi.ui.converter
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import com.hippo.unifile.UniFile
+import dev.nooir.bridge.BookArchiveWriter
+import dev.nooir.bridge.ExportFormat
+import dev.nooir.bridge.ExtendedMetadata
+import dev.nooir.bridge.ReadingDirection
+import dev.nooir.mangabridge.preservedEpubPage
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
+import eu.kanade.tachiyomi.data.download.ai.AiOutput
+import eu.kanade.tachiyomi.data.download.ai.LocalAiScale
+import eu.kanade.tachiyomi.data.download.ai.copyToChecked
+import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.ui.export.safeExportTitle
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
+import eu.kanade.tachiyomi.ui.reader.upscale.RemotePageUpscaler
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import logcat.LogPriority
+import mihon.core.metro.AppCoroutineScope
+import okio.Buffer
+import tachiyomi.core.common.util.system.logcat
+import java.io.File
+import java.util.UUID
+
+internal enum class ConverterBackend { LOCAL, COMPANION }
+
+internal data class ConverterOptions(
+    val backend: ConverterBackend,
+    val localScale: LocalAiScale,
+    val format: ExportFormat,
+)
+
+internal data class ConverterFolder(val uri: Uri, val name: String)
+
+internal data class ConverterResult(val name: String, val output: String? = null, val issue: ConversionIssue? = null)
+
+internal data class ConverterProgress(
+    val file: String,
+    val index: Int,
+    val files: Int,
+    val page: Int = 0,
+    val pages: Int = 0,
+    val saving: Boolean = false,
+)
+
+internal data class ConverterState(
+    val inputs: List<ConverterInput> = emptyList(),
+    val folder: ConverterFolder? = null,
+    val loading: Boolean = false,
+    val folderIssue: ConversionIssue? = null,
+    val progress: ConverterProgress? = null,
+    val results: List<ConverterResult> = emptyList(),
+    val cancelling: Boolean = false,
+    val cancelled: Boolean = false,
+)
+
+@Inject
+@SingleIn(AppScope::class)
+class FileConverter(
+    private val app: Application,
+    private val readerPreferences: ReaderPreferences,
+    private val readerPageUpscaler: ReaderPageUpscaler,
+    private val networkHelper: NetworkHelper,
+    @AppCoroutineScope private val scope: CoroutineScope,
+) {
+    private val resolver = app.contentResolver
+    private val preferences = app.getSharedPreferences("file_converter", Application.MODE_PRIVATE)
+    private val mutableState = MutableStateFlow(ConverterState())
+    internal val state = mutableState.asStateFlow()
+    internal val supportsLocal: Boolean get() = readerPageUpscaler.isLocalGpuSupported()
+    private var conversion: Job? = null
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            val savedUri = preferences.getString("output_uri", null)?.let(Uri::parse)
+            val folder = savedUri?.takeIf(::hasFolderPermission)?.let(::describeFolder)
+            mutableState.update { if (it.folder == null && it.folderIssue == null) it.copy(folder = folder) else it }
+        }
+    }
+
+    internal fun add(uris: List<Uri>) {
+        if (uris.isEmpty() || state.value.progress != null || state.value.loading) return
+        mutableState.update { it.copy(loading = true, results = emptyList(), cancelled = false) }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val files = uris.distinct().map { uri ->
+                    runCatching { resolver.converterInput(uri) }.getOrElse {
+                        ConverterInput(uri, uri.lastPathSegment.orEmpty(), null)
+                    }
+                }
+                mutableState.update { current -> current.copy(inputs = (current.inputs + files).distinctBy { it.uri }) }
+            } finally {
+                mutableState.update { it.copy(loading = false) }
+            }
+        }
+    }
+
+    internal fun remove(uri: Uri) {
+        if (state.value.progress != null) return
+        mutableState.update {
+            it.copy(
+                inputs = it.inputs.filterNot { input ->
+                    input.uri == uri
+                },
+                results = emptyList(),
+                cancelled = false,
+            )
+        }
+    }
+
+    internal fun useFolder(uri: Uri) {
+        if (state.value.progress != null || state.value.loading) return
+        mutableState.update { it.copy(loading = true, folderIssue = null) }
+        scope.launch(Dispatchers.IO) {
+            try {
+                resolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+                val folder = describeFolder(uri)
+                preferences.edit().putString("output_uri", uri.toString()).apply()
+                mutableState.update { it.copy(folder = folder, folderIssue = null) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                mutableState.update { it.copy(folderIssue = ConversionIssue.FOLDER) }
+            } finally {
+                mutableState.update { it.copy(loading = false) }
+            }
+        }
+    }
+
+    internal fun start(options: ConverterOptions) {
+        val snapshot = state.value
+        val folder = snapshot.folder ?: return
+        val inputs = snapshot.inputs.filter { it.type != null }
+        val first = inputs.firstOrNull() ?: return
+        if (snapshot.loading || snapshot.progress != null ||
+            (options.backend == ConverterBackend.LOCAL && !supportsLocal)
+        ) {
+            return
+        }
+        mutableState.update {
+            it.copy(progress = ConverterProgress(first.name, 1, inputs.size), results = emptyList(), cancelled = false)
+        }
+        conversion = scope.launch(Dispatchers.IO) {
+            val remoteModel = readerPreferences.remoteAiModel.get()
+            val remote = mutableMapOf<AiOutput, RemotePageUpscaler>()
+            inputs.forEachIndexed { index, input ->
+                ensureActive()
+                mutableState.update { it.copy(progress = ConverterProgress(input.name, index + 1, inputs.size)) }
+                val result = convert(input, folder, options.format) { image, output, page, pages, destination ->
+                    mutableState.update {
+                        it.copy(progress = ConverterProgress(input.name, index + 1, inputs.size, page, pages))
+                    }
+                    val source = Buffer().write(image)
+                    if (options.backend == ConverterBackend.LOCAL) {
+                        readerPageUpscaler.upscaleForDownload(source, output, destination, options.localScale)
+                    } else {
+                        val client = remote.getOrPut(output) {
+                            RemotePageUpscaler(
+                                app,
+                                readerPreferences,
+                                networkHelper,
+                                downloadOutputFormat = output.extension,
+                            )
+                        }
+                        val config = ReaderPreferences.RemoteAiConfig(remoteModel, targetWidth = 0)
+                        val metadata = RemotePageUpscaler.PageRequestMetadata(input.name, null, page, pages)
+                        val result = suspendCancellableCoroutine { continuation ->
+                            continuation.invokeOnCancellation { client.cancelDownloadCall() }
+                            continuation.resumeWith(
+                                runCatching {
+                                    checkNotNull(client.upscaleSource(source, metadata, config = config)) {
+                                        client.consumeLastErrorMessage() ?: "Companion did not produce an image"
+                                    }
+                                },
+                            )
+                        }
+                        destination.writeBytes(result)
+                    }
+                    ensureActive()
+                    val info = MangaImageDecoding.readInfo(destination::inputStream)
+                    check(info?.mime == if (output == AiOutput.PNG) "image/png" else "image/jpeg")
+                    destination
+                }
+                mutableState.update { it.copy(results = it.results + result) }
+            }
+        }.apply {
+            invokeOnCompletion { failure ->
+                mutableState.update {
+                    it.copy(progress = null, cancelling = false, cancelled = failure is CancellationException)
+                }
+            }
+        }
+    }
+
+    internal fun cancel() {
+        if (state.value.progress == null) return
+        mutableState.update { it.copy(cancelling = true) }
+        conversion?.cancel()
+    }
+
+    private suspend fun convert(
+        input: ConverterInput,
+        folder: ConverterFolder,
+        format: ExportFormat,
+        upscale: suspend (ByteArray, AiOutput, Int, Int, File) -> File,
+    ): ConverterResult {
+        val job = currentCoroutineContext()
+        val work = File(app.cacheDir, "file-converter-${UUID.randomUUID()}")
+        val type = checkNotNull(input.type)
+        var writtenDocument: Uri? = null
+        val title = safeExportTitle(input.name.substringBeforeLast('.'))
+        try {
+            if (!hasFolderPermission(folder.uri)) throw ConversionException(ConversionIssue.FOLDER)
+            check(work.mkdir())
+            val source = File(work, "source")
+            val output = File(work, "converted.epub")
+            checkNotNull(resolver.openInputStream(input.uri)).use { data ->
+                source.outputStream().use { data.copyToChecked(it, job::ensureActive, MAX_CONVERTER_FILE_BYTES) }
+            }
+            if (type == ConverterInputType.EPUB) {
+                upscaleEpub(source, output, job::ensureActive) { archive, entry, imageFormat, page, pages ->
+                    val bytes = archive.getInputStream(entry).use { it.readConverterImage(job::ensureActive) }
+                    upscale(bytes, imageFormat, page, pages, File(work, "image.${imageFormat.extension}"))
+                }
+            } else {
+                val images = mutableListOf<File>()
+                forEachConverterPage(source, type, job::ensureActive) { bytes, page, pages ->
+                    images.add(upscale(bytes, AiOutput.JPEG, page, pages, File(work, "$page.jpg")))
+                }
+                check(images.isNotEmpty())
+                val pages = images.asSequence().map { image ->
+                    job.ensureActive()
+                    preservedEpubPage(title, image::inputStream, false, job::ensureActive).also { image.delete() }
+                }
+                output.outputStream().buffered().use { stream ->
+                    BookArchiveWriter.write(
+                        format,
+                        pages,
+                        stream,
+                        ExtendedMetadata(title, direction = ReadingDirection.LEFT_TO_RIGHT),
+                    )
+                }
+            }
+
+            job.ensureActive()
+            mutableState.update { it.copy(progress = it.progress?.copy(saving = true)) }
+            writtenDocument = createDestination(folder, title)
+            val stream =
+                resolver.openOutputStream(writtenDocument, "w") ?: throw ConversionException(ConversionIssue.FOLDER)
+            stream.use { data -> output.inputStream().use { it.copyToChecked(data, job::ensureActive) } }
+            val name = resolver.converterDocumentName(writtenDocument) ?: "$title - IA.epub"
+            writtenDocument = null
+            return ConverterResult(input.name, output = name)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "File conversion failed" }
+            val issue = (e as? ConversionException)?.issue ?: ConversionIssue.FAILED
+            return ConverterResult(input.name, issue = issue)
+        } finally {
+            writtenDocument?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }
+            work.deleteRecursively()
+        }
+    }
+
+    private fun createDestination(folder: ConverterFolder, title: String): Uri {
+        val target = UniFile.fromUri(app, folder.uri) ?: throw ConversionException(ConversionIssue.FOLDER)
+        val existing = target.listFiles().orEmpty().mapTo(HashSet()) { it.name.orEmpty().lowercase() }
+        val base = "$title - IA"
+        val name = generateSequence(1) { it + 1 }
+            .map { if (it == 1) "$base.epub" else "$base ($it).epub" }
+            .first { it.lowercase() !in existing }
+        val tree = DocumentsContract.buildDocumentUriUsingTree(
+            folder.uri,
+            DocumentsContract.getTreeDocumentId(folder.uri),
+        )
+        return DocumentsContract.createDocument(resolver, tree, ExportFormat.EPUB.mime, name)
+            ?: throw ConversionException(ConversionIssue.FOLDER)
+    }
+
+    private fun hasFolderPermission(uri: Uri): Boolean =
+        resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+
+    private fun describeFolder(uri: Uri): ConverterFolder {
+        val tree = DocumentsContract.getTreeDocumentId(uri)
+        val label = resolver.converterDocumentName(DocumentsContract.buildDocumentUriUsingTree(uri, tree))
+        return ConverterFolder(uri, label ?: tree.substringAfterLast(':').substringAfterLast('/'))
+    }
+}

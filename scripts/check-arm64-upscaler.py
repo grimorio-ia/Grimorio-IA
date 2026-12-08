@@ -11,7 +11,7 @@ NATIVE_FILES = {
     "libncnn.so": "87d150e735157b09aa20f26f5e57f72468c548e7ce98ce407ec50ee7e14a52dd",
 }
 NATIVE_DIR = Path("app/src/main/jniLibs/arm64-v8a")
-ASSET_MODELS = "assets/ai/ncnn/arm64/models-Real-ESRGANv3-anime"
+ASSET_MODELS = "assets/ai/ncnn/arm64"
 
 
 def main():
@@ -27,10 +27,12 @@ def main():
                 raise ValueError(f"{filename} does not match the backend shipped by the app")
             if not content.startswith(b"\x7fELF\x02\x01") or struct.unpack_from("<H", content, 18)[0] != 183:
                 raise ValueError(f"{filename} is not a little-endian ARM64 ELF")
-        for filename in ("x2.bin", "x2.param"):
-            if archive.getinfo(f"{ASSET_MODELS}/{filename}").file_size == 0:
-                raise ValueError(f"Missing contents of the 2× local model: {filename}")
-    print("ARM64 GPU backend and 2× model are packaged in the verified APK.")
+        for scale, directory in ((2, "models-Real-ESRGANv3-anime"), (4, "models-Real-ESRGAN-anime")):
+            for extension in ("bin", "param"):
+                filename = f"{ASSET_MODELS}/{directory}/x{scale}.{extension}"
+                if archive.getinfo(filename).file_size == 0:
+                    raise ValueError(f"Missing contents of the {scale}× local model: {filename}")
+    print("ARM64 GPU backend and 2× and 4× models are packaged in the verified APK.")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.pm.PackageManager
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.tachiyomi.data.download.ai.AiOutput
+import eu.kanade.tachiyomi.data.download.ai.LocalAiScale
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
@@ -106,8 +107,9 @@ class ReaderPageUpscaler(
         source: BufferedSource,
         output: AiOutput,
         destination: File,
+        scale: LocalAiScale = LocalAiScale.X2,
     ) = readerLocalGpuLock.withLock {
-        val saved = ncnnPageUpscaler.upscaleToFile(source, output, destination)
+        val saved = ncnnPageUpscaler.upscaleToFile(source, output, destination, scale)
         coroutineContext.ensureActive()
         check(saved) { ncnnPageUpscaler.consumeLastErrorMessage() ?: "Local GPU did not produce an image" }
     }
