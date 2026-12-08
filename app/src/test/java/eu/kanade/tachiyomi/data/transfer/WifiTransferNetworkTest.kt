@@ -1,11 +1,15 @@
 package eu.kanade.tachiyomi.data.transfer
 
 import android.net.LinkAddress
+import android.net.Network
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.net.InetAddress
+import java.net.Socket
+import java.net.SocketException
 
 class WifiTransferNetworkTest {
     private val wifi = WifiLink(
@@ -32,6 +36,23 @@ class WifiTransferNetworkTest {
         val discovered = ip("192.168.1.40")
         for (listener in listOf(null, "192.168.2.41", "invalid")) {
             assertEquals(discovered, wifi.peerEndpoints(listener, listOf(discovered), 8080).single().address)
+        }
+    }
+
+    @Test
+    fun `uses the system route with the selected local address when explicit binding is denied`() {
+        val selectedAddress = ip("127.0.0.1")
+        val network = mockk<Network> {
+            every { bindSocket(any<Socket>()) } throws SocketException("Operation not permitted")
+        }
+        val link = WifiLink(
+            network = network,
+            local = mockk<LinkAddress> { every { address } returns selectedAddress },
+        )
+
+        link.createTransferSocket().use {
+            assertTrue(it.isBound)
+            assertEquals(selectedAddress, it.localAddress)
         }
     }
 

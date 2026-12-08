@@ -666,7 +666,7 @@ private class TransferOperation : Closeable {
         for (peer in endpoints) {
             currentCoroutineContext().ensureActive()
             val raw = try {
-                link.network.socketFactory.createSocket()
+                link.createTransferSocket()
             } catch (error: IOException) {
                 throw TransferFailure(TransferIssue.PEER_UNREACHABLE, error)
             } catch (error: SecurityException) {

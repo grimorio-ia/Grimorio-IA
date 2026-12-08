@@ -1459,7 +1459,7 @@
     <string name="file_converter_protected">This file is protected. Choose an unprotected copy.</string>
     <string name="file_converter_failed">Could not convert this file. Check that it opens and try again.</string>
     <string name="wifi_transfer_peer_resolution_failed">Could not get the receiving address. Keep the receive screen open and refresh the device list.</string>
-    <string name="wifi_transfer_peer_unreachable">Could not open a direct connection. Some Wi-Fi networks block connections between devices. If it persists, try another Wi-Fi network.</string>
+    <string name="wifi_transfer_peer_unreachable">Could not connect to the receiving device. Refresh the device list and try again.</string>
     <string name="wifi_transfer_source_unavailable">Grimório IA could not read the file. Select it or share it again from the original app.</string>
     <string name="wifi_transfer_service_blocked">Android blocked the transfer from starting. Keep Grimório IA open and try again.</string>
     <string name="wifi_transfer_in_progress">Finish the current Wi-Fi transfer before sharing more files.</string>

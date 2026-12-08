@@ -14,10 +14,14 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import logcat.LogPriority
+import logcat.logcat
 import java.io.Closeable
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -192,6 +196,28 @@ internal class WifiTransferNetwork(private val context: Context) {
 
 internal class WifiLink(val network: Network, private val local: LinkAddress) {
     val address: InetAddress get() = local.address
+
+    fun createTransferSocket(): Socket {
+        val socket = Socket()
+        try {
+            network.bindSocket(socket)
+            return socket
+        } catch (error: Exception) {
+            socket.close()
+            if (error !is IOException && error !is SecurityException) throw error
+        }
+
+        // Use Android's routing policy when it refuses explicit Wi-Fi selection.
+        logcat(priority = LogPriority.INFO) { "Wi-Fi transfer using Android routing after explicit network binding failed" }
+        return Socket().apply {
+            try {
+                bind(InetSocketAddress(address, 0))
+            } catch (error: Exception) {
+                close()
+                throw error
+            }
+        }
+    }
 
     fun peerEndpoints(listenerIpv4: String?, addresses: List<InetAddress>, port: Int): List<InetSocketAddress> {
         if (port !in 1..65535) return emptyList()
