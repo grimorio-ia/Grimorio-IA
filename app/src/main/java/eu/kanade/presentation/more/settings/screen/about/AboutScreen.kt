@@ -1,6 +1,5 @@
 package eu.kanade.presentation.more.settings.screen.about
 
-import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -25,12 +24,15 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.more.LogoHeader
+import eu.kanade.presentation.more.settings.widget.ListPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.rememberIs24HourSystem
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.data.updater.AppUpdateChannel
 import eu.kanade.tachiyomi.data.updater.RELEASE_URL
+import eu.kanade.tachiyomi.data.updater.REPOSITORY_WEB
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.util.lang.toDateTimestampString
 import eu.kanade.tachiyomi.util.system.copyToClipboard
@@ -38,9 +40,8 @@ import eu.kanade.tachiyomi.util.system.isFossBuildType
 import eu.kanade.tachiyomi.util.system.isNightlyBuildType
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.updaterEnabled
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import logcat.LogPriority
@@ -55,12 +56,12 @@ import mihon.icons.simpleicons.SimpleIcons
 import mihon.icons.simpleicons.X
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LinkIcon
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Locale
@@ -76,6 +77,10 @@ object AboutScreen : Screen() {
         val handleBack = LocalBackPress.current
         val navigator = LocalNavigator.currentOrThrow
         var isCheckingUpdates by remember { mutableStateOf(false) }
+        val checker = remember { context.appGraph.updateChecker }
+        val channelPreference = remember { context.appGraph.basePreferences.appUpdateChannel }
+        val channel by channelPreference.collectAsState()
+
         val crashLogUtil = remember { context.appGraph.crashLogUtil }
         val is24HourSystem = rememberIs24HourSystem()
 
@@ -112,6 +117,20 @@ object AboutScreen : Screen() {
 
                 if (updaterEnabled) {
                     item {
+                        val channels = mapOf(
+                            AppUpdateChannel.Stable to stringResource(MR.strings.app_update_stable),
+                            AppUpdateChannel.Nightly to stringResource(MR.strings.app_update_nightly),
+                        )
+                        ListPreferenceWidget(
+                            value = channel,
+                            title = stringResource(MR.strings.app_update_channel),
+                            subtitle = channels[channel],
+                            icon = null,
+                            entries = channels,
+                            onValueChange = channelPreference::set,
+                        )
+                    }
+                    item {
                         TextPreferenceWidget(
                             title = stringResource(MR.strings.check_for_updates),
                             widget = {
@@ -124,24 +143,23 @@ object AboutScreen : Screen() {
                             },
                             onPreferenceClick = {
                                 if (!isCheckingUpdates) {
+                                    isCheckingUpdates = true
                                     scope.launch {
-                                        isCheckingUpdates = true
-
-                                        checkVersion(
-                                            context = context,
-                                            onAvailableUpdate = { result ->
-                                                val updateScreen = NewUpdateScreen(
-                                                    versionName = result.release.version,
-                                                    changelogInfo = result.release.info,
-                                                    releaseLink = result.release.releaseLink,
-                                                    downloadLink = result.release.downloadLink,
-                                                )
-                                                navigator.push(updateScreen)
-                                            },
-                                            onFinish = {
-                                                isCheckingUpdates = false
-                                            },
-                                        )
+                                        try {
+                                            val update = checker.checkForUpdate()
+                                            if (update != null) {
+                                                navigator.push(NewUpdateScreen(update))
+                                            } else {
+                                                context.toast(MR.strings.update_check_no_new_updates)
+                                            }
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            context.toast(MR.strings.app_update_check_failed)
+                                            logcat(LogPriority.ERROR, e)
+                                        } finally {
+                                            isCheckingUpdates = false
+                                        }
                                     }
                                 }
                             },
@@ -207,41 +225,10 @@ object AboutScreen : Screen() {
                         LinkIcon(
                             label = "GitHub",
                             icon = SimpleIcons.Github,
-                            url = "https://github.com/mihonapp",
+                            url = REPOSITORY_WEB,
                         )
                     }
                 }
-            }
-        }
-    }
-
-    /**
-     * Checks version and shows a user prompt if an update is available.
-     */
-    private suspend fun checkVersion(
-        context: Context,
-        onAvailableUpdate: (GetApplicationRelease.Result.NewUpdate) -> Unit,
-        onFinish: () -> Unit,
-    ) {
-        val updateChecker = context.appGraph.updateChecker
-        withContext(Dispatchers.Main) {
-            try {
-                when (val result = updateChecker.checkForUpdate(forceCheck = true)) {
-                    is GetApplicationRelease.Result.NewUpdate -> {
-                        onAvailableUpdate(result)
-                    }
-                    is GetApplicationRelease.Result.NoNewUpdate -> {
-                        context.toast(MR.strings.update_check_no_new_updates)
-                    }
-                    is GetApplicationRelease.Result.OsTooOld -> {
-                        context.toast(MR.strings.update_check_eol)
-                    }
-                }
-            } catch (e: Exception) {
-                context.toast(e.message)
-                logcat(LogPriority.ERROR, e)
-            } finally {
-                onFinish()
             }
         }
     }
@@ -265,6 +252,11 @@ object AboutScreen : Screen() {
                         "$it (${BuildConfig.COMMIT_SHA})"
                     }
                 }
+            }
+
+            BuildConfig.APP_RELEASE_CHANNEL == "Nightly" -> {
+                val version = "Nightly ${BuildConfig.VERSION_NAME}"
+                if (withBuildDate) "$version (${getFormattedBuildTime()})" else version
             }
             else -> {
                 val channel = if (isFossBuildType) "FOSS" else "Stable"

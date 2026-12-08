@@ -5,9 +5,12 @@ import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.data.updater.AppUpdateChannel
 import eu.kanade.tachiyomi.util.system.GLUtil
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.preference.getEnum
 import tachiyomi.i18n.MR
 
 @Inject
@@ -55,5 +58,10 @@ class BasePreferences(
     val skippedAppUpdate: Preference<String> = preferenceStore.getString(
         Preference.appStateKey("skipped_app_update"),
         "",
+    )
+
+    val appUpdateChannel = preferenceStore.getEnum(
+        "grimorio_update_channel",
+        if (BuildConfig.APP_RELEASE_CHANNEL == "Nightly") AppUpdateChannel.Nightly else AppUpdateChannel.Stable,
     )
 }

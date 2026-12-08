@@ -37,6 +37,10 @@ fun googleDriveConfig(key: String): String = (googleDriveOAuth[key] as? String).
     require(it.matches(Regex("[A-Za-z0-9._-]*"))) { "Invalid Google Drive OAuth configuration: $key" }
 }
 
+val grimorioReleaseChannel = providers.gradleProperty("grimorioReleaseChannel").orElse("Stable").get().also {
+    require(it in setOf("Stable", "Nightly")) { "Invalid Grimório IA release channel" }
+}
+
 android {
     namespace = "eu.kanade.tachiyomi"
 
@@ -47,8 +51,9 @@ android {
         buildConfigField("String", "GOOGLE_DRIVE_PROJECT_ID", "\"${googleDriveConfig("projectId")}\"")
         buildConfigField("String", "GOOGLE_DRIVE_ANDROID_CLIENT_ID", "\"${googleDriveConfig("androidClientId")}\"")
 
-        versionCode = 49
-        versionName = "1.0.4"
+        versionCode = providers.gradleProperty("grimorioReleaseCode").orNull?.toInt() ?: 50
+        versionName = providers.gradleProperty("grimorioVersionName").orElse("1.0.5").get()
+        buildConfigField("String", "APP_RELEASE_CHANNEL", "\"$grimorioReleaseChannel\"")
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")

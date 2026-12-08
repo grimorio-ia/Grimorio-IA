@@ -9,13 +9,11 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.more.NewUpdateScreen
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.updater.AppUpdate
 import eu.kanade.tachiyomi.util.system.openInBrowser
 
 class NewUpdateScreen(
-    private val versionName: String,
-    private val changelogInfo: String,
-    private val releaseLink: String,
-    private val downloadLink: String,
+    private val update: AppUpdate,
 ) : Screen() {
 
     @Composable
@@ -24,27 +22,27 @@ class NewUpdateScreen(
         val context = LocalContext.current
         val viewModel =
             assistedMetroViewModel<NewUpdateScreenModel, NewUpdateScreenModel.Factory> {
-                create(changelogInfo = changelogInfo, downloadLink = downloadLink)
+                create(update)
             }
 
         val state by viewModel.state.collectAsState()
 
         NewUpdateScreen(
-            versionName = versionName,
+            versionName = update.tag,
             stage = state.stage,
             downloadProgress = { state.downloadProgress },
             changelogInfo = state.changelogInfo,
-            onOpenInBrowser = { context.openInBrowser(releaseLink) },
+            onOpenInBrowser = { context.openInBrowser(update.releaseLink) },
             onAcceptUpdate = {
                 when (state.stage) {
                     NewUpdateScreenModel.Stage.Available, NewUpdateScreenModel.Stage.Failed -> viewModel.startDownload()
-                    NewUpdateScreenModel.Stage.Downloaded -> viewModel.installUpdate()
+                    NewUpdateScreenModel.Stage.Downloaded -> viewModel.installUpdate(context)
                     else -> Unit
                 }
             },
             onRejectUpdate = navigator::pop,
             onSkipUpdate = {
-                viewModel.skipUpdate(versionName)
+                viewModel.skipUpdate(update.tag)
                 navigator.pop()
             },
         )

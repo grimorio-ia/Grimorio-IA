@@ -13,47 +13,42 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.tachiyomi.data.updater.AppUpdate
+import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.ProgressListener
-import eu.kanade.tachiyomi.network.awaitSuccess
-import eu.kanade.tachiyomi.network.newCachelessCallWithProgress
 import eu.kanade.tachiyomi.util.storage.getUriCompat
-import eu.kanade.tachiyomi.util.storage.saveTo
+import eu.kanade.tachiyomi.util.system.launchRequestPackageInstallsPermission
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
 
 @AssistedInject
 class NewUpdateScreenModel(
-    @Assisted changelogInfo: String,
-    @Assisted private val downloadLink: String,
+    @Assisted private val update: AppUpdate,
     private val context: Context,
-    private val network: NetworkHelper,
+    private val updateChecker: AppUpdateChecker,
     private val preferences: BasePreferences,
 ) : ViewModel() {
 
     val state: StateFlow<NewUpdateScreenModel.State>
-        field = MutableStateFlow<NewUpdateScreenModel.State>(State(changelogInfo = changelogInfo))
+        field = MutableStateFlow<NewUpdateScreenModel.State>(State(changelogInfo = update.info))
 
     @AssistedFactory
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)
     interface Factory : ManualViewModelAssistedFactory {
-        fun create(changelogInfo: String, downloadLink: String): NewUpdateScreenModel
+        fun create(update: AppUpdate): NewUpdateScreenModel
     }
 
     private val apkFile: File
-        get() = File(context.externalCacheDir, "update.apk")
+        get() = File(context.cacheDir, "grimorio-update-${update.versionCode}.apk")
 
     private var downloadJob: Job? = null
 
@@ -63,7 +58,7 @@ class NewUpdateScreenModel(
         downloadJob = viewModelScope.launch {
             state.update { it.copy(downloadProgress = 0, stage = Stage.Downloading) }
             try {
-                withContext(Dispatchers.IO) { downloadApk() }
+                downloadApk()
                 state.update { it.copy(downloadProgress = 100, stage = Stage.Downloaded) }
             } catch (e: CancellationException) {
                 throw e
@@ -84,7 +79,7 @@ class NewUpdateScreenModel(
             var lastTick = 0L
 
             override fun update(bytesRead: Long, contentLength: Long, done: Boolean) {
-                val progress = (100 * (bytesRead.toFloat() / contentLength)).toInt()
+                val progress = (100 * bytesRead.toDouble() / update.size).toInt().coerceIn(0, 99)
                 val currentTime = System.currentTimeMillis()
                 if (progress > savedProgress && currentTime - 200 > lastTick) {
                     savedProgress = progress
@@ -94,8 +89,7 @@ class NewUpdateScreenModel(
             }
         }
 
-        val response = network.client.newCachelessCallWithProgress(GET(downloadLink), progressListener).awaitSuccess()
-        response.body.source().saveTo(apkFile)
+        updateChecker.download(update, apkFile, progressListener)
     }
 
     fun skipUpdate(versionName: String) {
@@ -103,7 +97,11 @@ class NewUpdateScreenModel(
         preferences.skippedAppUpdate.set(versionName)
     }
 
-    fun installUpdate() {
+    fun installUpdate(activityContext: Context) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            activityContext.launchRequestPackageInstallsPermission()
+            return
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(apkFile.getUriCompat(context), ExtensionInstaller.APK_MIME)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION

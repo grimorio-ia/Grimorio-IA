@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing draft release tag (vX.Y.Z)
+        description: Existing stable draft (vX.Y.Z), or nightly to publish a test build
         required: true
         type: string
 
@@ -14,6 +14,10 @@ permissions:
 defaults:
   run:
     shell: bash
+
+concurrency:
+  group: grimorio-android-release
+  cancel-in-progress: false
 
 jobs:
   checks:
@@ -29,9 +33,11 @@ jobs:
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Run Android checks
+        timeout-minutes: 16
         run: |
           python3 scripts/check-history-sync-sql.py
-          ./gradlew testDebugUnitTest spotlessCheck verifySqlDelightMigration --info
+          ./gradlew testDebugUnitTest spotlessCheck verifySqlDelightMigration --info \
+            -Dorg.gradle.internal.http.connectionTimeout=20000 -Dorg.gradle.internal.http.socketTimeout=30000
       - name: Count Android tests
         run: |
           python3 - <<'PY'
@@ -59,14 +65,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify the draft release
+      - name: Resolve the release channel and version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,tagName,targetCommitish |
-            jq -e --arg sha "$GITHUB_SHA" --arg tag "$RELEASE_TAG" \
-              '.isDraft and .targetCommitish == $sha and .tagName == $tag'
+          if [[ "$RELEASE_TAG" == nightly ]]; then
+            RELEASE_TAG="nightly-$GITHUB_RUN_NUMBER"
+            channel=Nightly
+          else
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            channel=Stable
+            gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,targetCommitish |
+              jq -e --arg sha "$GITHUB_SHA" --arg tag "$RELEASE_TAG" \
+                '.isDraft and (.isPrerelease | not) and .targetCommitish == $sha and .tagName == $tag'
+          fi
+          {
+            printf 'RESOLVED_RELEASE_TAG=%s\n' "$RELEASE_TAG"
+            printf 'RELEASE_CHANNEL=%s\n' "$channel"
+            printf 'APP_VERSION_CODE=%s\n' "$((10000 + GITHUB_RUN_NUMBER))"
+            printf 'APP_VERSION_NAME=%s\n' "${RELEASE_TAG#v}"
+          } >> "$GITHUB_ENV"
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           java-version-file: .github/.java-version
@@ -102,7 +120,9 @@ jobs:
           keyPassword: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE_PASSWORD }}
         run: >-
           ./gradlew :app:assembleRelease --no-daemon --no-isolated-projects --no-configuration-cache
-          --info --stacktrace -PgrimorioArm64Only
+          --info --stacktrace -PgrimorioArm64Only -Penable-updater=true
+          -PgrimorioReleaseCode="$APP_VERSION_CODE" -PgrimorioReleaseChannel="$RELEASE_CHANNEL"
+          -PgrimorioVersionName="$APP_VERSION_NAME"
       - name: Verify the signed package
         run: |
           apk="app/build/outputs/apk/release/app-arm64-v8a-release.apk"
@@ -113,17 +133,42 @@ jobs:
           grep -F 'certificate SHA-256 digest: 8638a5b26be147b1fbe160e176b267205d01036c1c871d3d6f25e0be789803ec' signature.txt
           "$build_tools/aapt" dump badging "$apk" > badging.txt
           grep -F "native-code: 'arm64-v8a'" badging.txt
-          grep -F "versionName='${RELEASE_TAG#v}'" badging.txt
+          grep -F "package: name='app.mihon.remote' versionCode='$APP_VERSION_CODE' versionName='$APP_VERSION_NAME'" badging.txt
           if grep -q '^application-debuggable' badging.txt; then exit 1; fi
           mkdir -p build/release
-          mv "$apk" "build/release/Grimorio-IA-${RELEASE_TAG#v}-arm64.apk"
+          mv "$apk" "build/release/Grimorio-IA-$APP_VERSION_NAME-arm64.apk"
           ( cd build/release && sha256sum -- *.apk > SHA256SUMS.txt )
       - name: Attach verified APK to the draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,tagName,targetCommitish |
-            jq -e --arg sha "$GITHUB_SHA" --arg tag "$RELEASE_TAG" \
+          if [[ "$RELEASE_CHANNEL" == Nightly ]] && ! gh release view "$RESOLVED_RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RESOLVED_RELEASE_TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --draft --prerelease --latest=false --title "Grimório IA Nightly $GITHUB_RUN_NUMBER" --generate-notes
+          fi
+          gh release view "$RESOLVED_RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,tagName,targetCommitish |
+            jq -e --arg sha "$GITHUB_SHA" --arg tag "$RESOLVED_RELEASE_TAG" \
               '.isDraft and .targetCommitish == $sha and .tagName == $tag'
-          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" build/release/*.apk build/release/SHA256SUMS.txt
+          gh release upload "$RESOLVED_RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
+            "build/release/Grimorio-IA-$APP_VERSION_NAME-arm64.apk#android-version-code:$APP_VERSION_CODE" \
+            build/release/SHA256SUMS.txt --clobber
           cat build/release/SHA256SUMS.txt
+
+  publish-nightly:
+    name: Publish validated Nightly
+    needs: [checks, apk]
+    if: inputs.release_tag == 'nightly'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Publish Nightly
+        run: |
+          tag="nightly-$GITHUB_RUN_NUMBER"
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,targetCommitish,assets |
+            jq -e --arg sha "$GITHUB_SHA" --arg tag "$tag" --arg label "android-version-code:$((10000 + GITHUB_RUN_NUMBER))" \
+              '.isDraft and .isPrerelease and .tagName == $tag and .targetCommitish == $sha and
+               any(.assets[]; .name == ("Grimorio-IA-" + $tag + "-arm64.apk") and .label == $label)'
+          gh release edit "$tag" -R "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

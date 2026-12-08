@@ -123,7 +123,6 @@ import mihon.icons.materialsymbols.roundedfilled.VolunteerActivism
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
-import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
@@ -367,9 +366,10 @@ class MainActivity : BaseActivity() {
     private fun CheckForUpdates() {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
+        val channel by preferences.appUpdateChannel.collectAsState()
 
         // App updates
-        LaunchedEffect(Unit) {
+        LaunchedEffect(channel) {
             if (!updaterEnabled) return@LaunchedEffect
             var lastCheck: Long? = null
             // The app can stay open for days now, so a cold start alone rarely checks.
@@ -381,19 +381,14 @@ class MainActivity : BaseActivity() {
                     }
                     lastCheck = SystemClock.elapsedRealtime()
                     try {
-                        val result = context.appGraph.updateChecker.checkForUpdate()
+                        val checker = context.appGraph.updateChecker
+                        val update = checker.checkForUpdate()
                         if (
-                            result is GetApplicationRelease.Result.NewUpdate &&
-                            result.release.version != preferences.skippedAppUpdate.get() &&
+                            update != null &&
+                            update.tag != preferences.skippedAppUpdate.get() &&
                             navigator.items.none { it is NewUpdateScreen }
                         ) {
-                            val updateScreen = NewUpdateScreen(
-                                versionName = result.release.version,
-                                changelogInfo = result.release.info,
-                                releaseLink = result.release.releaseLink,
-                                downloadLink = result.release.downloadLink,
-                            )
-                            navigator.push(updateScreen)
+                            navigator.push(NewUpdateScreen(update))
                         }
                     } catch (e: CancellationException) {
                         throw e

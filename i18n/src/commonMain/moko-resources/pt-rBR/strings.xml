@@ -350,6 +350,10 @@
     <string name="restoring_backup_error">Falha ao restaurar o backup</string>
     <string name="last_used_source">Última utilizada</string>
     <string name="check_for_updates">Procurar por atualizações</string>
+    <string name="app_update_channel">Canal de atualização</string>
+    <string name="app_update_stable">Estável</string>
+    <string name="app_update_nightly">Nightly (testes)</string>
+    <string name="app_update_check_failed">Não foi possível buscar atualizações. Confira a conexão e tente novamente.</string>
     <string name="local_source_help_guide">Guia sobre a fonte local</string>
     <string name="restore_duration">%1$02d min e %2$02d seg</string>
     <string name="downloaded_only_summary">Filtra todos os itens em sua biblioteca</string>

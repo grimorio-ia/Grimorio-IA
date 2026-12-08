@@ -679,6 +679,10 @@
     <string name="licenses">Open source licenses</string>
     <string name="privacy_policy">Privacy policy</string>
     <string name="check_for_updates">Check for updates</string>
+    <string name="app_update_channel">Update channel</string>
+    <string name="app_update_stable">Stable</string>
+    <string name="app_update_nightly">Nightly (testing)</string>
+    <string name="app_update_check_failed">Unable to check for updates. Check your connection and try again.</string>
 
     <!-- ACRA -->
     <string name="pref_enable_acra">Send crash reports</string>
