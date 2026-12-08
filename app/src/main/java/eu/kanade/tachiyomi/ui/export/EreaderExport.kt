@@ -354,7 +354,7 @@ internal suspend fun previewEreaderExport(
         val uri = chapter.files.first()
         if (epubImageMode == EpubImageMode.PRESERVE) {
             require(format.isEpub())
-            return@withContext reader.previewPreservedPage(uri)
+            return@withContext reader.previewPreservedPage(uri, options.cropWhiteMargins)
         }
         val profile = NooirDeviceProfiles.forId(requireNotNull(profileId))
         val page = reader.previewFirstPage(
@@ -413,7 +413,10 @@ internal suspend fun createEreaderExport(
     val renderOptions = if (format.isEpub()) options else options.copy(sharpeningLevel = SharpeningLevel.OFF)
     val depth = if (format == ExportFormat.XTC) 1 else 2
     val direction = if (options.rightToLeft) ReadingDirection.RIGHT_TO_LEFT else ReadingDirection.LEFT_TO_RIGHT
-    val metadata = book.metadata.copy(direction = direction)
+    val metadata = book.metadata.copy(
+        direction = direction,
+        epubLandscape = preserve && options.orientation == "LANDSCAPE",
+    )
     val chapterEntries = mutableListOf<BookChapter>()
     var pageCount = 0
     try {
@@ -455,7 +458,11 @@ internal suspend fun createEreaderExport(
                         ensureActive()
                         onChapter(index + 1, book.chapters.size)
                         if (preserve) {
-                            for (page in reader.preservedPages(chapter.files, chapter.title)) {
+                            for (page in reader.preservedPages(
+                                chapter.files,
+                                chapter.title,
+                                options.cropWhiteMargins,
+                            )) {
                                 pageCount++
                                 yield(page)
                             }

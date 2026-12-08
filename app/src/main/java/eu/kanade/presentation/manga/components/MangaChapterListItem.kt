@@ -210,7 +210,6 @@ fun MangaChapterListItem(
                                 MR.strings.reader_export_ai to ChapterDownloadAction.EXPORT_AI,
                                 MR.strings.ai_share_cbz to ChapterDownloadAction.SHARE_AI,
                                 MR.strings.reader_export_save_cbz to ChapterDownloadAction.SAVE_AI,
-                                MR.strings.reader_bubble_prepare_offline to ChapterDownloadAction.PREPARE_AI_BUBBLES,
                                 MR.strings.ai_delete_enhanced to ChapterDownloadAction.DELETE_AI,
                             ).forEach { (label, action) ->
                                 DropdownMenuItem(

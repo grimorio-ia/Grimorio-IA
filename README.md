@@ -11,7 +11,7 @@ O Grimório IA nasceu do Mihon e acrescenta ferramentas para quem lê no celular
 
 - **Biblioteca e leitura offline.** Organize suas séries em categorias, escolha a direção de leitura e abra arquivos locais ou capítulos já baixados.
 - **Ampliação por IA.** Aprimore a imagem enquanto lê com a GPU do celular ou do computador. Também dá para salvar capítulos aprimorados em CBZ, com páginas em JPG ou PNG, e guardar os originais.
-- **Zoom dos Balões.** Amplie o diálogo na própria página, toque à direita para avançar e à esquerda para voltar. O recorte por IA está em beta. Em capítulos baixados, é possível preparar o zoom antes para ler offline.
+- **Zoom dos Balões.** Amplie o diálogo na própria página, toque à direita para avançar e à esquerda para voltar. O recorte por IA está em beta.
 - **Exportação para e-readers.** Exporte capítulos originais ou aprimorados mantendo a resolução das páginas ou ajustando-as para aparelhos Bigme, BOOX, Kobo, Kindle, PocketBook e XTEink. A exportação oferece níveis opcionais de nitidez.
 - **Envio por Wi-Fi.** Envie capítulos, PDFs, fotos e outros arquivos entre aparelhos na mesma rede. Quem recebe pode escolher uma pasta ou importar os capítulos para a fonte local do app.
 

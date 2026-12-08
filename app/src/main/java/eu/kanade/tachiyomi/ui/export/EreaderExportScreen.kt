@@ -98,13 +98,13 @@ internal class EreaderExportScreen(
         var profileId by remember { mutableStateOf(prefs.getString("profile", null)) }
         var format by remember { mutableStateOf(ExportFormat.AUTO) }
         var preservedFormat by rememberSaveable { mutableStateOf(ExportFormat.EPUB) }
-        var epubImageMode by rememberSaveable { mutableStateOf(EpubImageMode.OPTIMIZE) }
+        var epubImageMode by rememberSaveable { mutableStateOf(EpubImageMode.PRESERVE) }
         var keepColor by remember { mutableStateOf(true) }
-        var crop by remember { mutableStateOf(false) }
+        var crop by rememberSaveable { mutableStateOf(false) }
         var split by remember { mutableStateOf(false) }
         var webtoon by remember { mutableStateOf(false) }
         var rtl by rememberSaveable { mutableStateOf(false) }
-        var landscape by remember { mutableStateOf(false) }
+        var landscape by rememberSaveable { mutableStateOf(false) }
         var panelMode by remember { mutableStateOf("OFF") }
         var includeFullPage by remember { mutableStateOf(false) }
         var dither by remember { mutableStateOf(false) }
@@ -640,6 +640,16 @@ internal class EreaderExportScreen(
                 }
                 item {
                     if (preserveEpub) {
+                        ExportToggle(stringResource(MR.strings.reader_export_crop), crop, job == null) { crop = it }
+                        ExportToggle(stringResource(MR.strings.reader_export_landscape), landscape, job == null) {
+                            landscape = it
+                        }
+                        if (landscape) {
+                            Text(
+                                stringResource(MR.strings.reader_export_epub_landscape_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         ExportToggle(stringResource(MR.strings.reader_export_rtl), rtl, job == null) { rtl = it }
                         return@item
                     }
