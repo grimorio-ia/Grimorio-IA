@@ -1130,6 +1130,12 @@
     <string name="reader_export_panels">Quadro por quadro</string>
     <string name="reader_export_full_page">Páginas inteiras</string>
     <string name="reader_export_insert_full">Incluir página inteira antes dos cortes</string>
+    <string name="reader_export_file_layout">Organização dos arquivos</string>
+    <string name="reader_export_single_file">Arquivo único</string>
+    <string name="reader_export_file_per_chapter">Um arquivo por capítulo</string>
+    <string name="reader_export_file_per_chapter_hint">Cada capítulo é salvo e verificado em uma pasta com o nome da obra.</string>
+    <string name="reader_export_choose_folder_and_export">Escolher pasta e exportar</string>
+    <string name="reader_export_chapters_verified">%1$d de %2$d capítulos verificados</string>
     <string name="reader_export_progress">Capítulo %1$d de %2$d</string>
     <string name="reader_export_create">Gerar arquivo</string>
     <string name="reader_export_device">Selecionar modelo</string>

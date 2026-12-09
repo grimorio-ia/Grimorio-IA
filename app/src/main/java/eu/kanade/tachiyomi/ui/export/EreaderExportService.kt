@@ -125,6 +125,8 @@ class EreaderExportService : Service() {
                 stringResource(MR.strings.reader_export_save_copying, progress.completed)
             progress?.phase == BackgroundExportPhase.VERIFYING ->
                 stringResource(MR.strings.reader_export_save_verifying, progress.completed)
+            progress?.phase == BackgroundExportPhase.EXPORTING_CHAPTERS ->
+                stringResource(MR.strings.reader_export_chapters_verified, progress.completed, progress.total)
             progress != null -> stringResource(MR.strings.reader_export_progress, progress.completed, progress.total)
             else -> null
         }
@@ -158,6 +160,11 @@ class EreaderExportService : Service() {
         return notification(state.session, if (ready) ACTION_SAVE else ACTION_OPEN)
             .setContentTitle(state.outcome?.let { stringResource(it.message) })
             .setContentText(state.filename)
+            .setSubText(
+                state.verifiedChapters?.let {
+                    stringResource(MR.strings.reader_export_chapters_verified, it.completed, it.total)
+                },
+            )
             .setAutoCancel(true)
             .apply {
                 if (ready) {

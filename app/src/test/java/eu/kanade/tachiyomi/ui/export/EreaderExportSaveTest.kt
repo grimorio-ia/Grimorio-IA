@@ -157,6 +157,36 @@ class EreaderExportSaveTest {
     }
 
     @Test
+    fun `failure verifying a new chapter leaves earlier verified chapters intact`() {
+        val source = fixture()
+        val first = File(directory, "01 - First.epub").apply { check(createNewFile()) }
+        val second = File(directory, "02 - Second.epub").apply { check(createNewFile()) }
+        save(source, first)
+        var wrote = false
+
+        assertThrows(IOException::class.java) {
+            saveVerifiedExport(
+                source = source,
+                openDestination = {
+                    assertTrue(wrote)
+                    throw IOException("Could not reopen chapter")
+                },
+                writeDestination = {
+                    wrote = true
+                    second.outputStream()
+                },
+                removeDestination = second::delete,
+                checkActive = {},
+                onProgress = {},
+                destinationIsNew = true,
+            )
+        }
+
+        assertFalse(second.exists())
+        assertArrayEquals(source.readBytes(), first.readBytes())
+    }
+
+    @Test
     fun `reports when the provider leaves an incomplete file`() {
         val source = fixture()
         val destination = destination()

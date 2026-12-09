@@ -155,6 +155,7 @@ internal suspend fun savePreparedExport(
     context: Context,
     file: File,
     destination: Uri,
+    destinationIsNew: Boolean = false,
     onProgress: (ExportSaveProgress) -> Unit,
 ) {
     val caller = currentCoroutineContext()
@@ -169,7 +170,54 @@ internal suspend fun savePreparedExport(
                 removeDestination = { DocumentsContract.deleteDocument(resolver, destination) },
                 checkActive = caller::ensureActive,
                 onProgress = onProgress,
+                destinationIsNew = destinationIsNew,
             )
+        }
+    }
+}
+
+internal suspend fun exportSeriesByChapter(
+    context: Context,
+    book: ExportBook,
+    profileId: String?,
+    format: ExportFormat,
+    options: MangaConversionOptions,
+    mode: EpubImageMode,
+    destination: Uri,
+    onFolder: (String) -> Unit,
+    onVerifiedChapter: (Int, Boolean) -> Unit,
+) = withContext(Dispatchers.IO) {
+    check(book.chapters.isNotEmpty())
+    val parent = DocumentsContract.buildDocumentUriUsingTree(destination, DocumentsContract.getTreeDocumentId(destination))
+    val resolver = context.contentResolver
+    var seriesFolder: Uri? = null
+    book.chapters.forEachIndexed { index, chapter ->
+        ensureActive()
+        val chapterBook = book.copy(
+            metadata = book.metadata.copy(title = "${book.metadata.title} — ${chapter.title}"),
+            chapters = listOf(chapter),
+            missing = emptyList(),
+        )
+        val prepared = createEreaderExport(context, chapterBook, profileId, format, options, mode) { _, _ -> }
+        try {
+            ensureActive()
+            val folder = seriesFolder ?: run {
+                val name = safeExportTitle(book.metadata.title).take(75)
+                val created = checkNotNull(
+                    DocumentsContract.createDocument(resolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, name),
+                )
+                seriesFolder = created
+                onFolder(runCatching { displayName(context, created) }.getOrDefault(name))
+                created
+            }
+            val digits = maxOf(2, book.chapters.size.toString().length)
+            val number = (index + 1).toString().padStart(digits, '0')
+            val name = "$number - ${safeExportTitle(chapter.title).take(75)}.${format.extension}"
+            val target = checkNotNull(DocumentsContract.createDocument(resolver, folder, format.mime, name))
+            savePreparedExport(context, prepared.file, target, destinationIsNew = true) {}
+            onVerifiedChapter(index + 1, prepared.skippedMarginCrop)
+        } finally {
+            prepared.file.parentFile?.deleteRecursively()
         }
     }
 }

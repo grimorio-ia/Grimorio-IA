@@ -1301,6 +1301,12 @@
     <string name="reader_export_panels">Panel by panel</string>
     <string name="reader_export_full_page">Whole pages</string>
     <string name="reader_export_insert_full">Include whole page before cuts</string>
+    <string name="reader_export_file_layout">File layout</string>
+    <string name="reader_export_single_file">Single file</string>
+    <string name="reader_export_file_per_chapter">One file per chapter</string>
+    <string name="reader_export_file_per_chapter_hint">Each chapter is saved and verified in a folder named after the series.</string>
+    <string name="reader_export_choose_folder_and_export">Choose folder and export</string>
+    <string name="reader_export_chapters_verified">%1$d of %2$d chapters verified</string>
     <string name="reader_export_progress">Chapter %1$d of %2$d</string>
     <string name="reader_export_create">Generate file</string>
     <string name="reader_export_device">Select model</string>

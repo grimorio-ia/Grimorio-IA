@@ -31,6 +31,8 @@ internal fun BackgroundExportPanel(
                     stringResource(MR.strings.reader_export_save_copying, progress.completed)
                 progress.phase == BackgroundExportPhase.VERIFYING ->
                     stringResource(MR.strings.reader_export_save_verifying, progress.completed)
+                progress.phase == BackgroundExportPhase.EXPORTING_CHAPTERS ->
+                    stringResource(MR.strings.reader_export_chapters_verified, progress.completed, progress.total)
                 else -> stringResource(MR.strings.reader_export_progress, progress.completed, progress.total)
             }
             Text(status)
@@ -55,6 +57,11 @@ internal fun BackgroundExportPanel(
             }
         } else {
             work.outcome?.let { Text(stringResource(it.message)) }
+            work.verifiedChapters?.let { verified ->
+                work.filename?.let { Text(it) }
+                Text(stringResource(MR.strings.reader_export_chapters_verified, verified.completed, verified.total))
+                if (work.skippedChapterMarginCrop) Text(stringResource(MR.strings.reader_export_crop_skipped))
+            }
             work.prepared?.let { prepared ->
                 Text(prepared.result.file.name)
                 if (prepared.result.skippedMarginCrop) Text(stringResource(MR.strings.reader_export_crop_skipped))

@@ -25,9 +25,12 @@ internal fun saveVerifiedExport(
     removeDestination: () -> Boolean,
     checkActive: () -> Unit,
     onProgress: (ExportSaveProgress) -> Unit,
+    destinationIsNew: Boolean = false,
 ) {
     // The system picker can also return a file the user selected for replacement.
-    openDestination().use { if (it.read() != -1) throw ExportDestinationOccupied() }
+    if (!destinationIsNew) {
+        openDestination().use { if (it.read() != -1) throw ExportDestinationOccupied() }
+    }
     try {
         checkActive()
         val expectedSize = source.length()

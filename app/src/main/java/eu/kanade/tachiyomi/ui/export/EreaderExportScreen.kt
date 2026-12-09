@@ -101,24 +101,24 @@ internal class EreaderExportScreen(
         val aiTasks by graph.aiDownloadQueue.tasks.collectAsState()
         val aiProgress by graph.aiDownloadQueue.progress.collectAsState()
         val prefs = remember { context.getSharedPreferences("ereader_export", 0) }
-        var edition by remember { mutableStateOf(initialSource) }
-        var imported by remember { mutableStateOf(emptyList<Uri>()) }
+        var edition by rememberSaveable { mutableStateOf(initialSource) }
+        var imported by rememberSaveable { mutableStateOf(arrayListOf<Uri>()) }
         var book by remember { mutableStateOf<ExportBook?>(null) }
-        var profileId by remember { mutableStateOf(prefs.getString("profile", null)) }
-        var format by remember { mutableStateOf(ExportFormat.AUTO) }
+        var profileId by rememberSaveable { mutableStateOf(prefs.getString("profile", null)) }
+        var format by rememberSaveable { mutableStateOf(ExportFormat.AUTO) }
         var preservedFormat by rememberSaveable { mutableStateOf(ExportFormat.EPUB) }
         var epubImageMode by rememberSaveable { mutableStateOf(EpubImageMode.PRESERVE) }
-        var keepColor by remember { mutableStateOf(true) }
+        var keepColor by rememberSaveable { mutableStateOf(true) }
         var crop by rememberSaveable { mutableStateOf(false) }
-        var split by remember { mutableStateOf(false) }
-        var webtoon by remember { mutableStateOf(false) }
+        var split by rememberSaveable { mutableStateOf(false) }
+        var webtoon by rememberSaveable { mutableStateOf(false) }
         var rtl by rememberSaveable { mutableStateOf(false) }
         var landscape by rememberSaveable { mutableStateOf(false) }
-        var panelMode by remember { mutableStateOf("OFF") }
-        var includeFullPage by remember { mutableStateOf(false) }
-        var dither by remember { mutableStateOf(false) }
+        var panelMode by rememberSaveable { mutableStateOf("OFF") }
+        var includeFullPage by rememberSaveable { mutableStateOf(false) }
+        var dither by rememberSaveable { mutableStateOf(false) }
         var sharpeningLevel by rememberSaveable { mutableStateOf(SharpeningLevel.OFF) }
-        var allowPartial by remember(edition, imported) { mutableStateOf(false) }
+        var allowPartial by rememberSaveable(edition, imported) { mutableStateOf(false) }
         var advanced by remember { mutableStateOf(false) }
         var showMissing by remember { mutableStateOf(false) }
         var aiSetup by remember { mutableStateOf<List<Chapter>>(emptyList()) }
@@ -130,6 +130,8 @@ internal class EreaderExportScreen(
         var loading by remember { mutableStateOf(false) }
         var job by remember { mutableStateOf<Job?>(null) }
         var pendingSaveSession by rememberSaveable { mutableStateOf<Int?>(null) }
+        var pendingFolder by rememberSaveable { mutableStateOf<Uri?>(null) }
+        var byChapter by rememberSaveable { mutableStateOf(false) }
         var failure by remember { mutableStateOf(false) }
         var preview by remember { mutableStateOf<EreaderExportPreview?>(null) }
         DisposableEffect(preview) {
@@ -168,7 +170,7 @@ internal class EreaderExportScreen(
         val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
             if (files.isNotEmpty()) {
                 book = null
-                imported = files
+                imported = ArrayList(files)
             }
         }
         val saveLauncher =
@@ -210,10 +212,7 @@ internal class EreaderExportScreen(
             }
         }
         val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-            val selected = book
-            if (uri != null && selected != null && backgroundExport.saveChapters(location, selected, edition, uri)) {
-                requestNotifications()
-            }
+            pendingFolder = uri
         }
         val terminalAi = aiTasks.filter { it.mangaId == mangaId && it.state == AiTaskState.COMPLETE }.map { it.id }
         val normalQueueIds = queuedDownloads.filter { it.manga.id == mangaId }.map { it.chapter.id }
@@ -260,6 +259,37 @@ internal class EreaderExportScreen(
                 failure = true
             } finally {
                 loading = false
+            }
+        }
+        LaunchedEffect(pendingFolder, checkedAvailability, failure, lifecycleState) {
+            val destination = pendingFolder ?: return@LaunchedEffect
+            if (lifecycleState != Lifecycle.State.RESUMED) return@LaunchedEffect
+            if (checkedAvailability != availabilityRevision && !failure) return@LaunchedEffect
+            pendingFolder = null
+            val selected = book
+            val canExport = !failure && selected?.chapters?.isNotEmpty() == true &&
+                (selected.missing.isEmpty() || allowPartial)
+            val started = if (!canExport || selected == null) {
+                false
+            } else if (nativeOnly) {
+                backgroundExport.saveChapters(location, selected, edition, destination)
+            } else if (resolved != null && byChapter) {
+                backgroundExport.exportChapters(
+                    location,
+                    selected,
+                    targetProfileId,
+                    resolved,
+                    options,
+                    epubImageMode,
+                    destination,
+                )
+            } else {
+                false
+            }
+            if (started) {
+                requestNotifications()
+            } else {
+                context.toast(uiError)
             }
         }
         LaunchedEffect(
@@ -579,6 +609,27 @@ internal class EreaderExportScreen(
                         if (mode == EpubImageMode.OPTIMIZE && profile == null) picker = true
                     }
                 }
+                item {
+                    Text(stringResource(MR.strings.reader_export_file_layout))
+                    FlowRow(
+                        modifier = Modifier.selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = !byChapter,
+                            onClick = { byChapter = false },
+                            enabled = !backgroundBusy && job == null,
+                            label = { Text(stringResource(MR.strings.reader_export_single_file)) },
+                        )
+                        FilterChip(
+                            selected = byChapter,
+                            onClick = { byChapter = true },
+                            enabled = !backgroundBusy && job == null,
+                            label = { Text(stringResource(MR.strings.reader_export_file_per_chapter)) },
+                        )
+                    }
+                    if (byChapter) Text(stringResource(MR.strings.reader_export_file_per_chapter_hint))
+                }
                 if (preserveEpub) {
                     item {
                         Text(stringResource(MR.strings.ai_format))
@@ -763,17 +814,31 @@ internal class EreaderExportScreen(
                                 val selectedBook = checkNotNull(input)
                                 val exportedFormat = checkNotNull(resolved)
                                 failure = false
-                                val started = backgroundExport.prepare(
-                                    location,
-                                    selectedBook,
-                                    targetProfileId,
-                                    exportedFormat,
-                                    options,
-                                    epubImageMode,
-                                )
-                                if (started) requestNotifications()
+                                if (byChapter) {
+                                    folderLauncher.launch(null)
+                                } else {
+                                    val started = backgroundExport.prepare(
+                                        location,
+                                        selectedBook,
+                                        targetProfileId,
+                                        exportedFormat,
+                                        options,
+                                        epubImageMode,
+                                    )
+                                    if (started) requestNotifications()
+                                }
                             },
-                        ) { Text(stringResource(MR.strings.reader_export_create)) }
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (byChapter) {
+                                        MR.strings.reader_export_choose_folder_and_export
+                                    } else {
+                                        MR.strings.reader_export_create
+                                    },
+                                ),
+                            )
+                        }
                     }
                 }
             }

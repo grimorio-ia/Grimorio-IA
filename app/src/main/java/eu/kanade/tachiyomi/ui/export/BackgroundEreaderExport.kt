@@ -33,7 +33,7 @@ internal data class ExportScreenLocation(
     fun screen() = EreaderExportScreen(mangaId, chapterIds, initialSource, nativeOnly)
 }
 
-internal enum class BackgroundExportPhase { PREPARING, SAVING_CHAPTERS, COPYING, VERIFYING }
+internal enum class BackgroundExportPhase { PREPARING, SAVING_CHAPTERS, EXPORTING_CHAPTERS, COPYING, VERIFYING }
 
 internal data class BackgroundExportProgress(
     val phase: BackgroundExportPhase,
@@ -76,6 +76,8 @@ internal data class BackgroundExportState(
     val stopping: Boolean = false,
     val foregroundUnavailable: Boolean = false,
     val outcome: BackgroundExportOutcome? = null,
+    val verifiedChapters: BackgroundExportProgress? = null,
+    val skippedChapterMarginCrop: Boolean = false,
 )
 
 @Inject
@@ -131,6 +133,41 @@ class BackgroundEreaderExport(
             progress(session, BackgroundExportProgress(BackgroundExportPhase.SAVING_CHAPTERS, current, total))
         }
         mutableState.update { it.copy(outcome = BackgroundExportOutcome.SAVED) }
+    }
+
+    internal fun exportChapters(
+        location: ExportScreenLocation,
+        book: ExportBook,
+        profileId: String?,
+        format: ExportFormat,
+        options: MangaConversionOptions,
+        mode: EpubImageMode,
+        destination: Uri,
+    ): Boolean {
+        val initial = BackgroundExportProgress(BackgroundExportPhase.EXPORTING_CHAPTERS, total = book.chapters.size)
+        return start(location, book.metadata.title, initial, BackgroundExportOutcome.FOLDER_FAILED) {
+            exportSeriesByChapter(
+                app,
+                book,
+                profileId,
+                format,
+                options,
+                mode,
+                destination,
+                onFolder = { name -> mutableState.update { it.copy(filename = name) } },
+                onVerifiedChapter = { count, skippedCrop ->
+                    val verified = initial.copy(completed = count)
+                    mutableState.update {
+                        it.copy(
+                            progress = verified,
+                            verifiedChapters = verified,
+                            skippedChapterMarginCrop = it.skippedChapterMarginCrop || skippedCrop,
+                        )
+                    }
+                },
+            )
+            mutableState.update { it.copy(outcome = BackgroundExportOutcome.SAVED) }
+        }
     }
 
     internal fun saveFile(
