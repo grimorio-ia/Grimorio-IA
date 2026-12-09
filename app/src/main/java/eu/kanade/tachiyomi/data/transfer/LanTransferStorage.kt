@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.data.transfer
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.ai.aiChapterDirectory
@@ -56,6 +58,65 @@ internal class LanTransferStorage(private val context: Context) {
             TransferItem(listOf(descriptor ?: TransferFile(transferFileName(fallback), null, resolver.getType(uri))))
         }
         return OutgoingTransfer(TransferOffer(UUID.randomUUID().toString(), items = descriptions), uris.map(::listOf))
+    }
+
+    suspend fun folder(tree: Uri): OutgoingTransfer {
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val root = DocumentsContract.buildDocumentUriUsingTree(tree, rootId)
+        val name = requireNotNull(
+            resolver.query(root, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            },
+        )
+        val files = mutableListOf<TransferFile>()
+        val inputs = mutableListOf<Uri>()
+        val subfolders = mutableListOf<List<String>>()
+        val visited = hashSetOf(rootId)
+        val caller = currentCoroutineContext()
+        val columns = arrayOf(
+            Document.COLUMN_DOCUMENT_ID,
+            Document.COLUMN_DISPLAY_NAME,
+            Document.COLUMN_MIME_TYPE,
+            Document.COLUMN_SIZE,
+        )
+
+        fun scan(id: String, parent: List<String>) {
+            caller.ensureActive()
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
+            val directories = mutableListOf<Pair<String, List<String>>>()
+            val query = resolver.query(children, columns, null, null, null)
+                ?: throw IOException("Folder is unavailable")
+            query.use { cursor ->
+                if (cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
+                    !cursor.extras.getString(DocumentsContract.EXTRA_ERROR).isNullOrEmpty()
+                ) {
+                    throw IOException("Folder provider did not return a complete listing")
+                }
+                while (cursor.moveToNext()) {
+                    caller.ensureActive()
+                    val childId = requireNotNull(cursor.getString(0))
+                    val childName = transferFileName(requireNotNull(cursor.getString(1)))
+                    val mime = cursor.getString(2)
+                    if (mime == Document.MIME_TYPE_DIR) {
+                        val path = parent + childName
+                        require(path.size <= MAX_TRANSFER_FOLDER_DEPTH && subfolders.size < MAX_TRANSFER_FOLDERS)
+                        check(visited.add(childId)) { "Repeated folder ID in the transfer" }
+                        subfolders.add(path)
+                        directories.add(childId to path)
+                    } else {
+                        require(files.size < MAX_TRANSFER_FILES)
+                        val size = if (cursor.isNull(3)) null else cursor.getLong(3).takeIf { it >= 0 }
+                        files.add(TransferFile(childName, size, mime, parent))
+                        inputs.add(DocumentsContract.buildDocumentUriUsingTree(tree, childId))
+                    }
+                }
+            }
+            directories.forEach { (child, path) -> scan(child, path) }
+        }
+
+        scan(rootId, emptyList())
+        val item = TransferItem(files, directory = true, folder = TransferFolder(transferFileName(name), subfolders))
+        return OutgoingTransfer(TransferOffer(UUID.randomUUID().toString(), items = listOf(item)), listOf(inputs))
     }
 
     suspend fun library(ids: Set<Long>, edition: MangaTransferEdition): OutgoingTransfer {
@@ -181,7 +242,7 @@ internal class LanTransferStorage(private val context: Context) {
         if (item.edition == TransferEdition.FILE) {
             val directory = requireNotNull(UniFile.fromUri(context, requireNotNull(destination)))
             if (!directory.isDirectory || !directory.canWrite()) throw IOException("Receive folder is unavailable")
-            return saveItem(directory, item.files.single().name, item, wire, progress, onSaved)
+            return saveItem(directory, item.displayName, item, wire, progress, onSaved)
         }
 
         val work = offer.works[requireNotNull(item.manga)]
@@ -310,13 +371,32 @@ internal class LanTransferStorage(private val context: Context) {
         pending ?: throw IOException("Unable to create a temporary file")
         var committed = false
         try {
+            val directories = mutableMapOf(emptyList<String>() to pending)
+            item.folder?.subfolders?.sortedBy { it.size }?.forEach { path ->
+                currentCoroutineContext().ensureActive()
+                val parent = directories.getValue(path.dropLast(1))
+                val childName = path.last()
+                val child = requireNotNull(parent.createDirectory(childName))
+                check(child.name == childName && child.isDirectory)
+                directories[path] = child
+            }
             for (file in item.files) {
                 currentCoroutineContext().ensureActive()
-                val target = if (item.directory) requireNotNull(pending.createFile(file.name)) else pending
+                val target = if (item.directory) {
+                    requireNotNull(directories.getValue(file.parent).createFile(file.name)).also {
+                        if (item.folder != null) check(it.name == file.name && it.isFile)
+                    }
+                } else {
+                    pending
+                }
                 target.openOutputStream().buffered().use { output -> wire.receiveFile(file, output, progress) }
             }
             if (existing() != null) return false
-            val finalName = if (item.edition == TransferEdition.FILE) freeFileName(folder, name) else name
+            val finalName = if (item.edition == TransferEdition.FILE) {
+                freeFileName(folder, name, item.directory)
+            } else {
+                name
+            }
             if (!pending.renameTo(finalName)) throw IOException("Unable to save the completed transfer")
             committed = true
             (folder.findFile(finalName) ?: pending).let(onSaved)
@@ -326,9 +406,9 @@ internal class LanTransferStorage(private val context: Context) {
         }
     }
 
-    private fun freeFileName(folder: UniFile, name: String): String {
+    private fun freeFileName(folder: UniFile, name: String, directory: Boolean): String {
         val extension = name.substringAfterLast('.', "")
-        val suffix = if ('.' in name && !name.startsWith('.')) ".$extension" else ""
+        val suffix = if (!directory && '.' in name && !name.startsWith('.')) ".$extension" else ""
         val base = name.removeSuffix(suffix)
         var candidate = name
         var number = 2

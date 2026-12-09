@@ -144,6 +144,12 @@ internal class WifiTransferScreen(
         val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
             if (files.isNotEmpty()) controller.prepareFiles(files)
         }
+        val sendFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                mode = TransferMode.FILES
+                controller.prepareFolder(uri)
+            }
+        }
         LaunchedEffect(mode) {
             if (mode != TransferMode.LIBRARY || library != null) return@LaunchedEffect
             try {
@@ -324,6 +330,7 @@ internal class WifiTransferScreen(
                                     mode = TransferMode.FILES
                                     filePicker.launch(arrayOf("*/*"))
                                 },
+                                openFolder = { sendFolderPicker.launch(null) },
                                 receive = ::receive,
                             )
                         }
@@ -412,6 +419,10 @@ internal class WifiTransferScreen(
                                 Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !state.phase.active) {
                                     Text(stringResource(MR.strings.wifi_transfer_choose_files))
                                 }
+                                TextButton(
+                                    onClick = { sendFolderPicker.launch(null) },
+                                    enabled = !state.phase.active,
+                                ) { Text(stringResource(MR.strings.wifi_transfer_choose_folder)) }
                             }
                         }
                     }
@@ -444,7 +455,12 @@ internal class WifiTransferScreen(
 }
 
 @Composable
-private fun TransferHub(openLibrary: () -> Unit, openFiles: () -> Unit, receive: () -> Unit) {
+private fun TransferHub(
+    openLibrary: () -> Unit,
+    openFiles: () -> Unit,
+    openFolder: () -> Unit,
+    receive: () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -471,6 +487,13 @@ private fun TransferHub(openLibrary: () -> Unit, openFiles: () -> Unit, receive:
                 subtitle = stringResource(MR.strings.wifi_transfer_files_hint),
                 icon = MaterialSymbols.Rounded.Folder,
                 onClick = openFiles,
+            )
+            HorizontalDivider()
+            ActionRow(
+                title = stringResource(MR.strings.wifi_transfer_send_folder),
+                subtitle = stringResource(MR.strings.wifi_transfer_send_folder_hint),
+                icon = MaterialSymbols.Rounded.Folder,
+                onClick = openFolder,
             )
         }
     }
@@ -771,7 +794,7 @@ private fun ReceivePane(
                 Heading(stringResource(MR.strings.wifi_transfer_review_incoming))
                 state.incoming?.let { offer ->
                     TransferSummary(offer)
-                    val names = offer.items.filter { it.edition == TransferEdition.FILE }.map { it.files.single().name }
+                    val names = offer.items.filter { it.edition == TransferEdition.FILE }.map { it.displayName }
                     if (names.isNotEmpty()) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -932,7 +955,9 @@ private fun MissingChapters(count: Int, expanded: Boolean, toggle: () -> Unit) {
 private fun TransferSummary(offer: TransferOffer) {
     val size = Formatter.formatFileSize(LocalContext.current, offer.knownBytes)
     Text(
-        stringResource(MR.strings.wifi_transfer_summary, offer.items.size, size),
+        offer.items.singleOrNull()?.takeIf { it.folder != null }?.let { item ->
+            stringResource(MR.strings.wifi_transfer_folder_summary, item.displayName, item.files.size, size)
+        } ?: stringResource(MR.strings.wifi_transfer_summary, offer.items.size, size),
         style = MaterialTheme.typography.titleMedium,
     )
     if (offer.hasUnknownSize) Supporting(stringResource(MR.strings.wifi_transfer_unknown_size))
@@ -965,6 +990,8 @@ private fun TransferError(issue: TransferIssue) {
         TransferIssue.PEER_RESOLUTION -> MR.strings.wifi_transfer_peer_resolution_failed
         TransferIssue.PEER_UNREACHABLE -> MR.strings.wifi_transfer_peer_unreachable
         TransferIssue.SOURCE_UNAVAILABLE -> MR.strings.wifi_transfer_source_unavailable
+        TransferIssue.SOURCE_FOLDER_UNAVAILABLE -> MR.strings.wifi_transfer_source_folder_unavailable
+        TransferIssue.FOLDER_UNSUPPORTED -> MR.strings.wifi_transfer_folder_unsupported
         TransferIssue.SERVICE_BLOCKED -> MR.strings.wifi_transfer_service_blocked
         TransferIssue.AUTHENTICATION -> MR.strings.wifi_transfer_authentication_failed
         TransferIssue.PEER_PAUSED -> MR.strings.wifi_transfer_receiver_paused

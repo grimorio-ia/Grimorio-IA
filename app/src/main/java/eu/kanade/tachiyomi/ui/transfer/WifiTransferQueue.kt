@@ -98,7 +98,7 @@ internal fun LazyListScope.wifiTransferQueue(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            transfer.chapter?.title ?: transfer.files.first().name,
+                            transfer.displayName,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodyMedium,

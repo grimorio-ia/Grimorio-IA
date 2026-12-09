@@ -10,6 +10,7 @@ import java.io.OutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.Normalizer
+import java.util.Locale
 import java.util.UUID
 
 @Serializable
@@ -36,7 +37,15 @@ internal data class TransferChapter(
 )
 
 @Serializable
-internal data class TransferFile(val name: String, val bytes: Long?, val mime: String? = null)
+internal data class TransferFile(
+    val name: String,
+    val bytes: Long?,
+    val mime: String? = null,
+    val parent: List<String> = emptyList(),
+)
+
+@Serializable
+internal data class TransferFolder(val name: String, val subfolders: List<List<String>>)
 
 @Serializable
 internal data class TransferItem(
@@ -45,7 +54,10 @@ internal data class TransferItem(
     val manga: Int? = null,
     val chapter: TransferChapter? = null,
     val directory: Boolean = false,
-)
+    val folder: TransferFolder? = null,
+) {
+    val displayName get() = folder?.name ?: chapter?.title ?: files.first().name
+}
 
 @Serializable
 internal data class TransferOffer(
@@ -65,21 +77,31 @@ internal data class TransferOffer(
     fun validate(): TransferOffer {
         require(version == 1 && runCatching { UUID.fromString(id).toString() }.getOrNull() == id)
         require(items.isNotEmpty() && items.size <= 10_000 && works.size <= items.size)
-        require(items.sumOf { it.files.size.toLong() } <= 100_000)
+        require(items.sumOf { it.files.size.toLong() } <= MAX_TRANSFER_FILES)
+        require(items.sumOf { it.folder?.subfolders?.size?.toLong() ?: 0L } <= MAX_TRANSFER_FOLDERS)
         require(works.all { it.title.isNotBlank() && it.title.length <= 500 && it.url.length in 1..4096 })
         require(works.all { it.coverThumbnail == null || it.coverThumbnail.length in 1..MAX_TRANSFER_COVER_CHARS })
         require(works.sumOf { it.coverThumbnail?.length ?: 0 } <= MAX_TRANSFER_COVERS_TOTAL_CHARS)
         for (item in items) {
-            require(item.files.isNotEmpty() && (item.directory || item.files.size == 1))
+            val folder = item.folder
+            if (folder == null) {
+                require(item.files.isNotEmpty() && (item.directory || item.files.size == 1))
+                require(item.files.all { it.parent.isEmpty() })
+                require(item.files.map { it.name.lowercase() }.toSet().size == item.files.size)
+            } else {
+                require(item.edition == TransferEdition.FILE && item.directory)
+                validateFolder(folder, item.files)
+            }
             require(
                 item.files.all {
                     it.name == transferFileName(it.name) &&
                         (it.bytes == null || it.bytes in 0..MAX_FILE_BYTES)
                 },
             )
-            require(item.files.map { it.name.lowercase() }.toSet().size == item.files.size)
             when (item.edition) {
-                TransferEdition.FILE -> require(item.manga == null && item.chapter == null && !item.directory)
+                TransferEdition.FILE -> {
+                    require(item.manga == null && item.chapter == null && item.directory == (folder != null))
+                }
                 else -> {
                     require(item.manga != null && item.manga in works.indices)
                     val chapter = requireNotNull(item.chapter)
@@ -106,6 +128,27 @@ internal data class TransferOffer(
     }
 }
 
+private fun validateFolder(folder: TransferFolder, files: List<TransferFile>) {
+    require(folder.name == transferFileName(folder.name))
+    require(folder.subfolders.size <= MAX_TRANSFER_FOLDERS)
+    val directories = folder.subfolders.toHashSet()
+    val paths = hashSetOf<List<String>>()
+    for (path in folder.subfolders) {
+        require(path.size in 1..MAX_TRANSFER_FOLDER_DEPTH && path.all { it == transferFileName(it) })
+        require(path.size == 1 || path.dropLast(1) in directories)
+        require(paths.add(path.map { it.lowercase(Locale.ROOT) }))
+    }
+    for (file in files) {
+        require(file.parent.size <= MAX_TRANSFER_FOLDER_DEPTH)
+        require(file.parent.isEmpty() || file.parent in directories)
+        val path = file.parent + file.name
+        require(paths.add(path.map { it.lowercase(Locale.ROOT) }))
+    }
+}
+
+internal const val MAX_TRANSFER_FOLDERS = 10_000
+internal const val MAX_TRANSFER_FOLDER_DEPTH = 32
+internal const val MAX_TRANSFER_FILES = 100_000
 internal const val MAX_TRANSFER_COVER_CHARS = 12_000
 internal const val MAX_TRANSFER_COVERS_TOTAL_CHARS = 512_000
 private const val MAX_FILE_BYTES = 1L shl 40

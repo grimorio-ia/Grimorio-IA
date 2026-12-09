@@ -1221,6 +1221,12 @@
     <string name="wifi_transfer_show_missing">Ver capítulos indisponíveis</string>
     <string name="wifi_transfer_hide_missing">Ocultar capítulos indisponíveis</string>
     <string name="wifi_transfer_missing_item">%1$s · %2$s</string>
+    <string name="wifi_transfer_send_folder">Enviar pasta</string>
+    <string name="wifi_transfer_send_folder_hint">Inclui os arquivos e as subpastas.</string>
+    <string name="wifi_transfer_choose_folder">Escolher pasta</string>
+    <string name="wifi_transfer_folder_summary">%1$s · %2$d arquivos · %3$s</string>
+    <string name="wifi_transfer_source_folder_unavailable">Não foi possível ler a pasta inteira. Escolha uma pasta acessível ao app.</string>
+    <string name="wifi_transfer_folder_unsupported">Atualize o Grimório IA no aparelho de destino para enviar pastas.</string>
     <string name="wifi_transfer_choose_files">Escolher arquivos</string>
     <string name="wifi_transfer_sent">Envio concluído.</string>
     <string name="wifi_transfer_send">Enviar</string>

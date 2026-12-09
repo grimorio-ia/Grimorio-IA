@@ -74,6 +74,8 @@ internal enum class TransferIssue {
     PEER_RESOLUTION,
     PEER_UNREACHABLE,
     SOURCE_UNAVAILABLE,
+    SOURCE_FOLDER_UNAVAILABLE,
+    FOLDER_UNSUPPORTED,
     SERVICE_BLOCKED,
     AUTHENTICATION,
     PEER_PAUSED,
@@ -157,6 +159,16 @@ class WifiTransferController(
         }
     }
 
+    internal fun prepareFolder(tree: Uri) = prepare {
+        try {
+            storage.folder(tree).also { it.offer.validate() }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            throw TransferFailure(TransferIssue.SOURCE_FOLDER_UNAVAILABLE, error)
+        }
+    }
+
     internal fun prepareManga(ids: Set<Long>, edition: MangaTransferEdition) = prepare { storage.library(ids, edition) }
 
     private fun prepare(buildOffer: suspend () -> OutgoingTransfer) {
@@ -197,6 +209,9 @@ class WifiTransferController(
                 } catch (error: IllegalArgumentException) {
                     throw TransferFailure(TransferIssue.PEER_RESOLUTION, error)
                 }
+            }
+            if (resolved?.supportsFolders == false && plan.offer.items.any { it.folder != null }) {
+                throw TransferFailure(TransferIssue.FOLDER_UNSUPPORTED)
             }
             val endpoints = if (service == null) {
                 listOf(wifi.manualEndpoint(address) ?: throw TransferFailure(TransferIssue.ADDRESS))

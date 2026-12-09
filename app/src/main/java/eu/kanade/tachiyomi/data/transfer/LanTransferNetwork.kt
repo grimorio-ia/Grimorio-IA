@@ -38,6 +38,7 @@ private const val RECEIVE_KEY = "grimorio.lan.transfer.v2"
 private const val CERTIFICATE_ATTRIBUTE = "pair-v2"
 private const val LISTENER_IPV4_ATTRIBUTE = "ipv4"
 private const val COVERS_ATTRIBUTE = "covers"
+private const val FOLDERS_ATTRIBUTE = "folders"
 internal val wifiTransferDeviceName: String get() = Build.MODEL.ifBlank { "Grimório IA" }.take(18)
 
 internal data class ResolvedTransferPeer(
@@ -45,6 +46,7 @@ internal data class ResolvedTransferPeer(
     val endpoints: List<InetSocketAddress>,
     val certificatePin: String?,
     val supportsCoverThumbnails: Boolean,
+    val supportsFolders: Boolean,
 )
 
 internal class WifiTransferNetwork(private val context: Context) {
@@ -95,6 +97,7 @@ internal class WifiTransferNetwork(private val context: Context) {
             setAttribute(CERTIFICATE_ATTRIBUTE, certificatePin)
             setAttribute(LISTENER_IPV4_ATTRIBUTE, wifi.address.hostAddress)
             setAttribute(COVERS_ATTRIBUTE, "1")
+            setAttribute(FOLDERS_ATTRIBUTE, "1")
         }
         return keepMulticast("receive") {
             nsd.registerService(service, NsdManager.PROTOCOL_DNS_SD, listener)
@@ -182,7 +185,8 @@ internal class WifiTransferNetwork(private val context: Context) {
                         ?.takeIf(TransferPairing::isCertificatePin)
                     val peer = if (local != null && endpoints.isNotEmpty()) {
                         val supportsCovers = service.attributes[COVERS_ATTRIBUTE]?.decodeToString() == "1"
-                        ResolvedTransferPeer(local, endpoints, pin, supportsCovers)
+                        val supportsFolders = service.attributes[FOLDERS_ATTRIBUTE]?.decodeToString() == "1"
+                        ResolvedTransferPeer(local, endpoints, pin, supportsCovers, supportsFolders)
                     } else {
                         null
                     }

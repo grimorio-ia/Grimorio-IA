@@ -103,6 +103,67 @@ class LanTransferProtocolTest {
     }
 
     @Test
+    fun `folder preserves the hierarchy and bytes of files with the same name`() {
+        val first = byteArrayOf(1, 2)
+        val second = byteArrayOf(3, 4, 5)
+        val folder = TransferFolder("Leitura", listOf(listOf("A"), listOf("B"), listOf("A", "Vazia")))
+        val files = listOf(
+            TransferFile("Leitura.epub", first.size.toLong(), parent = listOf("A")),
+            TransferFile("Leitura.epub", second.size.toLong(), parent = listOf("B")),
+        )
+        val offer = TransferOffer(
+            UUID.randomUUID().toString(),
+            items = listOf(TransferItem(files, directory = true, folder = folder)),
+        )
+        val output = ByteArrayOutputStream()
+        val sender = TransferWire(ByteArrayInputStream(byteArrayOf()), output)
+        sender.writeOffer(offer)
+        sender.sendFile(files[0], first.inputStream()) {}
+        sender.sendFile(files[1], second.inputStream()) {}
+
+        val receiver = TransferWire(output.toByteArray().inputStream(), ByteArrayOutputStream())
+        val received = receiver.readOffer()
+        assertEquals(offer, received)
+        val data = received.items.single().files.map { file ->
+            ByteArrayOutputStream().apply { receiver.receiveFile(file, this) {} }.toByteArray()
+        }
+        assertArrayEquals(first, data[0])
+        assertArrayEquals(second, data[1])
+        assertEquals(folder.name, received.items.single().displayName)
+    }
+
+    @Test
+    fun `an empty folder is a valid transfer item`() {
+        val item = TransferItem(emptyList(), directory = true, folder = TransferFolder("Vazia", emptyList()))
+        val offer = TransferOffer(UUID.randomUUID().toString(), items = listOf(item))
+        assertEquals(offer, offer.validate())
+    }
+
+    @Test
+    fun `folder manifests reject unsafe paths and conflicting names`() {
+        val folder = TransferFolder("Leitura", listOf(listOf("A")))
+        val file = TransferFile("Leitura.epub", 1, parent = listOf("A"))
+        val item = TransferItem(listOf(file), directory = true, folder = folder)
+        val invalid = listOf(
+            item.copy(folder = folder.copy(name = "..")),
+            item.copy(folder = folder.copy(subfolders = listOf(listOf("../dir")))),
+            item.copy(folder = folder.copy(subfolders = listOf(listOf("B", "A")))),
+            item.copy(files = listOf(file.copy(parent = listOf("B")))),
+            item.copy(files = listOf(file.copy(name = ".."))),
+            item.copy(files = listOf(file, file.copy(name = "LEITURA.EPUB"))),
+            item.copy(files = listOf(TransferFile("a", 1))),
+            item.copy(folder = folder.copy(subfolders = listOf(listOf("A"), listOf("a")))),
+            item.copy(directory = false),
+            item.copy(folder = null),
+        )
+
+        for (bad in invalid) {
+            val offer = TransferOffer(UUID.randomUUID().toString(), items = listOf(bad))
+            assertThrows(IllegalArgumentException::class.java) { offer.validate() }
+        }
+    }
+
+    @Test
     fun `corrupted payload fails verification`() {
         val file = TransferFile("page.png", 4)
         val framed = encode(file, byteArrayOf(1, 2, 3, 4))
