@@ -496,7 +496,9 @@ class Downloader(
             // If the page list already exists, start from the file
             val pageList = download.pages ?: run {
                 // Otherwise, pull page list from network and add them to download object
-                val pages = protectedChapter.sourceRequest { download.source.getPageList(download.chapter.toSChapter()) }
+                val pages = protectedChapter.sourceRequest {
+                    download.source.getPageList(download.chapter.toSChapter())
+                }
 
                 if (pages.isEmpty()) {
                     throw Exception(context.stringResource(MR.strings.page_list_empty_error))
@@ -521,7 +523,9 @@ class Downloader(
                             try {
                                 page.imageUrl = protectedChapter.sourceRequest { download.source.getImageUrl(page) }
                             } catch (e: Throwable) {
-                                if (e is DownloadSourceLimited || (protectedChapter != null && e is CancellationException)) {
+                                if (e is DownloadSourceLimited ||
+                                    (protectedChapter != null && e is CancellationException)
+                                ) {
                                     throw e
                                 }
                                 page.status = Page.State.Error(e)

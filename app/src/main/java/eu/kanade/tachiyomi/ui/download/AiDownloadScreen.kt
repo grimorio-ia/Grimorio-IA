@@ -276,7 +276,9 @@ internal object AiDownloadScreen : Screen() {
                                 if (waitingUntil != null) {
                                     ProtectedDownloadCountdown(waitingUntil)
                                 } else {
-                                    val limited = rows.firstOrNull { it.protectedMode && it.state == AiTaskState.PAUSED }
+                                    val limited = rows.firstOrNull {
+                                        it.protectedMode && it.state == AiTaskState.PAUSED
+                                    }
                                     limited?.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                 }
                                 if (showDetails && completed < rows.size) {

@@ -23,8 +23,8 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
-import eu.kanade.tachiyomi.data.download.ProtectedDownloads
 import eu.kanade.tachiyomi.data.download.DownloadWorker
+import eu.kanade.tachiyomi.data.download.ProtectedDownloads
 import eu.kanade.tachiyomi.data.download.ai.AiDownloadQueue
 import eu.kanade.tachiyomi.data.historysync.HistorySyncManager
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
