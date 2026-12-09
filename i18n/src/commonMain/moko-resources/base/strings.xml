@@ -1267,6 +1267,13 @@
     <string name="reader_export_files_missing">The downloaded file is unavailable.</string>
     <string name="reader_export_failed">The chapter file could not be prepared.</string>
     <string name="reader_export_saved">Export saved.</string>
+    <string name="reader_export_save_copying">Saving file… %1$d%%</string>
+    <string name="reader_export_save_verifying">Verifying saved file… %1$d%%</string>
+    <string name="reader_export_save_cancelling">Cancelling save…</string>
+    <string name="reader_export_save_failed">Could not save and verify the file. Check available space or choose another location and try again.</string>
+    <string name="reader_export_save_cancelled">Save cancelled.</string>
+    <string name="reader_export_save_occupied">A file already exists at this location. Choose a new name to save the export.</string>
+    <string name="reader_export_save_partial">The export could not be verified and the storage provider kept the incomplete file. Delete that copy before trying again.</string>
     <string name="reader_export_chapter_count">Available chapters: %1$d</string>
     <string name="reader_export_missing_count">Unavailable selected chapters: %1$d</string>
     <string name="reader_export_available_only">Export available chapters</string>

@@ -32,6 +32,8 @@ import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
@@ -146,6 +148,29 @@ internal suspend fun saveDownloadedChapter(
     } catch (e: Exception) {
         runCatching { DocumentsContract.deleteDocument(context.contentResolver, destination) }
         throw e
+    }
+}
+
+internal suspend fun savePreparedExport(
+    context: Context,
+    file: File,
+    destination: Uri,
+    onProgress: (ExportSaveProgress) -> Unit,
+) {
+    val caller = currentCoroutineContext()
+    val resolver = context.contentResolver
+    // Run cleanup even if the screen is closed before the copy starts.
+    withContext(NonCancellable) {
+        withContext(Dispatchers.IO) {
+            saveVerifiedExport(
+                source = file,
+                openDestination = { checkNotNull(resolver.openInputStream(destination)) },
+                writeDestination = { checkNotNull(resolver.openOutputStream(destination, "w")) },
+                removeDestination = { DocumentsContract.deleteDocument(resolver, destination) },
+                checkActive = caller::ensureActive,
+                onProgress = onProgress,
+            )
+        }
     }
 }
 

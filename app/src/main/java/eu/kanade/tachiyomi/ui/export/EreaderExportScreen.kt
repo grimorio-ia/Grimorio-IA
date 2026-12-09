@@ -53,7 +53,6 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.download.ai.AiTaskState
-import eu.kanade.tachiyomi.data.download.ai.copyToChecked
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.download.AiDownloadDialog
 import eu.kanade.tachiyomi.ui.download.rememberDownloadNotificationPermission
@@ -61,9 +60,9 @@ import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -124,7 +123,11 @@ internal class EreaderExportScreen(
         var job by remember { mutableStateOf<Job?>(null) }
         var result by remember { mutableStateOf<Pair<EreaderExportResult, ExportFormat>?>(null) }
         var pendingSavePath by rememberSaveable { mutableStateOf<String?>(null) }
-        var saving by remember { mutableStateOf(false) }
+        var saveJob by remember { mutableStateOf<Job?>(null) }
+        var saveProgress by remember { mutableStateOf<ExportSaveProgress?>(null) }
+        var stoppingSave by remember { mutableStateOf(false) }
+        var saveMessage by remember { mutableStateOf<String?>(null) }
+        val saving = saveJob != null
         var progress by remember { mutableStateOf(0 to 0) }
         var failure by remember { mutableStateOf(false) }
         var preview by remember { mutableStateOf<EreaderExportPreview?>(null) }
@@ -162,6 +165,10 @@ internal class EreaderExportScreen(
         )
         val uiError = stringResource(MR.strings.reader_export_failed)
         val saved = stringResource(MR.strings.reader_export_saved)
+        val saveFailed = stringResource(MR.strings.reader_export_save_failed)
+        val saveCancelled = stringResource(MR.strings.reader_export_save_cancelled)
+        val saveOccupied = stringResource(MR.strings.reader_export_save_occupied)
+        val savePartial = stringResource(MR.strings.reader_export_save_partial)
         val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
             if (files.isNotEmpty()) {
                 book = null
@@ -174,23 +181,35 @@ internal class EreaderExportScreen(
                 val uri = activityResult.data?.data?.takeIf { activityResult.resultCode == Activity.RESULT_OK }
                 pendingSavePath = null
                 if (uri != null && file != null) {
-                    saving = true
-                    scope.launch {
+                    saveMessage = null
+                    saveProgress = ExportSaveProgress(ExportSaveStage.COPYING, 0)
+                    stoppingSave = false
+                    saveJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         try {
-                            withContext(Dispatchers.IO) {
-                                checkNotNull(context.contentResolver.openOutputStream(uri, "w")).use { output ->
-                                    file.inputStream().use { it.copyToChecked(output, { ensureActive() }) }
-                                }
-                            }
+                            savePreparedExport(context, file, uri) { saveProgress = it }
                             context.toast(saved)
                         } catch (e: CancellationException) {
+                            saveMessage = saveCancelled
+                            context.toast(saveCancelled)
                             throw e
-                        } catch (_: Exception) {
-                            context.toast(uiError)
+                        } catch (e: Exception) {
+                            context.logcat(LogPriority.WARN, e) { "Could not save the verified export" }
+                            val message = when (e) {
+                                is ExportDestinationOccupied -> saveOccupied
+                                is ExportPartialFileRemains -> savePartial
+                                else -> saveFailed
+                            }
+                            saveMessage = message
+                            context.toast(message)
                         } finally {
-                            saving = false
+                            saveProgress = null
+                            stoppingSave = false
+                            saveJob = null
                         }
                     }
+                } else if (uri != null) {
+                    saveMessage = saveFailed
+                    context.toast(saveFailed)
                 }
             }
         fun chooseSaveLocation(file: File, exportedFormat: ExportFormat) {
@@ -732,7 +751,7 @@ internal class EreaderExportScreen(
                     } else {
                         val input = book
                         TextButton(
-                            enabled = input?.chapters?.isNotEmpty() == true && resolved != null,
+                            enabled = input?.chapters?.isNotEmpty() == true && resolved != null && !saving,
                             onClick = {
                                 val selectedBook = checkNotNull(input)
                                 val selectedFormat = checkNotNull(resolved)
@@ -768,6 +787,7 @@ internal class EreaderExportScreen(
                                 val selectedBook = checkNotNull(input)
                                 val exportedFormat = checkNotNull(resolved)
                                 failure = false
+                                saveMessage = null
                                 result = null
                                 progress = 0 to 0
                                 job = scope.launch {
@@ -794,6 +814,27 @@ internal class EreaderExportScreen(
                             },
                         ) { Text(stringResource(MR.strings.reader_export_create)) }
                     }
+                    saveProgress?.let { current ->
+                        val status = when {
+                            stoppingSave -> stringResource(MR.strings.reader_export_save_cancelling)
+                            current.stage == ExportSaveStage.VERIFYING ->
+                                stringResource(MR.strings.reader_export_save_verifying, current.percent)
+                            else -> stringResource(MR.strings.reader_export_save_copying, current.percent)
+                        }
+                        Text(status)
+                        LinearProgressIndicator(
+                            progress = { current.percent / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextButton(
+                            enabled = !stoppingSave,
+                            onClick = {
+                                stoppingSave = true
+                                saveJob?.cancel()
+                            },
+                        ) { Text(stringResource(MR.strings.action_cancel)) }
+                    }
+                    saveMessage?.let { Text(it) }
                     result?.let { (exported, exportedFormat) ->
                         val file = exported.file
                         Text(file.name)
@@ -805,11 +846,14 @@ internal class EreaderExportScreen(
                             ) {
                                 Text(stringResource(MR.strings.action_save))
                             }
-                            TextButton(onClick = {
-                                context.startActivity(
-                                    file.getUriCompat(context).toShareIntent(context, exportedFormat.mime),
-                                )
-                            }) { Text(stringResource(MR.strings.action_share)) }
+                            TextButton(
+                                enabled = !saving,
+                                onClick = {
+                                    context.startActivity(
+                                        file.getUriCompat(context).toShareIntent(context, exportedFormat.mime),
+                                    )
+                                },
+                            ) { Text(stringResource(MR.strings.action_share)) }
                         }
                     }
                 }

@@ -1096,6 +1096,13 @@
     <string name="reader_export_files_missing">O arquivo baixado não está disponível.</string>
     <string name="reader_export_failed">Não foi possível preparar o arquivo do capítulo.</string>
     <string name="reader_export_saved">Exportação salva.</string>
+    <string name="reader_export_save_copying">Salvando arquivo… %1$d%%</string>
+    <string name="reader_export_save_verifying">Verificando arquivo salvo… %1$d%%</string>
+    <string name="reader_export_save_cancelling">Cancelando salvamento…</string>
+    <string name="reader_export_save_failed">Não foi possível gravar e verificar o arquivo. Confira o espaço disponível ou escolha outro local e tente novamente.</string>
+    <string name="reader_export_save_cancelled">Salvamento cancelado.</string>
+    <string name="reader_export_save_occupied">Já existe um arquivo neste local. Escolha um novo nome para salvar a exportação.</string>
+    <string name="reader_export_save_partial">A exportação não foi validada e o armazenamento manteve o arquivo incompleto. Exclua essa cópia antes de tentar novamente.</string>
     <string name="reader_export_chapter_count">Capítulos disponíveis: %1$d</string>
     <string name="reader_export_missing_count">Capítulos selecionados indisponíveis: %1$d</string>
     <string name="reader_export_available_only">Exportar apenas os disponíveis</string>

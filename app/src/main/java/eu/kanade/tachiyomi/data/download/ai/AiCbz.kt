@@ -38,16 +38,22 @@ internal object AiCbz {
     }
 }
 
-internal fun InputStream.copyToChecked(output: OutputStream, checkActive: () -> Unit, limit: Long = Long.MAX_VALUE) {
+internal fun InputStream.copyToChecked(
+    output: OutputStream,
+    checkActive: () -> Unit,
+    limit: Long = Long.MAX_VALUE,
+    onProgress: ((Long) -> Unit)? = null,
+): Long {
     val buffer = ByteArray(64 * 1024)
     var total = 0L
     while (true) {
         checkActive()
         val count = read(buffer)
-        if (count == -1) return
+        if (count == -1) return total
         total += count
         check(total <= limit) { "Input exceeds the size limit" }
         output.write(buffer, 0, count)
+        onProgress?.invoke(total)
     }
 }
 
