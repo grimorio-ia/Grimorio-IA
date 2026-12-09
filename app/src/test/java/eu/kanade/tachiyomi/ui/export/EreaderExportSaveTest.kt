@@ -52,7 +52,11 @@ class EreaderExportSaveTest {
                 destination,
                 write = {
                     object : FilterOutputStream(destination.outputStream()) {
-                        override fun write(bytes: ByteArray, offset: Int, length: Int) = out.write(bytes, offset, length)
+                        override fun write(
+                            bytes: ByteArray,
+                            offset: Int,
+                            length: Int,
+                        ) = out.write(bytes, offset, length)
                         override fun close() {
                             super.close()
                             RandomAccessFile(destination, "rw").use { it.setLength(source.length() / 2) }
@@ -76,7 +80,11 @@ class EreaderExportSaveTest {
                 destination,
                 write = {
                     object : FilterOutputStream(destination.outputStream()) {
-                        override fun write(bytes: ByteArray, offset: Int, length: Int) = out.write(bytes, offset, length)
+                        override fun write(
+                            bytes: ByteArray,
+                            offset: Int,
+                            length: Int,
+                        ) = out.write(bytes, offset, length)
                         override fun close() {
                             super.close()
                             RandomAccessFile(destination, "rw").use {
