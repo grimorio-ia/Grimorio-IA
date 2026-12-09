@@ -89,6 +89,8 @@ import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
+import eu.kanade.tachiyomi.ui.converter.FileConversionService
+import eu.kanade.tachiyomi.ui.converter.FileConverterScreen
 import eu.kanade.tachiyomi.ui.deeplink.DeepLinkScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
@@ -643,6 +645,10 @@ class MainActivity : BaseActivity() {
         }
 
         val tabToOpen = when (intent.action) {
+            FileConversionService.ACTION_OPEN -> {
+                if (navigator.lastItem !is FileConverterScreen) navigator.push(FileConverterScreen())
+                null
+            }
             WifiTransferService.ACTION_OPEN -> {
                 if (navigator.lastItem !is WifiTransferScreen) navigator.push(WifiTransferScreen())
                 null

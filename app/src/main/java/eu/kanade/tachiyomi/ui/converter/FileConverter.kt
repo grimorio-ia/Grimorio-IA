@@ -25,6 +25,7 @@ import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
 import eu.kanade.tachiyomi.ui.reader.upscale.RemotePageUpscaler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,6 +33,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import logcat.LogPriority
@@ -71,6 +73,9 @@ internal data class ConverterState(
     val results: List<ConverterResult> = emptyList(),
     val cancelling: Boolean = false,
     val cancelled: Boolean = false,
+    val session: Int = 0,
+    val background: Boolean = false,
+    val backgroundError: Boolean = false,
 )
 
 @Inject
@@ -149,7 +154,7 @@ class FileConverter(
         }
     }
 
-    internal fun start(options: ConverterOptions) {
+    internal fun start(options: ConverterOptions, background: Boolean) {
         val snapshot = state.value
         val folder = snapshot.folder ?: return
         val inputs = snapshot.inputs.filter { it.type != null }
@@ -160,9 +165,15 @@ class FileConverter(
             return
         }
         mutableState.update {
-            it.copy(progress = ConverterProgress(first.name, 1, inputs.size), results = emptyList(), cancelled = false)
+            it.copy(
+                progress = ConverterProgress(first.name, 1, inputs.size),
+                results = emptyList(),
+                cancelled = false,
+                session = snapshot.session + 1,
+                backgroundError = false,
+            )
         }
-        conversion = scope.launch(Dispatchers.IO) {
+        val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             val remoteModel = readerPreferences.remoteAiModel.get()
             val remote = mutableMapOf<AiOutput, RemotePageUpscaler>()
             inputs.forEachIndexed { index, input ->
@@ -205,18 +216,51 @@ class FileConverter(
                 }
                 mutableState.update { it.copy(results = it.results + result) }
             }
-        }.apply {
-            invokeOnCompletion { failure ->
-                mutableState.update {
-                    it.copy(progress = null, cancelling = false, cancelled = failure is CancellationException)
-                }
+        }
+        conversion = job
+        job.invokeOnCompletion { failure ->
+            mutableState.update {
+                it.copy(
+                    progress = null,
+                    cancelling = false,
+                    cancelled = failure is CancellationException,
+                    background = false,
+                )
+            }
+        }
+        if (background) startBackground()
+        job.start()
+    }
+
+    internal fun startBackground() {
+        val snapshot = state.value
+        if (snapshot.progress == null || snapshot.background || snapshot.cancelling) return
+        val active = mutableState.updateAndGet {
+            if (it.progress == null) it else it.copy(background = true, backgroundError = false)
+        }
+        if (active.progress == null) return
+        try {
+            FileConversionService.start(app, snapshot.session)
+        } catch (e: RuntimeException) {
+            backgroundFailed(snapshot.session, e)
+        }
+    }
+
+    internal fun backgroundFailed(session: Int, error: RuntimeException) {
+        logcat(LogPriority.WARN, error) { "Could not start background conversion" }
+        mutableState.update {
+            if (it.session == session && it.progress != null) {
+                it.copy(background = false, backgroundError = true)
+            } else {
+                it
             }
         }
     }
 
-    internal fun cancel() {
-        if (state.value.progress == null) return
-        mutableState.update { it.copy(cancelling = true) }
+    internal fun cancel(session: Int = state.value.session) {
+        val snapshot = state.value
+        if (snapshot.session != session || snapshot.progress == null) return
+        mutableState.update { if (it.progress == null) it else it.copy(cancelling = true) }
         conversion?.cancel()
     }
 

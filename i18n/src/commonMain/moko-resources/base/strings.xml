@@ -796,6 +796,7 @@
     <string name="manga_download">Download</string>
     <string name="download_unread">Unread</string>
     <string name="download_all_originals">Download all originals</string>
+    <string name="download_all_source_limit">Some sources limit how many chapters you can download in a row. If the source reports too many requests (HTTP 429) or asks you to wait, give it some time before retrying the remaining chapters from the download queue. Chapters that finished stay saved.</string>
     <string name="download_bookmarked">Bookmarked</string>
     <string name="custom_cover">Custom cover</string>
     <string name="manga_cover">Cover</string>
@@ -1382,6 +1383,8 @@
     <string name="wifi_transfer_received">Transfer received.</string>
     <string name="wifi_transfer_kept">%1$d existing items were kept.</string>
     <string name="wifi_transfer_progress">%1$d of %2$d items complete</string>
+    <string name="wifi_transfer_sending_percent_speed">%1$d%% · %2$.2f MB/s</string>
+    <string name="wifi_transfer_sending_bytes_speed">%1$s sent · %2$.2f MB/s</string>
     <string name="wifi_transfer_no_files">There are no files to send in this selection.</string>
     <string name="wifi_transfer_wifi_required">Connect to Wi-Fi and try again.</string>
     <string name="wifi_transfer_address_failed">Select a receiving device or check the manual address.</string>
@@ -1449,6 +1452,13 @@
     <string name="file_converter_start">Upscale file</string>
     <string name="file_converter_start_batch">Upscale %1$d files</string>
     <string name="file_converter_cancelling">Cancelling…</string>
+    <string name="file_converter_background">Convert in the background</string>
+    <string name="file_converter_background_hint">Keep converting when you leave this screen or lock your device.</string>
+    <string name="file_converter_continue_background">Continue in the background</string>
+    <string name="file_converter_background_active">Converting in the background</string>
+    <string name="file_converter_background_failed">Could not start background conversion. Keep the app open or try again.</string>
+    <string name="file_converter_background_done">Conversion finished</string>
+    <string name="file_converter_background_result">%1$d of %2$d processed files saved</string>
     <string name="file_converter_cancelled">Conversion cancelled</string>
     <string name="file_converter_processed">Processed files</string>
     <string name="file_converter_complete">Results</string>

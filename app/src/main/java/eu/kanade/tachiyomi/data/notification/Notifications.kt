@@ -23,6 +23,9 @@ object Notifications {
     const val CHANNEL_WIFI_TRANSFER = "wifi_transfer"
     const val ID_WIFI_TRANSFER = 810
     const val ID_WIFI_TRANSFER_RESULT = 811
+    const val CHANNEL_FILE_CONVERSION = "file_conversion"
+    const val ID_FILE_CONVERSION = 812
+    const val ID_FILE_CONVERSION_RESULT = 813
 
     /**
      * Notification channel and ids used by the library updater.
@@ -126,6 +129,10 @@ object Notifications {
                 },
                 buildNotificationChannel(CHANNEL_WIFI_TRANSFER, IMPORTANCE_LOW) {
                     setName(context.stringResource(MR.strings.wifi_transfer_title))
+                    setShowBadge(false)
+                },
+                buildNotificationChannel(CHANNEL_FILE_CONVERSION, IMPORTANCE_LOW) {
+                    setName(context.stringResource(MR.strings.file_converter_title))
                     setShowBadge(false)
                 },
                 buildNotificationChannel(CHANNEL_LIBRARY_PROGRESS, IMPORTANCE_LOW) {

@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.transfer.TransferOffer
 import eu.kanade.tachiyomi.data.transfer.TransferPairing
 import eu.kanade.tachiyomi.data.transfer.TransferReceipt
 import eu.kanade.tachiyomi.data.transfer.TransferTlsReceiver
+import eu.kanade.tachiyomi.data.transfer.TransferWire
 import eu.kanade.tachiyomi.data.transfer.WifiLink
 import eu.kanade.tachiyomi.data.transfer.WifiTransferNetwork
 import eu.kanade.tachiyomi.data.transfer.transferClientTls
@@ -24,11 +25,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
@@ -40,6 +44,7 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLSocket
 
@@ -97,6 +102,7 @@ internal data class WifiTransferState(
     val localName: String? = null,
     val completed: Int = 0,
     val bytes: Long = 0,
+    val bytesPerSecond: Double = 0.0,
     val kept: Int = 0,
     val saved: Int = 0,
     val canRetry: Boolean = false,
@@ -226,30 +232,7 @@ class WifiTransferController(
                         if (start == REJECTED) throw TransferFailure(TransferIssue.DECLINED)
                         if (start == PEER_PAUSED) throw TransferFailure(TransferIssue.PEER_PAUSED)
                         if (start !in 0..plan.offer.items.size) throw TransferFailure(TransferIssue.INTERRUPTED)
-                        var bytes = plan.offer.items.take(start).sumOf { item -> item.files.sumOf { it.bytes ?: 0 } }
-                        update(operation) {
-                            it.copy(phase = TransferPhase.TRANSFERRING, completed = start, bytes = bytes)
-                        }
-                        val track = transferProgress(operation) {
-                            bytes += it
-                            bytes
-                        }
-                        for (index in start until plan.offer.items.size) {
-                            val item = plan.offer.items[index]
-                            for ((file, uri) in item.files.zip(plan.inputs[index])) {
-                                currentCoroutineContext().ensureActive()
-                                val input = try {
-                                    storage.open(uri)
-                                } catch (error: SecurityException) {
-                                    throw TransferFailure(TransferIssue.SOURCE_UNAVAILABLE, error)
-                                } catch (error: IOException) {
-                                    throw TransferFailure(TransferIssue.SOURCE_UNAVAILABLE, error)
-                                }
-                                input.use { wire.sendFile(file, it, track) }
-                            }
-                            if (wire.readStatus() != index + 1) throw TransferFailure(TransferIssue.INTERRUPTED)
-                            update(operation) { it.copy(completed = index + 1, bytes = bytes) }
-                        }
+                        sendFiles(operation, wire, plan, start)
                         update(operation) { it.copy(phase = TransferPhase.COMPLETE) }
                     }
                 } catch (error: SSLHandshakeException) {
@@ -519,6 +502,53 @@ class WifiTransferController(
         }
     }
 
+    private suspend fun sendFiles(
+        operation: TransferOperation,
+        wire: TransferWire,
+        plan: OutgoingTransfer,
+        start: Int,
+    ) = coroutineScope {
+        val resumedBytes = plan.offer.items.take(start).sumOf { item -> item.files.sumOf { it.bytes ?: 0 } }
+        val bytes = AtomicLong(resumedBytes)
+        update(operation) {
+            it.copy(phase = TransferPhase.TRANSFERRING, completed = start, bytes = resumedBytes, bytesPerSecond = 0.0)
+        }
+        val startedAt = System.nanoTime()
+        val speed = launch {
+            var previousBytes = resumedBytes
+            var previousTime = startedAt
+            while (isActive) {
+                delay(500)
+                val sent = bytes.get()
+                val now = System.nanoTime()
+                val bytesPerSecond = (sent - previousBytes) * 1_000_000_000.0 / (now - previousTime)
+                update(operation) { it.copy(bytes = maxOf(it.bytes, sent), bytesPerSecond = bytesPerSecond) }
+                previousBytes = sent
+                previousTime = now
+            }
+        }
+        try {
+            for (index in start until plan.offer.items.size) {
+                val item = plan.offer.items[index]
+                for ((file, uri) in item.files.zip(plan.inputs[index])) {
+                    ensureActive()
+                    val input = try {
+                        storage.open(uri)
+                    } catch (error: SecurityException) {
+                        throw TransferFailure(TransferIssue.SOURCE_UNAVAILABLE, error)
+                    } catch (error: IOException) {
+                        throw TransferFailure(TransferIssue.SOURCE_UNAVAILABLE, error)
+                    }
+                    input.use { wire.sendFile(file, it) { count -> bytes.addAndGet(count.toLong()) } }
+                }
+                if (wire.readStatus() != index + 1) throw TransferFailure(TransferIssue.INTERRUPTED)
+                update(operation) { it.copy(completed = index + 1, bytes = bytes.get()) }
+            }
+        } finally {
+            speed.cancel()
+        }
+    }
+
     private fun transferProgress(operation: TransferOperation, increment: (Int) -> Long): (Int) -> Unit {
         var lastUpdate = 0L
         return { delta ->
@@ -554,6 +584,7 @@ class WifiTransferController(
                 incoming = null,
                 completed = if (preserveProgress) it.completed else 0,
                 bytes = if (preserveProgress) it.bytes else 0,
+                bytesPerSecond = 0.0,
                 kept = 0,
                 saved = 0,
                 canRetry = direction == TransferDirection.SEND,

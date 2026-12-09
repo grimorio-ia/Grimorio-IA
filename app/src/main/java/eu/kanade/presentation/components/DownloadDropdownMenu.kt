@@ -1,9 +1,15 @@
 package eu.kanade.presentation.components
 
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpOffset
 import eu.kanade.presentation.manga.DownloadAction
@@ -20,32 +26,62 @@ fun DownloadDropdownMenu(
     offset: DpOffset? = null,
     showAiActions: Boolean = false,
 ) {
+    var pendingDownload by rememberSaveable { mutableStateOf<DownloadAction?>(null) }
+    val chooseDownload: (DownloadAction) -> Unit = { action ->
+        when (action) {
+            DownloadAction.ALL_CHAPTERS, DownloadAction.AI_ALL_CHAPTERS -> pendingDownload = action
+            else -> onDownloadClicked(action)
+        }
+    }
+    pendingDownload?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pendingDownload = null },
+            title = {
+                Text(
+                    stringResource(
+                        if (action == DownloadAction.AI_ALL_CHAPTERS) {
+                            MR.strings.ai_download_all
+                        } else {
+                            MR.strings.download_all_originals
+                        },
+                    ),
+                )
+            },
+            text = { Text(stringResource(MR.strings.download_all_source_limit)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDownload = null
+                        onDownloadClicked(action)
+                    },
+                ) { Text(stringResource(MR.strings.action_download)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDownload = null }) { Text(stringResource(MR.strings.action_cancel)) }
+            },
+        )
+    }
+    val content: @Composable () -> Unit = {
+        DownloadDropdownMenuItems(
+            onDismissRequest = onDismissRequest,
+            onDownloadClicked = chooseDownload,
+            showAiActions = showAiActions,
+        )
+    }
     if (offset != null) {
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = onDismissRequest,
             modifier = modifier,
             offset = offset,
-            content = {
-                DownloadDropdownMenuItems(
-                    onDismissRequest = onDismissRequest,
-                    onDownloadClicked = onDownloadClicked,
-                    showAiActions = showAiActions,
-                )
-            },
+            content = { content() },
         )
     } else {
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = onDismissRequest,
             modifier = modifier,
-            content = {
-                DownloadDropdownMenuItems(
-                    onDismissRequest = onDismissRequest,
-                    onDownloadClicked = onDownloadClicked,
-                    showAiActions = showAiActions,
-                )
-            },
+            content = { content() },
         )
     }
 }

@@ -177,6 +177,7 @@
     <string name="manga_download">Fazer download</string>
     <string name="download_unread">Não lidos</string>
     <string name="download_all_originals">Baixar todos os originais</string>
+    <string name="download_all_source_limit">Algumas fontes limitam quantos capítulos você pode baixar em sequência. Se a fonte avisar que houve excesso de downloads (HTTP 429) ou pedir para aguardar, espere um pouco e tente baixar os capítulos restantes pela fila de downloads. Os capítulos concluídos ficam salvos.</string>
     <string name="confirm_delete_chapters">Você tem certeza que quer excluir os capítulos selecionados?</string>
     <string name="manga_tracking_tab">Monitoramento</string>
     <string name="reading">Lendo</string>
@@ -1211,6 +1212,8 @@
     <string name="wifi_transfer_received">Envio recebido.</string>
     <string name="wifi_transfer_kept">%1$d itens já estavam no aparelho e foram preservados.</string>
     <string name="wifi_transfer_progress">%1$d de %2$d itens concluídos</string>
+    <string name="wifi_transfer_sending_percent_speed">%1$d%% · %2$.2f MB/s</string>
+    <string name="wifi_transfer_sending_bytes_speed">%1$s enviados · %2$.2f MB/s</string>
     <string name="wifi_transfer_no_files">A seleção está sem arquivos disponíveis para envio.</string>
     <string name="wifi_transfer_wifi_required">Conecte-se ao Wi-Fi e tente novamente.</string>
     <string name="wifi_transfer_address_failed">Selecione o aparelho de destino ou confira o endereço manual.</string>
@@ -1278,6 +1281,13 @@
     <string name="file_converter_start">Aprimorar arquivo</string>
     <string name="file_converter_start_batch">Aprimorar %1$d arquivos</string>
     <string name="file_converter_cancelling">Cancelando…</string>
+    <string name="file_converter_background">Converter em segundo plano</string>
+    <string name="file_converter_background_hint">Continue a conversão ao sair desta tela ou bloquear o aparelho.</string>
+    <string name="file_converter_continue_background">Continuar em segundo plano</string>
+    <string name="file_converter_background_active">Convertendo em segundo plano</string>
+    <string name="file_converter_background_failed">Não foi possível iniciar em segundo plano. Mantenha o app aberto ou tente novamente.</string>
+    <string name="file_converter_background_done">Conversão concluída</string>
+    <string name="file_converter_background_result">%1$d de %2$d arquivos processados foram salvos</string>
     <string name="file_converter_cancelled">Conversão cancelada</string>
     <string name="file_converter_processed">Arquivos processados</string>
     <string name="file_converter_complete">Resultados</string>

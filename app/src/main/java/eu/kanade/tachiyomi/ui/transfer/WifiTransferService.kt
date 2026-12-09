@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.transfer.TransferOffer
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +58,7 @@ class WifiTransferService : Service() {
         manager.cancel(Notifications.ID_WIFI_TRANSFER_RESULT)
         watch?.cancel()
         watch = scope.launch {
-            var last: Triple<TransferPhase, Int, Int?>? = null
+            var last: Triple<TransferPhase, Int?, Double>? = null
             var lastUpdate = 0L
             controller.state.collect { state ->
                 if (state.session != requested || !state.phase.active) {
@@ -72,7 +73,7 @@ class WifiTransferService : Service() {
                     cancel()
                     return@collect
                 }
-                val key = Triple(state.phase, state.completed, progress(state))
+                val key = Triple(state.phase, progress(state), state.bytesPerSecond)
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (last?.first != state.phase || (key != last && now - lastUpdate >= 750)) {
                     last = key
@@ -93,8 +94,7 @@ class WifiTransferService : Service() {
 
     private fun progress(state: WifiTransferState): Int? {
         val offer = if (state.direction == TransferDirection.RECEIVE) state.incoming else state.outgoing?.offer
-        val size = offer?.takeUnless { it.hasUnknownSize }?.knownBytes?.takeIf { it > 0 } ?: return null
-        return (100 * state.bytes.toDouble() / size).toInt().coerceIn(0, 100)
+        return offer?.let { state.progressPercent(it) }
     }
 
     private fun notification(state: WifiTransferState, ongoing: Boolean): Notification {
@@ -113,7 +113,14 @@ class WifiTransferService : Service() {
         }
         val message = when (state.phase) {
             TransferPhase.PAIRING, TransferPhase.REVIEW -> stringResource(MR.strings.wifi_transfer_notification_open)
-            TransferPhase.TRANSFERRING -> Formatter.formatFileSize(this, state.bytes)
+            TransferPhase.TRANSFERRING -> {
+                val outgoing = state.outgoing?.offer
+                if (!receiving && outgoing != null) {
+                    state.sendingMetrics(this, outgoing)
+                } else {
+                    Formatter.formatFileSize(this, state.bytes)
+                }
+            }
             else -> state.peerName
         }
         val open = Intent(this, MainActivity::class.java).setAction(ACTION_OPEN)
@@ -155,5 +162,25 @@ class WifiTransferService : Service() {
             val intent = Intent(context, WifiTransferService::class.java).putExtra(EXTRA_SESSION, session)
             ContextCompat.startForegroundService(context, intent)
         }
+    }
+}
+
+internal fun WifiTransferState.progressPercent(offer: TransferOffer): Int? {
+    if (offer.hasUnknownSize) return null
+    val total = offer.knownBytes.takeIf { it > 0 } ?: return null
+    return (100 * bytes.toDouble() / total).toInt().coerceIn(0, 100)
+}
+
+internal fun WifiTransferState.sendingMetrics(context: Context, offer: TransferOffer): String {
+    val percent = progressPercent(offer)
+    val megabytesPerSecond = bytesPerSecond / 1_000_000
+    return if (percent != null) {
+        context.stringResource(MR.strings.wifi_transfer_sending_percent_speed, percent, megabytesPerSecond)
+    } else {
+        context.stringResource(
+            MR.strings.wifi_transfer_sending_bytes_speed,
+            Formatter.formatFileSize(context, bytes),
+            megabytesPerSecond,
+        )
     }
 }

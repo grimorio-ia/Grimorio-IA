@@ -948,6 +948,9 @@ private fun TransferProgress(state: WifiTransferState, offer: TransferOffer) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
     }
     if (state.phase == TransferPhase.TRANSFERRING) {
+        if (state.direction == TransferDirection.SEND) {
+            Supporting(state.sendingMetrics(LocalContext.current, offer))
+        }
         Supporting(stringResource(MR.strings.wifi_transfer_progress, state.completed, offer.items.size))
     }
 }
