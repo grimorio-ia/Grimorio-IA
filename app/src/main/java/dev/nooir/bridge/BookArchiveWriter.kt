@@ -13,6 +13,8 @@ enum class ArchiveImageType(val extension: String, val mime: String) {
     JPEG("jpg", "image/jpeg"),
 }
 
+data class EncodedArchiveImage(val bytes: ByteArray, val type: ArchiveImageType)
+
 // Retain the existing payload parameter name and default for source compatibility.
 data class ArchivePage(
     val chapter: String,

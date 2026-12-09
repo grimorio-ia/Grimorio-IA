@@ -1130,6 +1130,11 @@
     <string name="reader_export_panels">Quadro por quadro</string>
     <string name="reader_export_full_page">Páginas inteiras</string>
     <string name="reader_export_insert_full">Incluir página inteira antes dos cortes</string>
+    <string name="reader_export_epub_image_format">Formato das imagens no EPUB</string>
+    <string name="reader_export_epub_image_auto">Automático</string>
+    <string name="reader_export_epub_image_auto_summary">Usa o formato padrão de cada modo de exportação.</string>
+    <string name="reader_export_epub_image_jpg_summary">Compressão em alta qualidade para reduzir o tamanho do EPUB.</string>
+    <string name="reader_export_epub_image_png_summary">Compressão sem perdas. O EPUB pode ficar maior.</string>
     <string name="reader_export_file_layout">Organização dos arquivos</string>
     <string name="reader_export_single_file">Arquivo único</string>
     <string name="reader_export_file_per_chapter">Um arquivo por capítulo</string>

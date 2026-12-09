@@ -9,7 +9,9 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
 import android.provider.OpenableColumns
+import dev.nooir.bridge.ArchiveImageType
 import dev.nooir.bridge.ArchivePage
+import dev.nooir.bridge.EncodedArchiveImage
 import dev.nooir.bridge.GrayscaleConverter
 import dev.nooir.bridge.GrayscalePng
 import dev.nooir.bridge.ImageSharpen
@@ -60,8 +62,18 @@ class AndroidPageSource(
         diagnostics: PanelDiagnosticArchive? = null,
         chapterOrdinal: Int = 1,
         qualityDownscale: Boolean = false,
+        archiveImageType: ArchiveImageType = ArchiveImageType.PNG,
     ): Sequence<QuantizedPage> = renderedPages(
-        inputUris, width, height, depth, options, fixedFramebuffer, diagnostics, chapterOrdinal, qualityDownscale,
+        inputUris,
+        width,
+        height,
+        depth,
+        options,
+        fixedFramebuffer,
+        diagnostics,
+        chapterOrdinal,
+        qualityDownscale,
+        archiveImageType = archiveImageType,
     )
 
     private fun renderedPages(
@@ -75,6 +87,7 @@ class AndroidPageSource(
         chapterOrdinal: Int = 1,
         qualityDownscale: Boolean = false,
         previewFrames: Int? = null,
+        archiveImageType: ArchiveImageType = ArchiveImageType.PNG,
     ): Sequence<QuantizedPage> = sourcePages(inputUris, previewFrames != null) { filename, index, open ->
         val pageOptions = optionsForFile(filename, options).let {
             if (index == 0 && options.keepChapterFirstPageWhole) {
@@ -87,7 +100,7 @@ class AndroidPageSource(
         try {
             for (page in render(
                 image, width, height, depth, pageOptions, fixedFramebuffer, diagnostics, chapterOrdinal, index, open,
-                qualityDownscale, previewFrames,
+                qualityDownscale, previewFrames, archiveImageType,
             )) {
                 yield(page)
             }
@@ -100,18 +113,26 @@ class AndroidPageSource(
         inputUris: List<Uri>,
         chapter: String,
         cropWhiteMargins: Boolean,
+        imageFormat: ArchiveImageType?,
         onMarginCropSkipped: () -> Unit,
     ): Sequence<ArchivePage> = sourcePages(inputUris) { _, _, open ->
-        yield(preservedEpubPage(chapter, open, cropWhiteMargins, workspace, checkActive, onMarginCropSkipped))
+        yield(
+            preservedEpubPage(
+                chapter, open, cropWhiteMargins, workspace, checkActive, imageFormat, onMarginCropSkipped,
+            ),
+        )
     }
 
     internal fun previewPreservedPage(
         sourceUri: Uri,
         cropWhiteMargins: Boolean,
+        imageFormat: ArchiveImageType?,
         onMarginCropSkipped: () -> Unit,
     ): Bitmap = sourcePages<Bitmap>(listOf(sourceUri), firstOnly = true) { _, _, open ->
-        if (cropWhiteMargins) {
-            val page = preservedEpubPage("", open, true, workspace, checkActive, onMarginCropSkipped)
+        if (cropWhiteMargins || imageFormat != null) {
+            val page = preservedEpubPage(
+                "", open, cropWhiteMargins, workspace, checkActive, imageFormat, onMarginCropSkipped,
+            )
             yield(decode { page.imagePng.inputStream() })
         } else {
             yield(decode(open))
@@ -170,6 +191,7 @@ class AndroidPageSource(
         fixedFramebuffer: Boolean = true,
         maxFrames: Int = 24,
         qualityDownscale: Boolean = false,
+        archiveImageType: ArchiveImageType = ArchiveImageType.PNG,
     ): List<QuantizedPage> {
         require(maxFrames in 1..64) { "Preview frame limit must be 1..64" }
         return renderedPages(
@@ -181,6 +203,7 @@ class AndroidPageSource(
             fixedFramebuffer,
             qualityDownscale = qualityDownscale,
             previewFrames = maxFrames,
+            archiveImageType = archiveImageType,
         ).toList()
     }
 
@@ -470,6 +493,7 @@ class AndroidPageSource(
         rawInput: (() -> InputStream)? = null,
         qualityDownscale: Boolean = false,
         maxFrames: Int? = null,
+        archiveImageType: ArchiveImageType = ArchiveImageType.PNG,
     ): Sequence<QuantizedPage> = sequence {
         val debug = diagnostics?.beginPage(chapterOrdinal, sourceIndex, src)
         val auto = options.panelMode != "OFF" && options.orientation == "AUTO_FIT"
@@ -758,16 +782,25 @@ class AndroidPageSource(
                     val luminance = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
                     gray[i] = ((128f + (luminance - 128f) * boost).toInt().coerceIn(0, 255)).toByte()
                 }
-                val colorPng = if (options.epubColor) {
-                    ByteArrayOutputStream().use { buffer ->
-                        check(rendered.compress(Bitmap.CompressFormat.PNG, 100, buffer)) { "Color PNG encoding failed" }
-                        buffer.toByteArray()
+                val archiveImage = when {
+                    options.archiveGrayscale && !options.epubColor && archiveImageType == ArchiveImageType.PNG ->
+                        GrayscalePng.encodeGray(frameWidth, frameHeight, gray)
+                    options.epubColor || options.archiveGrayscale -> {
+                        if (!options.epubColor) {
+                            for (i in rgb.indices) {
+                                val value = gray[i].toInt() and 255
+                                rgb[i] = Color.rgb(value, value, value)
+                            }
+                            rendered.setPixels(rgb, 0, frameWidth, 0, 0, frameWidth, frameHeight)
+                        }
+                        if (archiveImageType == ArchiveImageType.JPEG) rendered.setHasAlpha(false)
+                        ByteArrayOutputStream().use { buffer ->
+                            rendered.writeArchiveImage(archiveImageType, buffer)
+                            buffer.toByteArray()
+                        }
                     }
-                } else if (options.archiveGrayscale) {
-                    GrayscalePng.encodeGray(frameWidth, frameHeight, gray)
-                } else {
-                    null
-                }
+                    else -> null
+                }?.let { EncodedArchiveImage(it, archiveImageType) }
                 val quantized = GrayscaleConverter.quantize(
                     frameWidth,
                     frameHeight,
@@ -776,7 +809,7 @@ class AndroidPageSource(
                     options.renderAlgorithm,
                     options.dither,
                 )
-                yield(if (colorPng == null) quantized else quantized.copy(colorPng = colorPng))
+                yield(if (archiveImage == null) quantized else quantized.copy(archiveImage = archiveImage))
             } finally {
                 rendered.recycle()
             }

@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import dev.nooir.bridge.ArchiveImageType
 import dev.nooir.bridge.ExportFormat
 import dev.nooir.bridge.NooirDeviceProfiles
 import dev.nooir.bridge.SharpeningLevel
@@ -108,6 +109,7 @@ internal class EreaderExportScreen(
         var format by rememberSaveable { mutableStateOf(ExportFormat.AUTO) }
         var preservedFormat by rememberSaveable { mutableStateOf(ExportFormat.EPUB) }
         var epubImageMode by rememberSaveable { mutableStateOf(EpubImageMode.PRESERVE) }
+        var epubImageFormat by rememberSaveable { mutableStateOf<ArchiveImageType?>(null) }
         var keepColor by rememberSaveable { mutableStateOf(true) }
         var crop by rememberSaveable { mutableStateOf(false) }
         var split by rememberSaveable { mutableStateOf(false) }
@@ -281,6 +283,7 @@ internal class EreaderExportScreen(
                     resolved,
                     options,
                     epubImageMode,
+                    epubImageFormat,
                     destination,
                 )
             } else {
@@ -297,6 +300,7 @@ internal class EreaderExportScreen(
             format,
             preservedFormat,
             epubImageMode,
+            epubImageFormat,
             options.sharpeningLevel,
             keepColor,
             crop,
@@ -702,6 +706,11 @@ internal class EreaderExportScreen(
                         }
                     }
                 }
+                if (resolved?.isEpub() == true) {
+                    item {
+                        EpubImageFormatOptions(epubImageFormat, !backgroundBusy && job == null) { epubImageFormat = it }
+                    }
+                }
                 item {
                     if (preserveEpub) {
                         ExportToggle(stringResource(MR.strings.reader_export_crop), crop, job == null) { crop = it }
@@ -794,6 +803,7 @@ internal class EreaderExportScreen(
                                             selectedFormat,
                                             options,
                                             epubImageMode,
+                                            epubImageFormat,
                                         )
                                     } catch (e: CancellationException) {
                                         throw e
@@ -824,6 +834,7 @@ internal class EreaderExportScreen(
                                         exportedFormat,
                                         options,
                                         epubImageMode,
+                                        epubImageFormat,
                                     )
                                     if (started) requestNotifications()
                                 }
@@ -1024,6 +1035,46 @@ private fun ExportModeOptions(mode: EpubImageMode, enabled: Boolean, onChange: (
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun EpubImageFormatOptions(
+    selected: ArchiveImageType?,
+    enabled: Boolean,
+    onChange: (ArchiveImageType?) -> Unit,
+) {
+    Text(stringResource(MR.strings.reader_export_epub_image_format), style = MaterialTheme.typography.titleMedium)
+    FlowRow(
+        modifier = Modifier.selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(null, ArchiveImageType.JPEG, ArchiveImageType.PNG).forEach { format ->
+            FilterChip(
+                selected = selected == format,
+                onClick = { onChange(format) },
+                enabled = enabled,
+                label = {
+                    Text(
+                        when (format) {
+                            null -> stringResource(MR.strings.reader_export_epub_image_auto)
+                            ArchiveImageType.JPEG -> "JPG"
+                            ArchiveImageType.PNG -> "PNG"
+                        },
+                    )
+                },
+            )
+        }
+    }
+    val summary = when (selected) {
+        null -> MR.strings.reader_export_epub_image_auto_summary
+        ArchiveImageType.JPEG -> MR.strings.reader_export_epub_image_jpg_summary
+        ArchiveImageType.PNG -> MR.strings.reader_export_epub_image_png_summary
+    }
+    Text(
+        stringResource(summary),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.export
 
 import android.content.Context
 import android.net.Uri
+import dev.nooir.bridge.ArchiveImageType
 import dev.nooir.bridge.ExportFormat
 import dev.nooir.mangabridge.MangaConversionOptions
 import dev.zacsweers.metro.AppScope
@@ -99,13 +100,16 @@ class BackgroundEreaderExport(
         format: ExportFormat,
         options: MangaConversionOptions,
         mode: EpubImageMode,
+        epubImageFormat: ArchiveImageType?,
     ) = start(
         location,
         book.metadata.title,
         BackgroundExportProgress(BackgroundExportPhase.PREPARING, total = book.chapters.size),
         BackgroundExportOutcome.PREPARE_FAILED,
     ) { session ->
-        val result = createEreaderExport(app, book, profileId, format, options, mode) { current, total ->
+        val result = createEreaderExport(
+            app, book, profileId, format, options, mode, epubImageFormat,
+        ) { current, total ->
             progress(session, BackgroundExportProgress(BackgroundExportPhase.PREPARING, current, total))
         }
         val completed = state.value.copy(
@@ -142,6 +146,7 @@ class BackgroundEreaderExport(
         format: ExportFormat,
         options: MangaConversionOptions,
         mode: EpubImageMode,
+        epubImageFormat: ArchiveImageType?,
         destination: Uri,
     ): Boolean {
         val initial = BackgroundExportProgress(BackgroundExportPhase.EXPORTING_CHAPTERS, total = book.chapters.size)
@@ -153,6 +158,7 @@ class BackgroundEreaderExport(
                 format,
                 options,
                 mode,
+                epubImageFormat,
                 destination,
                 onFolder = { name -> mutableState.update { it.copy(filename = name) } },
                 onVerifiedChapter = { count, skippedCrop ->

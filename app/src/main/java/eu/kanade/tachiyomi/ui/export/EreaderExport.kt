@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Xml
 import com.hippo.unifile.UniFile
+import dev.nooir.bridge.ArchiveImageType
 import dev.nooir.bridge.ArchivePage
 import dev.nooir.bridge.BookArchiveWriter
 import dev.nooir.bridge.BookChapter
@@ -183,6 +184,7 @@ internal suspend fun exportSeriesByChapter(
     format: ExportFormat,
     options: MangaConversionOptions,
     mode: EpubImageMode,
+    epubImageFormat: ArchiveImageType?,
     destination: Uri,
     onFolder: (String) -> Unit,
     onVerifiedChapter: (Int, Boolean) -> Unit,
@@ -201,7 +203,9 @@ internal suspend fun exportSeriesByChapter(
             chapters = listOf(chapter),
             missing = emptyList(),
         )
-        val prepared = createEreaderExport(context, chapterBook, profileId, format, options, mode) { _, _ -> }
+        val prepared = createEreaderExport(
+            context, chapterBook, profileId, format, options, mode, epubImageFormat,
+        ) { _, _ -> }
         try {
             ensureActive()
             val folder = seriesFolder ?: run {
@@ -425,6 +429,7 @@ internal suspend fun previewEreaderExport(
     format: ExportFormat,
     options: MangaConversionOptions,
     epubImageMode: EpubImageMode,
+    epubImageFormat: ArchiveImageType?,
 ): EreaderExportPreview = withContext(Dispatchers.IO) {
     val temporary = freshExportFile(context, "preview", "png").parentFile!!
     try {
@@ -436,7 +441,9 @@ internal suspend fun previewEreaderExport(
         if (epubImageMode == EpubImageMode.PRESERVE) {
             require(format.isEpub())
             var skippedMarginCrop = false
-            val bitmap = reader.previewPreservedPage(uri, options.cropWhiteMargins) { skippedMarginCrop = true }
+            val bitmap = reader.previewPreservedPage(uri, options.cropWhiteMargins, epubImageFormat) {
+                skippedMarginCrop = true
+            }
             return@withContext EreaderExportPreview(bitmap, skippedMarginCrop)
         }
         val profile = NooirDeviceProfiles.forId(requireNotNull(profileId))
@@ -452,8 +459,9 @@ internal suspend fun previewEreaderExport(
             fixed,
             maxFrames = 1,
             qualityDownscale = format.isEpub() && chapter.isAi,
+            archiveImageType = epubImageFormat.takeIf { format.isEpub() } ?: ArchiveImageType.PNG,
         ).first()
-        val bytes = page.colorPng ?: GrayscalePng.encode(page)
+        val bytes = page.archiveImage?.bytes ?: GrayscalePng.encode(page)
         EreaderExportPreview(checkNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)))
     } finally {
         temporary.deleteRecursively()
@@ -479,6 +487,7 @@ internal suspend fun createEreaderExport(
     choice: ExportFormat,
     options: MangaConversionOptions,
     epubImageMode: EpubImageMode,
+    epubImageFormat: ArchiveImageType?,
     onChapter: (Int, Int) -> Unit,
 ): EreaderExportResult = withContext(Dispatchers.IO) {
     val preserve = epubImageMode == EpubImageMode.PRESERVE
@@ -546,6 +555,7 @@ internal suspend fun createEreaderExport(
                                 chapter.files,
                                 chapter.title,
                                 options.cropWhiteMargins,
+                                epubImageFormat,
                                 onMarginCropSkipped = { skippedMarginCrop = true },
                             )) {
                                 pageCount++
@@ -562,14 +572,16 @@ internal suspend fun createEreaderExport(
                             renderOptions.copy(archiveGrayscale = !options.epubColor),
                             false,
                             qualityDownscale = format.isEpub() && chapter.isAi,
+                            archiveImageType = epubImageFormat.takeIf { format.isEpub() } ?: ArchiveImageType.PNG,
                         )) {
                             pageCount++
                             yield(
                                 ArchivePage(
                                     chapter.title,
-                                    page.colorPng ?: GrayscalePng.encode(page),
+                                    page.archiveImage?.bytes ?: GrayscalePng.encode(page),
                                     page.width,
                                     page.height,
+                                    imageType = page.archiveImage?.type ?: ArchiveImageType.PNG,
                                 ),
                             )
                         }

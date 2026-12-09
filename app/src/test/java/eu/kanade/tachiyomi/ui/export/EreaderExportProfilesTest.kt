@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.export
 
+import dev.nooir.bridge.ArchiveImageType
 import dev.nooir.bridge.ArchivePage
 import dev.nooir.bridge.BookArchiveWriter
 import dev.nooir.bridge.ExportFormat
@@ -13,9 +14,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
+import javax.imageio.ImageIO
 
 class EreaderExportProfilesTest {
 
@@ -40,6 +43,33 @@ class EreaderExportProfilesTest {
                 }
                 else -> assertTrue(opf.contains("""name="orientation-lock" content="landscape""""))
             }
+        }
+    }
+
+    @Test
+    fun bothEpubVersionsReferenceEachPageUsingItsEncodedImageFormat() {
+        val jpg = ByteArrayOutputStream().apply {
+            check(ImageIO.write(BufferedImage(12, 8, BufferedImage.TYPE_INT_RGB), "jpg", this))
+        }.toByteArray()
+        val png = GrayscalePng.encodeGray(2, 3, byteArrayOf(0, 64, 127, 0, 0, 0))
+        val pages = listOf(
+            ArchivePage("Chapter 1", jpg, 12, 8, imageType = ArchiveImageType.JPEG),
+            ArchivePage("Chapter 2", png, 2, 3),
+        )
+
+        for (format in listOf(ExportFormat.EPUB, ExportFormat.EPUB2)) {
+            val book = ByteArrayOutputStream()
+            assertEquals(2, BookArchiveWriter.write(format, pages.asSequence(), book, ExtendedMetadata("Test book")))
+            val entries = ZipInputStream(book.toByteArray().inputStream()).use { zip ->
+                generateSequence { zip.nextEntry }.associate { it.name to zip.readBytes() }
+            }
+            assertArrayEquals(jpg, entries.getValue("OEBPS/images/p00001.jpg"))
+            assertArrayEquals(png, entries.getValue("OEBPS/images/p00002.png"))
+            val opf = entries.getValue("OEBPS/package.opf").decodeToString()
+            assertTrue(opf.contains("images/p00001.jpg\" media-type=\"image/jpeg\""))
+            assertTrue(opf.contains("images/p00002.png\" media-type=\"image/png\""))
+            assertTrue(entries.getValue("OEBPS/text/p00001.xhtml").decodeToString().contains("../images/p00001.jpg"))
+            assertTrue(entries.getValue("OEBPS/text/p00002.xhtml").decodeToString().contains("../images/p00002.png"))
         }
     }
 
