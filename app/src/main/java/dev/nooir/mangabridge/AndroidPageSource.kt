@@ -118,7 +118,13 @@ class AndroidPageSource(
     ): Sequence<ArchivePage> = sourcePages(inputUris) { _, _, open ->
         yield(
             preservedEpubPage(
-                chapter, open, cropWhiteMargins, workspace, checkActive, imageFormat, onMarginCropSkipped,
+                chapter,
+                open,
+                cropWhiteMargins,
+                workspace,
+                checkActive,
+                imageFormat,
+                onMarginCropSkipped,
             ),
         )
     }
@@ -131,7 +137,13 @@ class AndroidPageSource(
     ): Bitmap = sourcePages<Bitmap>(listOf(sourceUri), firstOnly = true) { _, _, open ->
         if (cropWhiteMargins || imageFormat != null) {
             val page = preservedEpubPage(
-                "", open, cropWhiteMargins, workspace, checkActive, imageFormat, onMarginCropSkipped,
+                "",
+                open,
+                cropWhiteMargins,
+                workspace,
+                checkActive,
+                imageFormat,
+                onMarginCropSkipped,
             )
             yield(decode { page.imagePng.inputStream() })
         } else {

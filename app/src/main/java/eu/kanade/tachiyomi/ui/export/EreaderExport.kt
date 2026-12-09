@@ -204,7 +204,13 @@ internal suspend fun exportSeriesByChapter(
             missing = emptyList(),
         )
         val prepared = createEreaderExport(
-            context, chapterBook, profileId, format, options, mode, epubImageFormat,
+            context,
+            chapterBook,
+            profileId,
+            format,
+            options,
+            mode,
+            epubImageFormat,
         ) { _, _ -> }
         try {
             ensureActive()

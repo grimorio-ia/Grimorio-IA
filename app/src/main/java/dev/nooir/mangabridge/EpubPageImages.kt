@@ -56,13 +56,23 @@ internal fun preservedEpubPage(
             try {
                 val full = PageRegion(0, 0, width, height)
                 val region = writePreservedImage(
-                    open, full, needsConversion, cropWhiteMargins, temporary, outputType, checkActive,
+                    open,
+                    full,
+                    needsConversion,
+                    cropWhiteMargins,
+                    temporary,
+                    outputType,
+                    checkActive,
                 )
                 if (region != null) {
                     checkActive()
                     require(temporary.length() in 1L..MAX_EPUB_IMAGE_BYTES) { "EPUB image exceeds the size limit" }
                     return ArchivePage(
-                        chapter, temporary.readBytes(), region.width, region.height, imageType = outputType,
+                        chapter,
+                        temporary.readBytes(),
+                        region.width,
+                        region.height,
+                        imageType = outputType,
                     )
                 }
             } finally {

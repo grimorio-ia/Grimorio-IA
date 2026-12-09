@@ -108,7 +108,13 @@ class BackgroundEreaderExport(
         BackgroundExportOutcome.PREPARE_FAILED,
     ) { session ->
         val result = createEreaderExport(
-            app, book, profileId, format, options, mode, epubImageFormat,
+            app,
+            book,
+            profileId,
+            format,
+            options,
+            mode,
+            epubImageFormat,
         ) { current, total ->
             progress(session, BackgroundExportProgress(BackgroundExportPhase.PREPARING, current, total))
         }
