@@ -35,7 +35,7 @@ internal fun preservedEpubPage(
     cropWhiteMargins: Boolean,
     workspace: File,
     checkActive: () -> Unit,
-    imageFormat: ArchiveImageType?,
+    imageFormat: ArchiveImageType? = null,
     onMarginCropSkipped: () -> Unit = {},
 ): ArchivePage {
     val (width, height, mime) = checkNotNull(MangaImageDecoding.readInfo(open)) { "Unsupported manga image" }
