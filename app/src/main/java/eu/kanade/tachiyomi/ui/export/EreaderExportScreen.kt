@@ -84,7 +84,7 @@ internal class EreaderExportScreen(
     private val initialSource: ChapterExportSource = ChapterExportSource.ORIGINAL,
     private val nativeOnly: Boolean = false,
 ) : Screen() {
-    internal val location = ExportScreenLocation(mangaId, chapterIds, initialSource, nativeOnly)
+    internal val location get() = ExportScreenLocation(mangaId, chapterIds, initialSource, nativeOnly)
 
     @Composable
     override fun Content() {
@@ -94,6 +94,7 @@ internal class EreaderExportScreen(
         val graph = context.appGraph
         val requestNotifications = rememberDownloadNotificationPermission()
         val backgroundExport = graph.backgroundEreaderExport
+        val location = remember { this@EreaderExportScreen.location }
         val backgroundState by backgroundExport.state.collectAsStateWithLifecycle()
         val ownBackground = backgroundState.takeIf { it.location == location }
         val backgroundBusy = backgroundState.progress != null
