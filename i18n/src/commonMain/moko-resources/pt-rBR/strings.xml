@@ -1102,6 +1102,12 @@
     <string name="reader_export_files_missing">O arquivo baixado não está disponível.</string>
     <string name="reader_export_failed">Não foi possível preparar o arquivo do capítulo.</string>
     <string name="reader_export_saved">Exportação salva.</string>
+    <string name="reader_export_background_option">Exportar em segundo plano</string>
+    <string name="reader_export_background_title">Exportando em segundo plano</string>
+    <string name="reader_export_background_ready">Arquivo pronto</string>
+    <string name="reader_export_background_choose">Escolher onde salvar</string>
+    <string name="reader_export_background_open">Abrir a exportação em andamento</string>
+    <string name="reader_export_background_failed">Não foi possível iniciar a exportação em segundo plano.</string>
     <string name="reader_export_save_copying">Salvando arquivo… %1$d%%</string>
     <string name="reader_export_save_verifying">Verificando arquivo salvo… %1$d%%</string>
     <string name="reader_export_save_cancelling">Cancelando salvamento…</string>

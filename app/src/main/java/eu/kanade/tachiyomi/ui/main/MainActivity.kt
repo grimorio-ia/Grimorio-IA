@@ -92,6 +92,8 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.converter.FileConversionService
 import eu.kanade.tachiyomi.ui.converter.FileConverterScreen
 import eu.kanade.tachiyomi.ui.deeplink.DeepLinkScreen
+import eu.kanade.tachiyomi.ui.export.EreaderExportScreen
+import eu.kanade.tachiyomi.ui.export.EreaderExportService
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
@@ -645,6 +647,19 @@ class MainActivity : BaseActivity() {
         }
 
         val tabToOpen = when (intent.action) {
+            EreaderExportService.ACTION_OPEN, EreaderExportService.ACTION_SAVE -> {
+                val export = appGraph.backgroundEreaderExport
+                val work = export.state.value
+                val session = intent.getIntExtra(EreaderExportService.EXTRA_SESSION, 0)
+                val location = work.location
+                if (location != null && work.session == session) {
+                    if (intent.action == EreaderExportService.ACTION_SAVE) export.requestSave(session)
+                    if ((navigator.lastItem as? EreaderExportScreen)?.location != location) {
+                        navigator.push(location.screen())
+                    }
+                }
+                null
+            }
             FileConversionService.ACTION_OPEN -> {
                 if (navigator.lastItem !is FileConverterScreen) navigator.push(FileConverterScreen())
                 null

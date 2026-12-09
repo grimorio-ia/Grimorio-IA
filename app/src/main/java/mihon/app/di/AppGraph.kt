@@ -39,6 +39,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.ui.base.delegate.SecureActivityDelegateImpl
 import eu.kanade.tachiyomi.ui.converter.FileConverter
+import eu.kanade.tachiyomi.ui.export.BackgroundEreaderExport
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -127,6 +128,7 @@ interface AppGraph : ViewModelGraph {
     val updateChecker: AppUpdateChecker
     val wifiTransferController: WifiTransferController
     val fileConverter: FileConverter
+    val backgroundEreaderExport: BackgroundEreaderExport
 
     val trustExtension: TrustExtension
     val extensionStoreRepository: ExtensionStoreRepository

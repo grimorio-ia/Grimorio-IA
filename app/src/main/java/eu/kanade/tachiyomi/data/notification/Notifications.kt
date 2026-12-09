@@ -26,6 +26,9 @@ object Notifications {
     const val CHANNEL_FILE_CONVERSION = "file_conversion"
     const val ID_FILE_CONVERSION = 812
     const val ID_FILE_CONVERSION_RESULT = 813
+    const val CHANNEL_EREADER_EXPORT = "ereader_export"
+    const val ID_EREADER_EXPORT = 814
+    const val ID_EREADER_EXPORT_RESULT = 815
 
     /**
      * Notification channel and ids used by the library updater.
@@ -134,6 +137,10 @@ object Notifications {
                 },
                 buildNotificationChannel(CHANNEL_FILE_CONVERSION, IMPORTANCE_LOW) {
                     setName(context.stringResource(MR.strings.file_converter_title))
+                    setShowBadge(false)
+                },
+                buildNotificationChannel(CHANNEL_EREADER_EXPORT, IMPORTANCE_LOW) {
+                    setName(context.stringResource(MR.strings.reader_export))
                     setShowBadge(false)
                 },
                 buildNotificationChannel(CHANNEL_LIBRARY_PROGRESS, IMPORTANCE_LOW) {

@@ -43,6 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.nooir.bridge.ExportFormat
@@ -81,6 +84,7 @@ internal class EreaderExportScreen(
     private val initialSource: ChapterExportSource = ChapterExportSource.ORIGINAL,
     private val nativeOnly: Boolean = false,
 ) : Screen() {
+    internal val location = ExportScreenLocation(mangaId, chapterIds, initialSource, nativeOnly)
 
     @Composable
     override fun Content() {
@@ -89,6 +93,14 @@ internal class EreaderExportScreen(
         val scope = rememberCoroutineScope()
         val graph = context.appGraph
         val requestNotifications = rememberDownloadNotificationPermission()
+        val backgroundExport = graph.backgroundEreaderExport
+        val backgroundState by backgroundExport.state.collectAsStateWithLifecycle()
+        val ownBackground = backgroundState.takeIf { it.location == location }
+        val backgroundBusy = backgroundState.progress != null
+        val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+        var backgroundMode by rememberSaveable {
+            mutableStateOf(ownBackground?.prepared != null || ownBackground?.progress != null)
+        }
         val queuedDownloads by graph.downloadManager.queueState.collectAsState()
         val aiTasks by graph.aiDownloadQueue.tasks.collectAsState()
         val aiProgress by graph.aiDownloadQueue.progress.collectAsState()
@@ -123,6 +135,8 @@ internal class EreaderExportScreen(
         var job by remember { mutableStateOf<Job?>(null) }
         var result by remember { mutableStateOf<Pair<EreaderExportResult, ExportFormat>?>(null) }
         var pendingSavePath by rememberSaveable { mutableStateOf<String?>(null) }
+        var pendingBackgroundSave by rememberSaveable { mutableStateOf<ExportFormat?>(null) }
+        var pendingSkippedCrop by rememberSaveable { mutableStateOf(false) }
         var saveJob by remember { mutableStateOf<Job?>(null) }
         var saveProgress by remember { mutableStateOf<ExportSaveProgress?>(null) }
         var stoppingSave by remember { mutableStateOf(false) }
@@ -179,8 +193,18 @@ internal class EreaderExportScreen(
             rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { activityResult ->
                 val file = pendingSavePath?.let(::File)
                 val uri = activityResult.data?.data?.takeIf { activityResult.resultCode == Activity.RESULT_OK }
+                val backgroundFormat = pendingBackgroundSave
+                val skipped = pendingSkippedCrop
                 pendingSavePath = null
-                if (uri != null && file != null) {
+                pendingBackgroundSave = null
+                if (uri != null && file != null && backgroundFormat != null) {
+                    val prepared = PreparedBackgroundExport(EreaderExportResult(file, skipped), backgroundFormat)
+                    if (backgroundExport.saveFile(location, prepared, uri)) {
+                        requestNotifications()
+                    } else {
+                        context.toast(MR.strings.reader_export_background_open)
+                    }
+                } else if (uri != null && file != null) {
                     saveMessage = null
                     saveProgress = ExportSaveProgress(ExportSaveStage.COPYING, 0)
                     stoppingSave = false
@@ -212,9 +236,16 @@ internal class EreaderExportScreen(
                     context.toast(saveFailed)
                 }
             }
-        fun chooseSaveLocation(file: File, exportedFormat: ExportFormat) {
-            if (pendingSavePath != null || saving) return
+        fun chooseSaveLocation(
+            exported: EreaderExportResult,
+            exportedFormat: ExportFormat,
+            inBackground: Boolean = false,
+        ) {
+            if (pendingSavePath != null || saving || backgroundExport.state.value.progress != null) return
+            val file = exported.file
             pendingSavePath = file.absolutePath
+            pendingBackgroundSave = exportedFormat.takeIf { inBackground }
+            pendingSkippedCrop = exported.skippedMarginCrop
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .setType(exportedFormat.mime)
                 .addCategory(Intent.CATEGORY_OPENABLE)
@@ -223,14 +254,28 @@ internal class EreaderExportScreen(
                 saveLauncher.launch(intent)
             } catch (_: Exception) {
                 pendingSavePath = null
+                pendingBackgroundSave = null
                 context.toast(uiError)
+            }
+        }
+        LaunchedEffect(ownBackground, lifecycleState, navigator.lastItem) {
+            val work = ownBackground ?: return@LaunchedEffect
+            val prepared = work.prepared ?: return@LaunchedEffect
+            if (lifecycleState == Lifecycle.State.RESUMED && navigator.lastItem == this@EreaderExportScreen &&
+                backgroundExport.consumeSaveOffer(work.session)
+            ) {
+                chooseSaveLocation(prepared.result, prepared.format, inBackground = true)
             }
         }
         val folderFailure = stringResource(MR.strings.reader_export_save_folder_failed)
         val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             val chosen = book
-            if (uri != null && chosen != null && job == null) {
+            if (uri != null && chosen != null && job == null && !backgroundBusy) {
                 val source = edition
+                if (backgroundMode) {
+                    if (backgroundExport.saveChapters(location, chosen, source, uri)) requestNotifications()
+                    return@rememberLauncherForActivityResult
+                }
                 progress = 0 to chosen.chapters.size
                 job = scope.launch {
                     try {
@@ -342,6 +387,30 @@ internal class EreaderExportScreen(
                 contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                ownBackground?.let { work ->
+                    item {
+                        BackgroundExportPanel(
+                            work = work,
+                            canSave = !saving && pendingSavePath == null && job == null,
+                            onCancel = { backgroundExport.cancel(work.session) },
+                            onSave = { chooseSaveLocation(it.result, it.format, inBackground = true) },
+                            onShare = {
+                                context.startActivity(
+                                    it.result.file.getUriCompat(context).toShareIntent(context, it.format.mime),
+                                )
+                            },
+                        )
+                    }
+                }
+                if (backgroundBusy && ownBackground == null) {
+                    backgroundState.location?.let { runningLocation ->
+                        item {
+                            TextButton(onClick = { navigator.push(runningLocation.screen()) }) {
+                                Text(stringResource(MR.strings.reader_export_background_open))
+                            }
+                        }
+                    }
+                }
                 item {
                     if (mangaId == null) {
                         TextButton(onClick = { fileLauncher.launch(arrayOf("*/*")) }, enabled = job == null) {
@@ -577,6 +646,11 @@ internal class EreaderExportScreen(
                 }
                 if (nativeOnly) {
                     item {
+                        ExportToggle(
+                            stringResource(MR.strings.reader_export_background_option),
+                            backgroundMode,
+                            job == null && !backgroundBusy,
+                        ) { backgroundMode = it }
                         val selected = book
                         if (job != null) {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -585,8 +659,8 @@ internal class EreaderExportScreen(
                         } else {
                             Button(
                                 onClick = { folderLauncher.launch(null) },
-                                enabled =
-                                selected?.chapters?.isNotEmpty() == true &&
+                                enabled = !backgroundBusy &&
+                                    selected?.chapters?.isNotEmpty() == true &&
                                     (selected.missing.isEmpty() || allowPartial),
                             ) { Text(stringResource(MR.strings.reader_export_save_series)) }
                         }
@@ -742,6 +816,11 @@ internal class EreaderExportScreen(
                 }
                 item {
                     if (failure) Text(uiError)
+                    ExportToggle(
+                        stringResource(MR.strings.reader_export_background_option),
+                        backgroundMode,
+                        job == null && !saving && !backgroundBusy && pendingSavePath == null,
+                    ) { backgroundMode = it }
                     if (job != null) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (progress.second > 0) {
@@ -751,7 +830,8 @@ internal class EreaderExportScreen(
                     } else {
                         val input = book
                         TextButton(
-                            enabled = input?.chapters?.isNotEmpty() == true && resolved != null && !saving,
+                            enabled = input?.chapters?.isNotEmpty() == true && resolved != null &&
+                                !saving && !backgroundBusy,
                             onClick = {
                                 val selectedBook = checkNotNull(input)
                                 val selectedFormat = checkNotNull(resolved)
@@ -782,13 +862,25 @@ internal class EreaderExportScreen(
                         Button(
                             enabled = input?.chapters?.isNotEmpty() == true &&
                                 (input.missing.isEmpty() || allowPartial) && resolved != null &&
-                                !saving && pendingSavePath == null,
+                                !saving && !backgroundBusy && pendingSavePath == null,
                             onClick = {
                                 val selectedBook = checkNotNull(input)
                                 val exportedFormat = checkNotNull(resolved)
                                 failure = false
                                 saveMessage = null
                                 result = null
+                                if (backgroundMode) {
+                                    val started = backgroundExport.prepare(
+                                        location,
+                                        selectedBook,
+                                        targetProfileId,
+                                        exportedFormat,
+                                        options,
+                                        epubImageMode,
+                                    )
+                                    if (started) requestNotifications()
+                                    return@Button
+                                }
                                 progress = 0 to 0
                                 job = scope.launch {
                                     try {
@@ -801,7 +893,7 @@ internal class EreaderExportScreen(
                                             epubImageMode,
                                         ) { current, total -> progress = current to total }
                                         result = exported to exportedFormat
-                                        chooseSaveLocation(exported.file, exportedFormat)
+                                        chooseSaveLocation(exported, exportedFormat)
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
@@ -835,27 +927,28 @@ internal class EreaderExportScreen(
                         ) { Text(stringResource(MR.strings.action_cancel)) }
                     }
                     saveMessage?.let { Text(it) }
-                    result?.let { (exported, exportedFormat) ->
-                        val file = exported.file
-                        Text(file.name)
-                        if (exported.skippedMarginCrop) Text(stringResource(MR.strings.reader_export_crop_skipped))
-                        Row {
-                            Button(
-                                enabled = !saving && pendingSavePath == null,
-                                onClick = { chooseSaveLocation(file, exportedFormat) },
-                            ) {
-                                Text(stringResource(MR.strings.action_save))
+                    result?.takeUnless { it.first.file == ownBackground?.prepared?.result?.file }
+                        ?.let { (exported, exportedFormat) ->
+                            val file = exported.file
+                            Text(file.name)
+                            if (exported.skippedMarginCrop) Text(stringResource(MR.strings.reader_export_crop_skipped))
+                            Row {
+                                Button(
+                                    enabled = !saving && !backgroundBusy && pendingSavePath == null,
+                                    onClick = { chooseSaveLocation(exported, exportedFormat, backgroundMode) },
+                                ) {
+                                    Text(stringResource(MR.strings.action_save))
+                                }
+                                TextButton(
+                                    enabled = !saving,
+                                    onClick = {
+                                        context.startActivity(
+                                            file.getUriCompat(context).toShareIntent(context, exportedFormat.mime),
+                                        )
+                                    },
+                                ) { Text(stringResource(MR.strings.action_share)) }
                             }
-                            TextButton(
-                                enabled = !saving,
-                                onClick = {
-                                    context.startActivity(
-                                        file.getUriCompat(context).toShareIntent(context, exportedFormat.mime),
-                                    )
-                                },
-                            ) { Text(stringResource(MR.strings.action_share)) }
                         }
-                    }
                 }
             }
         }
