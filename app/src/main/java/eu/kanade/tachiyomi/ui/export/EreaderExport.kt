@@ -188,7 +188,10 @@ internal suspend fun exportSeriesByChapter(
     onVerifiedChapter: (Int, Boolean) -> Unit,
 ) = withContext(Dispatchers.IO) {
     check(book.chapters.isNotEmpty())
-    val parent = DocumentsContract.buildDocumentUriUsingTree(destination, DocumentsContract.getTreeDocumentId(destination))
+    val parent = DocumentsContract.buildDocumentUriUsingTree(
+        destination,
+        DocumentsContract.getTreeDocumentId(destination),
+    )
     val resolver = context.contentResolver
     var seriesFolder: Uri? = null
     book.chapters.forEachIndexed { index, chapter ->
