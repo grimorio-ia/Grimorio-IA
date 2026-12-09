@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.ai.aiChapterDirectory
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
@@ -376,18 +377,20 @@ internal class LanTransferStorage(private val context: Context) {
                 currentCoroutineContext().ensureActive()
                 val parent = directories.getValue(path.dropLast(1))
                 val childName = path.last()
-                val child = requireNotNull(parent.createDirectory(childName))
-                check(child.name == childName && child.isDirectory)
+                val child = createFolderEntry(parent, childName, Document.MIME_TYPE_DIR)
                 directories[path] = child
             }
             for (file in item.files) {
                 currentCoroutineContext().ensureActive()
-                val target = if (item.directory) {
-                    requireNotNull(directories.getValue(file.parent).createFile(file.name)).also {
-                        if (item.folder != null) check(it.name == file.name && it.isFile)
+                val target = when {
+                    item.folder != null -> {
+                        val extension = file.name.substringAfterLast('.', "").lowercase()
+                        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+                            ?: "application/octet-stream"
+                        createFolderEntry(directories.getValue(file.parent), file.name, mime)
                     }
-                } else {
-                    pending
+                    item.directory -> requireNotNull(pending.createFile(file.name))
+                    else -> pending
                 }
                 target.openOutputStream().buffered().use { output -> wire.receiveFile(file, output, progress) }
             }
@@ -404,6 +407,13 @@ internal class LanTransferStorage(private val context: Context) {
         } finally {
             if (!committed) pending.delete()
         }
+    }
+
+    private fun createFolderEntry(parent: UniFile, name: String, mime: String): UniFile {
+        val uri = checkNotNull(DocumentsContract.createDocument(resolver, parent.uri, mime, name))
+        val entry = checkNotNull(UniFile.fromUri(context, uri))
+        check(entry.name == name && entry.isDirectory == (mime == Document.MIME_TYPE_DIR))
+        return entry
     }
 
     private fun freeFileName(folder: UniFile, name: String, directory: Boolean): String {
