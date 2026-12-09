@@ -135,7 +135,12 @@ class EreaderExportService : Service() {
                     addAction(
                         android.R.drawable.ic_menu_close_clear_cancel,
                         stringResource(MR.strings.action_cancel),
-                        PendingIntent.getService(this@EreaderExportService, requested, stop, PendingIntent.FLAG_IMMUTABLE),
+                        PendingIntent.getService(
+                            this@EreaderExportService,
+                            requested,
+                            stop,
+                            PendingIntent.FLAG_IMMUTABLE,
+                        ),
                     )
                 }
             }.build()

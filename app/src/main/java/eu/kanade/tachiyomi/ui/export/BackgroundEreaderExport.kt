@@ -44,7 +44,15 @@ internal data class BackgroundExportProgress(
 )
 
 internal enum class BackgroundExportOutcome {
-    READY, SAVED, CANCELLED, PREPARE_FAILED, FOLDER_FAILED, SAVE_FAILED, OCCUPIED, PARTIAL, SERVICE_FAILED,
+    READY,
+    SAVED,
+    CANCELLED,
+    PREPARE_FAILED,
+    FOLDER_FAILED,
+    SAVE_FAILED,
+    OCCUPIED,
+    PARTIAL,
+    SERVICE_FAILED,
     ;
 
     val message get() = when (this) {
