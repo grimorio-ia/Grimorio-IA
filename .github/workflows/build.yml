@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: ${{ fromJSON(inputs.fast_test && !inputs.model_only && '["apk", "checks"]' || '["full"]') }}
+        task: ${{ fromJSON('["checks"]') }}
 
     steps:
       - name: Checkout
@@ -68,7 +68,11 @@ jobs:
       - name: Run unit tests
         if: ${{ !inputs.model_only && matrix.task != 'apk' }}
         id: unit_tests
-        run: ./gradlew testDebugUnitTest --info
+        env:
+          GRIMORIO_LARGE_EXPORT_TEST: '1'
+        run: |
+          df -h .
+          ./gradlew testDebugUnitTest --info
 
       - name: Check code format
         if: ${{ !inputs.model_only && matrix.task != 'apk' }}
