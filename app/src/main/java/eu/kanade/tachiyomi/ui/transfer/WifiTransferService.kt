@@ -75,7 +75,9 @@ class WifiTransferService : Service() {
                 }
                 val key = Triple(state.phase, progress(state), state.bytesPerSecond)
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (last?.first != state.phase || (key != last && now - lastUpdate >= 750)) {
+                if (last?.first != state.phase || last?.third != state.bytesPerSecond ||
+                    (key != last && now - lastUpdate >= 750)
+                ) {
                     last = key
                     lastUpdate = now
                     show(manager, Notifications.ID_WIFI_TRANSFER, notification(state, ongoing = true))
@@ -121,6 +123,7 @@ class WifiTransferService : Service() {
                     Formatter.formatFileSize(this, state.bytes)
                 }
             }
+            TransferPhase.COMPLETE -> if (receiving) state.peerName else state.averageSpeed(this) ?: state.peerName
             else -> state.peerName
         }
         val open = Intent(this, MainActivity::class.java).setAction(ACTION_OPEN)
@@ -170,6 +173,11 @@ internal fun WifiTransferState.progressPercent(offer: TransferOffer): Int? {
     val total = offer.knownBytes.takeIf { it > 0 } ?: return null
     return (100 * bytes.toDouble() / total).toInt().coerceIn(0, 100)
 }
+
+internal fun WifiTransferState.averageSpeed(context: Context): String? =
+    bytesPerSecond.takeIf { it > 0 }?.let {
+        context.stringResource(MR.strings.wifi_transfer_average_speed, it / 1_000_000)
+    }
 
 internal fun WifiTransferState.sendingMetrics(context: Context, offer: TransferOffer): String {
     val percent = progressPercent(offer)

@@ -104,7 +104,7 @@ class FileConversionService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         converter.cancel(session)
-        stopSelf(startId)
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -155,13 +155,17 @@ class FileConversionService : Service() {
                 if (state.cancelled) MR.strings.file_converter_cancelled else MR.strings.file_converter_background_done,
             ),
         )
-        .setContentText(
-            stringResource(
-                MR.strings.file_converter_background_result,
-                state.results.count { it.output != null },
-                state.results.size,
-            ),
-        )
+        .apply {
+            if (state.results.isNotEmpty()) {
+                setContentText(
+                    stringResource(
+                        MR.strings.file_converter_background_result,
+                        state.results.count { it.output != null },
+                        state.results.size,
+                    ),
+                )
+            }
+        }
         .setAutoCancel(true)
         .build()
 

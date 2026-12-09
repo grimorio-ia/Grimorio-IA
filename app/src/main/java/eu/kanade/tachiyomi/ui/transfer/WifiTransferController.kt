@@ -232,8 +232,10 @@ class WifiTransferController(
                         if (start == REJECTED) throw TransferFailure(TransferIssue.DECLINED)
                         if (start == PEER_PAUSED) throw TransferFailure(TransferIssue.PEER_PAUSED)
                         if (start !in 0..plan.offer.items.size) throw TransferFailure(TransferIssue.INTERRUPTED)
-                        sendFiles(operation, wire, plan, start)
-                        update(operation) { it.copy(phase = TransferPhase.COMPLETE) }
+                        val averageSpeed = sendFiles(operation, wire, plan, start)
+                        update(operation) {
+                            it.copy(phase = TransferPhase.COMPLETE, bytesPerSecond = averageSpeed)
+                        }
                     }
                 } catch (error: SSLHandshakeException) {
                     val issue = if (pairing == null) TransferIssue.AUTHENTICATION else TransferIssue.CODE
@@ -507,7 +509,7 @@ class WifiTransferController(
         wire: TransferWire,
         plan: OutgoingTransfer,
         start: Int,
-    ) = coroutineScope {
+    ): Double = coroutineScope {
         val resumedBytes = plan.offer.items.take(start).sumOf { item -> item.files.sumOf { it.bytes ?: 0 } }
         val bytes = AtomicLong(resumedBytes)
         update(operation) {
@@ -544,6 +546,7 @@ class WifiTransferController(
                 if (wire.readStatus() != index + 1) throw TransferFailure(TransferIssue.INTERRUPTED)
                 update(operation) { it.copy(completed = index + 1, bytes = bytes.get()) }
             }
+            (bytes.get() - resumedBytes) * 1_000_000_000.0 / (System.nanoTime() - startedAt).coerceAtLeast(1)
         } finally {
             speed.cancel()
         }

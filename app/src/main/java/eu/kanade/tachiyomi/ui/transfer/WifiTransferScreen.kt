@@ -271,6 +271,7 @@ internal class WifiTransferScreen(
                                 when {
                                     state.phase == TransferPhase.COMPLETE -> {
                                         Heading(stringResource(MR.strings.wifi_transfer_sent))
+                                        state.averageSpeed(LocalContext.current)?.let { Supporting(it) }
                                         Button(onClick = ::back) { Text(stringResource(MR.strings.action_close)) }
                                     }
 

@@ -1214,6 +1214,7 @@
     <string name="wifi_transfer_progress">%1$d de %2$d itens concluídos</string>
     <string name="wifi_transfer_sending_percent_speed">%1$d%% · %2$.2f MB/s</string>
     <string name="wifi_transfer_sending_bytes_speed">%1$s enviados · %2$.2f MB/s</string>
+    <string name="wifi_transfer_average_speed">Velocidade média · %1$.2f MB/s</string>
     <string name="wifi_transfer_no_files">A seleção está sem arquivos disponíveis para envio.</string>
     <string name="wifi_transfer_wifi_required">Conecte-se ao Wi-Fi e tente novamente.</string>
     <string name="wifi_transfer_address_failed">Selecione o aparelho de destino ou confira o endereço manual.</string>
