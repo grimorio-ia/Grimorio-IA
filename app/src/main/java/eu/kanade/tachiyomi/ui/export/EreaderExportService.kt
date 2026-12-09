@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -49,19 +50,25 @@ class EreaderExportService : Service() {
 
         val state = export.state.value
         try {
-            ServiceCompat.startForeground(
-                this,
-                Notifications.ID_EREADER_EXPORT,
-                runningNotification(state, requested),
-                when {
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    else -> 0
-                },
-            )
-        } catch (_: RuntimeException) {
-            export.serviceFailed(requested)
+            val notification = runningNotification(state, requested)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                // ServiceCompat masks service types that were added after Android 14.
+                startForeground(
+                    Notifications.ID_EREADER_EXPORT,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING,
+                )
+            } else {
+                ServiceCompat.startForeground(
+                    this,
+                    Notifications.ID_EREADER_EXPORT,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+            }
+        } catch (error: RuntimeException) {
+            Log.w("EreaderExportService", "Could not start the export foreground service", error)
+            export.serviceUnavailable(requested)
             stopSelf(startId)
             return START_NOT_STICKY
         }

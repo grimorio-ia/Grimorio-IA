@@ -1273,12 +1273,11 @@
     <string name="reader_export_files_missing">The downloaded file is unavailable.</string>
     <string name="reader_export_failed">The chapter file could not be prepared.</string>
     <string name="reader_export_saved">Export saved.</string>
-    <string name="reader_export_background_option">Export in the background</string>
     <string name="reader_export_background_title">Exporting in the background</string>
     <string name="reader_export_background_ready">Export ready</string>
     <string name="reader_export_background_choose">Choose where to save</string>
     <string name="reader_export_background_open">Open the export in progress</string>
-    <string name="reader_export_background_failed">Could not start the export in the background.</string>
+    <string name="reader_export_background_keep_open">The export is running. Keep the app open until it finishes.</string>
     <string name="reader_export_save_copying">Saving file… %1$d%%</string>
     <string name="reader_export_save_verifying">Verifying saved file… %1$d%%</string>
     <string name="reader_export_save_cancelling">Cancelling save…</string>

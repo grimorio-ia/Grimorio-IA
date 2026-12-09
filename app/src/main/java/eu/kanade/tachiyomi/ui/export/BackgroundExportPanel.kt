@@ -19,7 +19,7 @@ internal fun BackgroundExportPanel(
     work: BackgroundExportState,
     canSave: Boolean,
     onCancel: () -> Unit,
-    onSave: (PreparedBackgroundExport) -> Unit,
+    onSave: () -> Unit,
     onShare: (PreparedBackgroundExport) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -34,6 +34,9 @@ internal fun BackgroundExportPanel(
                 else -> stringResource(MR.strings.reader_export_progress, progress.completed, progress.total)
             }
             Text(status)
+            if (work.foregroundUnavailable) {
+                Text(stringResource(MR.strings.reader_export_background_keep_open))
+            }
             if (progress.total > 0) {
                 val done = if (progress.phase == BackgroundExportPhase.PREPARING) {
                     (progress.completed - 1).coerceAtLeast(0)
@@ -56,7 +59,7 @@ internal fun BackgroundExportPanel(
                 Text(prepared.result.file.name)
                 if (prepared.result.skippedMarginCrop) Text(stringResource(MR.strings.reader_export_crop_skipped))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = canSave, onClick = { onSave(prepared) }) {
+                    Button(enabled = canSave, onClick = onSave) {
                         Text(stringResource(MR.strings.reader_export_background_choose))
                     }
                     TextButton(enabled = canSave, onClick = { onShare(prepared) }) {

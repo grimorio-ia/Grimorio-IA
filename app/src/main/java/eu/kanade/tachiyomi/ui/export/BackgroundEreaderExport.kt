@@ -12,8 +12,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -52,7 +50,6 @@ internal enum class BackgroundExportOutcome {
     SAVE_FAILED,
     OCCUPIED,
     PARTIAL,
-    SERVICE_FAILED,
     ;
 
     val message get() = when (this) {
@@ -64,7 +61,6 @@ internal enum class BackgroundExportOutcome {
         SAVE_FAILED -> MR.strings.reader_export_save_failed
         OCCUPIED -> MR.strings.reader_export_save_occupied
         PARTIAL -> MR.strings.reader_export_save_partial
-        SERVICE_FAILED -> MR.strings.reader_export_background_failed
     }
 }
 
@@ -78,6 +74,7 @@ internal data class BackgroundExportState(
     val prepared: PreparedBackgroundExport? = null,
     val offerSave: Boolean = false,
     val stopping: Boolean = false,
+    val foregroundUnavailable: Boolean = false,
     val outcome: BackgroundExportOutcome? = null,
 )
 
@@ -92,7 +89,6 @@ class BackgroundEreaderExport(
     private val mutableState = MutableStateFlow(restorePrepared())
     internal val state = mutableState.asStateFlow()
     private var task: Job? = null
-    private var startingError = false
 
     internal fun prepare(
         location: ExportScreenLocation,
@@ -177,11 +173,9 @@ class BackgroundEreaderExport(
         }
     }
 
-    internal fun serviceFailed(session: Int) {
-        if (state.value.session != session || state.value.progress == null) return
-        startingError = true
-        if (task?.isActive == true) {
-            cancel(session)
+    internal fun serviceUnavailable(session: Int) {
+        mutableState.update {
+            if (it.session == session && it.progress != null) it.copy(foregroundUnavailable = true) else it
         }
     }
 
@@ -204,7 +198,6 @@ class BackgroundEreaderExport(
         val session = maxOf(previous.session, preferences.getInt("lastSession", 0)) + 1
         preferences.edit().putInt("lastSession", session).apply()
         val queued = BackgroundExportState(session, location, filename, initialProgress, prepared)
-        startingError = false
         mutableState.value = queued
         if (prepared != null) persistPrepared(queued)
         val newTask = scope.launch(Dispatchers.Main.immediate, start = CoroutineStart.UNDISPATCHED) {
@@ -213,21 +206,11 @@ class BackgroundEreaderExport(
                     EreaderExportService.start(app, session)
                 } catch (error: RuntimeException) {
                     logcat(LogPriority.WARN, error) { "Could not start background export service" }
-                    startingError = true
-                }
-                if (startingError) {
-                    if (prepared == null) throw CancellationException()
-                    // The verified save handles cleanup even if its caller is already cancelled.
-                    currentCoroutineContext().cancel()
+                    serviceUnavailable(session)
                 }
                 operation(session)
             } catch (e: CancellationException) {
-                val outcome = if (startingError) {
-                    BackgroundExportOutcome.SERVICE_FAILED
-                } else {
-                    BackgroundExportOutcome.CANCELLED
-                }
-                mutableState.update { it.copy(outcome = outcome, offerSave = false) }
+                mutableState.update { it.copy(outcome = BackgroundExportOutcome.CANCELLED, offerSave = false) }
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Background e-reader export failed" }
