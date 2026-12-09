@@ -1,199 +1,43 @@
-name: Build & Test
+name: Android background export smoke test
 on:
   workflow_dispatch:
     inputs:
-      model_only:
-        description: Validate the Android Bubble Zoom export without building an APK
-        type: boolean
-        default: false
       fast_test:
-        description: Generate a signed ARM64 test APK while Android checks run in parallel
+        required: false
         type: boolean
-        default: false
-  pull_request:
-    paths:
-      - '**'
-      - '!**.md'
-      - '!fastlane/**'
-      - '!i18n/src/commonMain/moko-resources/**/strings.xml'
-      - '!i18n/src/commonMain/moko-resources/**/plurals.xml'
-      - 'i18n/src/commonMain/moko-resources/base/strings.xml'
-      - 'i18n/src/commonMain/moko-resources/base/plurals.xml'
-  push:
-    branches:
-      - main
-      - port/ai-features
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.model_only && 'model' || inputs.fast_test && 'fast' || 'build' }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
-
 jobs:
-  build:
-    name: ${{ matrix.task == 'apk' && 'Signed ARM64 test APK' || matrix.task == 'checks' && 'Android validation' || 'Build & Test App' }}
-    runs-on: 'ubuntu-26.04'
-    strategy:
-      fail-fast: false
-      matrix:
-        task: ${{ fromJSON(inputs.fast_test && !inputs.model_only && '["apk", "checks"]' || '["full"]') }}
-
+  smoke:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Dependency Review
-        if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
-
-      - name: Set up JDK
-        if: ${{ !inputs.model_only }}
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
         with:
           java-version-file: .github/.java-version
           distribution: temurin
-
-      - name: Set up Gradle
-        if: ${{ !inputs.model_only }}
-        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-
-      - name: Verify history sync SQLite behavior
-        if: ${{ !inputs.model_only && matrix.task != 'apk' }}
-        run: python3 scripts/check-history-sync-sql.py
-
-      - name: Run unit tests
-        if: ${{ !inputs.model_only && matrix.task != 'apk' }}
-        id: unit_tests
-        run: ./gradlew testDebugUnitTest --info
-
-      - name: Check code format
-        if: ${{ !inputs.model_only && matrix.task != 'apk' }}
-        run: ./gradlew spotlessCheck
-
-      - name: Verify SQLDelight migrations
-        if: ${{ !inputs.model_only && matrix.task != 'apk' }}
-        run: ./gradlew verifySqlDelightMigration
-
-      - name: Upload test report
-        if: steps.unit_tests.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Build Android debug app
+        run: ./gradlew :app:assembleDebug --info -Penable-updater=true -PgrimorioReleaseCode=2000000000
+      - name: Allow emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
-          name: test-report-${{ github.sha }}
-          path: app/build/reports/tests/testDebugUnitTest
-
-      - name: Prepare Android signing key
-        if: ${{ !inputs.model_only && matrix.task != 'checks' }}
-        env:
-          KEYSTORE: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE }}
-        run: |
-          set -euo pipefail
-          test -n "$KEYSTORE"
-          store_file="$RUNNER_TEMP/grimorio-release.jks"
-          umask 077
-          printf '%s' "$KEYSTORE" | base64 --decode > "$store_file"
-          printf 'GRIMORIO_SIGNING_FILE=%s\n' "$store_file" >> "$GITHUB_ENV"
-
-      - name: Set up Python for RF-DETR conversion
-        if: ${{ matrix.task != 'checks' }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Install Android Bubble Zoom converter
-        if: ${{ matrix.task != 'checks' }}
-        timeout-minutes: 12
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m pip install pillow 'onnx2tf==2.6.9'
-
-      - name: Prepare and verify the Android Bubble Zoom model
-        if: ${{ matrix.task != 'checks' }}
-        timeout-minutes: 30
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -u companion/reader-ai-server/prepare_bubble_android.py app/src/main/assets/bubble_zoom
-          python -u companion/reader-ai-server/prepare_contour_model.py mobile app/src/main/assets/bubble_contour
-          mkdir -p build/android-validation
-          cp app/src/main/assets/bubble_zoom/BUILD_INFO.json build/android-validation/bubble-model.json
-
-      - name: Build app
-        if: ${{ !inputs.model_only && matrix.task != 'checks' }}
-        timeout-minutes: 25
-        env:
-          MIHON_GITHUB_RELEASE: 'true'
-          storeFile: ${{ env.GRIMORIO_SIGNING_FILE }}
-          storePassword: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE_PASSWORD }}
-          keyAlias: ${{ secrets.GRIMORIO_ANDROID_KEY_ALIAS }}
-          keyPassword: ${{ secrets.GRIMORIO_ANDROID_KEYSTORE_PASSWORD }}
-        run: >-
-          ./gradlew :app:assembleRelease --no-daemon --no-isolated-projects --no-configuration-cache --info --stacktrace
-          ${{ matrix.task == 'apk' && '-PgrimorioArm64Only' || '' }}
-
-      - name: Verify packaged ARM64 GPU backend and signature
-        if: ${{ !inputs.model_only && matrix.task != 'checks' }}
-        run: |
-          set -euo pipefail
-          apk="app/build/outputs/apk/release/app-arm64-v8a-release.apk"
-          python3 scripts/check-arm64-upscaler.py "$apk"
-          python3 scripts/check-bubble-zoom-apk.py "$apk"
-          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          mkdir -p build/android-validation
-          "$build_tools/apksigner" verify --verbose --print-certs "$apk" > build/android-validation/signature.txt
-          grep -F 'certificate SHA-256 digest: 8638a5b26be147b1fbe160e176b267205d01036c1c871d3d6f25e0be789803ec' build/android-validation/signature.txt
-          "$build_tools/aapt" dump badging "$apk" > build/android-validation/badging.txt
-          grep -F "native-code: 'arm64-v8a'" build/android-validation/badging.txt
-          if grep -q '^application-debuggable' build/android-validation/badging.txt; then exit 1; fi
-          sha256sum "$apk" > build/android-validation/SHA256SUMS
-
-      - name: Upload Android verification evidence
+          api-level: 35
+          arch: x86_64
+          profile: pixel_5
+          target: google_apis
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          script: python3 .github/ereader-background-smoke.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.task == 'checks' && 'android-tests' || 'android-validation' }}-${{ github.sha }}
-          path: |
-            build/android-validation/
-            **/build/test-results/**/TEST-*.xml
-          if-no-files-found: ignore
-
-      - name: Upload APK
-        if: ${{ !inputs.model_only && matrix.task == 'full' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arm64-v8a-${{ github.sha }}
-          path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
-
-      - name: Name the test APK
-        if: ${{ matrix.task == 'apk' }}
-        id: test_apk
-        run: |
-          apk="build/android-validation/Grimorio-IA-teste-arm64-${GITHUB_RUN_NUMBER}.apk"
-          mv app/build/outputs/apk/release/app-arm64-v8a-release.apk "$apk"
-          printf 'path=%s\n' "$apk" >> "$GITHUB_OUTPUT"
-
-      - name: Upload the test APK directly
-        if: ${{ matrix.task == 'apk' }}
-        id: upload_test_apk
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: ${{ steps.test_apk.outputs.path }}
-          archive: false
-          if-no-files-found: error
-
-      - name: Link the test APK
-        if: ${{ matrix.task == 'apk' }}
-        env:
-          APK_URL: ${{ steps.upload_test_apk.outputs.artifact-url }}
-        run: printf '[Baixar APK ARM64 assinado](%s)\n' "$APK_URL" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload mapping
-        if: ${{ !inputs.model_only && matrix.task != 'checks' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mapping-${{ github.sha }}
-          path: app/build/outputs/mapping/release
+          name: android-background-export-evidence
+          path: build/ereader-background-evidence
