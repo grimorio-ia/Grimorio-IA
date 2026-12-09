@@ -67,6 +67,7 @@ class DownloadManager(
         get() = DownloadWorker.isRunningFlow(context)
     internal val completedSeries get() = downloader.completedSeries
     internal val pausedSeries get() = downloader.pausedSeries
+    internal val protectedPausedSeries get() = downloader.protectedPausedSeries
 
     /**
      * Starts the download worker, which runs the downloader.
@@ -171,8 +172,13 @@ class DownloadManager(
      * @param chapters the list of chapters to enqueue.
      * @param autoStart whether to start the downloader after enqueing the chapters.
      */
-    suspend fun downloadChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean = true) {
-        if (downloader.queueChapters(manga, chapters, autoStart)) {
+    suspend fun downloadChapters(
+        manga: Manga,
+        chapters: List<Chapter>,
+        autoStart: Boolean = true,
+        protectedMode: Boolean = false,
+    ) {
+        if (downloader.queueChapters(manga, chapters, autoStart, protectedMode)) {
             startDownloads()
         }
     }

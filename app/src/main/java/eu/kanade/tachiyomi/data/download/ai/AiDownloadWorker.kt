@@ -13,6 +13,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import eu.kanade.tachiyomi.data.download.DownloadSourceLimited
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.notificationBuilder
@@ -56,8 +57,9 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
             network = graph.networkHelper,
             chapterCache = graph.chapterCache,
         )
-        if (queue.tasks.value.none { it.isRunnable }) {
+        if (queue.tasks.value.none { it.isReady }) {
             clean(downloader)
+            scheduleProtectedResume()
             return@withContext Result.success()
         }
         setForegroundSafely()
@@ -75,12 +77,13 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
             try {
                 val attempted = HashSet<String>()
                 while (true) {
-                    val task = queue.tasks.value.firstOrNull { it.isRunnable && it.id !in attempted } ?: break
+                    val task = queue.tasks.value.firstOrNull { it.isReady && it.id !in attempted } ?: break
                     attempted += task.id
                     execute(task, downloader)
                     clean(downloader)
                 }
-                if (queue.tasks.value.any { it.isRunnable }) Result.retry() else Result.success()
+                scheduleProtectedResume()
+                if (queue.tasks.value.any { it.isRunnable && it.retryAt == null }) Result.retry() else Result.success()
             } finally {
                 notifications.cancelAndJoin()
                 queue.progress.value = null
@@ -95,6 +98,8 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
                 queue.finish(task, AiTaskState.COMPLETE, originalAvailable = originalAvailable)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: DownloadSourceLimited) {
+                queue.rateLimited(task, e, applicationContext.stringResource(MR.strings.download_protection_manual))
             } catch (e: AiConnectionLost) {
                 queue.finish(task, AiTaskState.WAITING, e.message)
             } catch (e: Exception) {
@@ -139,6 +144,18 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
         }?.let { setSubText(applicationContext.stringResource(it)) }
     }.build()
 
+    private fun scheduleProtectedResume() {
+        val earliest = queue.tasks.value.filter { it.isRunnable }.mapNotNull { it.retryAt }.minOrNull() ?: return
+        val work = OneTimeWorkRequestBuilder<AiProtectedResumeWorker>()
+            .setInitialDelay((earliest - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            .build()
+        WorkManager.getInstance(applicationContext)
+            .enqueueUniqueWork("AiProtectedDownloadResume", ExistingWorkPolicy.REPLACE, work)
+    }
+
+    private val AiDownloadTask.isReady: Boolean
+        get() = isRunnable && (retryAt == null || retryAt <= System.currentTimeMillis())
+
     private val AiDownloadTask.isRunnable: Boolean
         get() = state == AiTaskState.QUEUED || state == AiTaskState.WAITING
 
@@ -152,5 +169,12 @@ class AiDownloadWorker(context: Context, parameters: WorkerParameters) : Corouti
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, work)
         }
+    }
+}
+
+class AiProtectedResumeWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        AiDownloadWorker.schedule(applicationContext)
+        return Result.success()
     }
 }

@@ -9,8 +9,10 @@ import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.data.download.ProtectedChapter
 import eu.kanade.tachiyomi.data.download.QueuedChapterFile
 import eu.kanade.tachiyomi.data.download.downloadComicInfo
+import eu.kanade.tachiyomi.data.download.sourceRequest
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.loader.ArchivePageLoader
@@ -247,25 +249,34 @@ internal class AiChapterDownloader(
             }
             else -> {
                 checkNotNull(source) { "Source extension is unavailable" }
-                val pages = try {
-                    source.getPageList(chapter.toSChapter())
-                } catch (e: IOException) {
-                    throw AiConnectionLost(e.message)
-                }
-                prepareManifest(pages.joinToString("\n") { "${it.index}|${it.url}|${it.imageUrl}" })
-                stage(pages.size) { index ->
-                    try {
-                        val page = pages[index]
-                        if (page.imageUrl.isNullOrBlank()) page.imageUrl = source.getImageUrl(page)
-                        val imageUrl = checkNotNull(page.imageUrl)
-                        if (chapterCache.isImageInCache(imageUrl)) {
-                            chapterCache.getImageFile(imageUrl).inputStream()
-                        } else {
-                            source.getImage(page).body.byteStream()
-                        }
+                suspend fun fetchOriginals(protectedChapter: ProtectedChapter?) {
+                    val pages = try {
+                        protectedChapter.sourceRequest { source.getPageList(chapter.toSChapter()) }
                     } catch (e: IOException) {
                         throw AiConnectionLost(e.message)
                     }
+                    prepareManifest(pages.joinToString("\n") { "${it.index}|${it.url}|${it.imageUrl}" })
+                    stage(pages.size) { index ->
+                        try {
+                            val page = pages[index]
+                            if (page.imageUrl.isNullOrBlank()) {
+                                page.imageUrl = protectedChapter.sourceRequest { source.getImageUrl(page) }
+                            }
+                            val imageUrl = checkNotNull(page.imageUrl)
+                            if (chapterCache.isImageInCache(imageUrl)) {
+                                chapterCache.getImageFile(imageUrl).inputStream()
+                            } else {
+                                protectedChapter.sourceRequest { source.getImage(page) }.body.byteStream()
+                            }
+                        } catch (e: IOException) {
+                            throw AiConnectionLost(e.message)
+                        }
+                    }
+                }
+                if (task.protectedMode) {
+                    app.appGraph.protectedDownloads.chapter(source, ::fetchOriginals)
+                } else {
+                    fetchOriginals(null)
                 }
             }
         }

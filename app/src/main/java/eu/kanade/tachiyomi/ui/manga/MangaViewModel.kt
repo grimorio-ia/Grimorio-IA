@@ -583,15 +583,19 @@ class MangaViewModel(
         }
     }
 
-    internal val aiSelection = MutableStateFlow<List<Chapter>>(emptyList())
+    internal data class AiSelection(val chapters: List<Chapter>, val protectedMode: Boolean = false)
+
+    internal val aiSelection = MutableStateFlow<AiSelection?>(null)
 
     internal fun queueAiDownloads(settings: AiDownloadSettings) {
         val manga = manga ?: return
-        val chapters = aiSelection.value
-        aiSelection.value = emptyList()
+        val selection = aiSelection.value ?: return
+        aiSelection.value = null
         toggleAllSelection(false)
         // Persist the request even if the chapter screen is closed immediately.
-        appScope.launch(Dispatchers.IO) { aiDownloadQueue.enqueue(manga, chapters, settings) }
+        appScope.launch(Dispatchers.IO) {
+            aiDownloadQueue.enqueue(manga, selection.chapters, settings, selection.protectedMode)
+        }
     }
 
     fun getDownloadProgress(chapterId: Long): Int {
@@ -697,6 +701,7 @@ class MangaViewModel(
     private fun startDownload(
         chapters: List<Chapter>,
         startNow: Boolean,
+        protectedMode: Boolean = false,
     ) {
         if (successState == null) return
         val startNowId = if (startNow) chapters.singleOrNull()?.id ?: return else null
@@ -707,7 +712,7 @@ class MangaViewModel(
                 if (startNowId != null) {
                     downloadManager.startDownloadNow(startNowId)
                 } else {
-                    downloadChapters(chapters)
+                    downloadChapters(chapters, protectedMode)
                 }
             }.join()
             if (startNowId == null) toggleAllSelection(false)
@@ -748,7 +753,7 @@ class MangaViewModel(
             ChapterDownloadAction.DELETE -> {
                 deleteChapters(items.map { it.chapter })
             }
-            ChapterDownloadAction.AI -> aiSelection.value = items.map { it.chapter }
+            ChapterDownloadAction.AI -> aiSelection.value = AiSelection(items.map { it.chapter })
             ChapterDownloadAction.SAVE_ORIGINAL,
             ChapterDownloadAction.SAVE_AI,
             ChapterDownloadAction.SHARE_AI,
@@ -769,10 +774,13 @@ class MangaViewModel(
             DownloadAction.NEXT_25_CHAPTERS -> getUnreadChaptersSorted().take(25)
             DownloadAction.UNREAD_CHAPTERS -> getUnreadChapters()
             DownloadAction.BOOKMARKED_CHAPTERS -> getBookmarkedChapters()
-            DownloadAction.ALL_CHAPTERS -> allChapters.orEmpty().map { it.chapter }
+            DownloadAction.ALL_CHAPTERS,
+            DownloadAction.ALL_CHAPTERS_PROTECTED,
+            -> allChapters.orEmpty().map { it.chapter }
             DownloadAction.AI_NEXT_CHAPTERS,
             DownloadAction.AI_UNREAD_CHAPTERS,
             DownloadAction.AI_ALL_CHAPTERS,
+            DownloadAction.AI_ALL_CHAPTERS_PROTECTED,
             DownloadAction.AI_DOWNLOADED_CHAPTERS,
             -> {
                 val manga = manga ?: return
@@ -801,14 +809,17 @@ class MangaViewModel(
                     }
                     val ordered = chosen.sortedWith(getChapterSort(manga))
                         .let { if (manga.sortDescending()) it.asReversed() else it }
-                    aiSelection.value = if (action == DownloadAction.AI_NEXT_CHAPTERS) ordered.take(5) else ordered
+                    aiSelection.value = AiSelection(
+                        if (action == DownloadAction.AI_NEXT_CHAPTERS) ordered.take(5) else ordered,
+                        protectedMode = action == DownloadAction.AI_ALL_CHAPTERS_PROTECTED,
+                    )
                 }
                 return
             }
             DownloadAction.AI_QUEUE -> return
         }
         if (chaptersToDownload.isNotEmpty()) {
-            startDownload(chaptersToDownload, false)
+            startDownload(chaptersToDownload, false, protectedMode = action == DownloadAction.ALL_CHAPTERS_PROTECTED)
         }
     }
 
@@ -898,9 +909,9 @@ class MangaViewModel(
      * Downloads the given list of chapters with the manager.
      * @param chapters the list of chapters to download.
      */
-    private suspend fun downloadChapters(chapters: List<Chapter>) {
+    private suspend fun downloadChapters(chapters: List<Chapter>, protectedMode: Boolean = false) {
         val manga = successState?.manga ?: return
-        downloadManager.downloadChapters(manga, chapters)
+        downloadManager.downloadChapters(manga, chapters, protectedMode = protectedMode)
     }
 
     /**

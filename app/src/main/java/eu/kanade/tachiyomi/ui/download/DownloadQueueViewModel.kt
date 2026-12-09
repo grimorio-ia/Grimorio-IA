@@ -8,6 +8,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.download.ProtectedDownloads
 import eu.kanade.tachiyomi.data.download.model.Download
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ import kotlin.time.Duration.Companion.seconds
 @ContributesIntoMap(AppScope::class)
 class DownloadQueueViewModel(
     private val downloadManager: DownloadManager,
+    protectedDownloads: ProtectedDownloads,
 ) : ViewModel() {
 
     val state: StateFlow<List<DownloadQueueSection>> = downloadManager.queueState
@@ -42,6 +44,8 @@ class DownloadQueueViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), false)
 
     internal val pausedSeries = downloadManager.pausedSeries
+    internal val protectedPausedSeries = downloadManager.protectedPausedSeries
+    internal val protectedDeadlines = protectedDownloads.deadlines
     internal val completedByManga = downloadManager.completedSeries
         .map { groups -> groups.mapValues { it.value.size } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), emptyMap())

@@ -17,6 +17,7 @@ data class Download(
     val source: HttpSource,
     val manga: Manga,
     val chapter: Chapter,
+    val protectedMode: Boolean = false,
 ) {
     @Transient
     private val _pagesFlow = MutableStateFlow<List<Page>?>(null)

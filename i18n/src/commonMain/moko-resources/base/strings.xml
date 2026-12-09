@@ -797,6 +797,12 @@
     <string name="download_unread">Unread</string>
     <string name="download_all_originals">Download all originals</string>
     <string name="download_all_source_limit">Some sources limit how many chapters you can download in a row. If the source reports too many requests (HTTP 429) or asks you to wait, give it some time before retrying the remaining chapters from the download queue. Chapters that finished stay saved.</string>
+    <string name="download_protection_title">Protected mode</string>
+    <string name="download_protection_hint">Slows requests to the source and waits automatically if the source sets a limit.</string>
+    <string name="download_protection_limited">Download limit at %1$s</string>
+    <string name="download_protection_waiting">The download will resume after the source’s waiting period.</string>
+    <string name="download_protection_countdown">Source limit. Resuming in %1$s.</string>
+    <string name="download_protection_manual">The source is still limiting downloads. Resume from the queue when ready.</string>
     <string name="download_bookmarked">Bookmarked</string>
     <string name="custom_cover">Custom cover</string>
     <string name="manga_cover">Cover</string>

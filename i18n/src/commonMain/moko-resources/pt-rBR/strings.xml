@@ -178,6 +178,12 @@
     <string name="download_unread">Não lidos</string>
     <string name="download_all_originals">Baixar todos os originais</string>
     <string name="download_all_source_limit">Algumas fontes limitam quantos capítulos você pode baixar em sequência. Se a fonte avisar que houve excesso de downloads (HTTP 429) ou pedir para aguardar, espere um pouco e tente baixar os capítulos restantes pela fila de downloads. Os capítulos concluídos ficam salvos.</string>
+    <string name="download_protection_title">Modo protegido</string>
+    <string name="download_protection_hint">Reduz o ritmo dos pedidos e aguarda automaticamente se a fonte impuser um limite.</string>
+    <string name="download_protection_limited">Limite de downloads em %1$s</string>
+    <string name="download_protection_waiting">O download será retomado após o tempo de espera da fonte.</string>
+    <string name="download_protection_countdown">Limite da fonte. Retomando em %1$s.</string>
+    <string name="download_protection_manual">A fonte continua limitando downloads. Retome pela fila quando estiver pronto.</string>
     <string name="confirm_delete_chapters">Você tem certeza que quer excluir os capítulos selecionados?</string>
     <string name="manga_tracking_tab">Monitoramento</string>
     <string name="reading">Lendo</string>

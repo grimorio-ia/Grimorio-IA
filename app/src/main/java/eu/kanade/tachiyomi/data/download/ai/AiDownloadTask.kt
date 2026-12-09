@@ -70,6 +70,8 @@ internal data class AiDownloadTask(
     val originalAvailable: Boolean? = null,
     val batchId: String? = null,
     val savedFiles: List<QueuedChapterFile> = emptyList(),
+    val protectedMode: Boolean = false,
+    val retryAt: Long? = null,
 )
 
 internal fun AiDownloadTask.hasRevision(task: AiDownloadTask): Boolean = id == task.id && revision == task.revision &&

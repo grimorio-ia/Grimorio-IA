@@ -10,4 +10,11 @@ import okhttp3.Response
  * @since tachiyomix 1.6
  * @param code [Int] the HTTP status code
  */
-class HttpException(val code: Int) : IllegalStateException("HTTP error $code")
+class HttpException(val code: Int) : IllegalStateException("HTTP error $code") {
+    var retryAfter: String? = null
+        private set
+
+    internal constructor(response: Response) : this(response.code) {
+        retryAfter = response.header("Retry-After")
+    }
+}

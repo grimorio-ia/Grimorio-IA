@@ -1,8 +1,12 @@
 package eu.kanade.presentation.components
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -11,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.DpOffset
 import eu.kanade.presentation.manga.DownloadAction
 import tachiyomi.i18n.MR
@@ -34,6 +39,7 @@ fun DownloadDropdownMenu(
         }
     }
     pendingDownload?.let { action ->
+        var protectedMode by rememberSaveable { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = { pendingDownload = null },
             title = {
@@ -47,12 +53,32 @@ fun DownloadDropdownMenu(
                     ),
                 )
             },
-            text = { Text(stringResource(MR.strings.download_all_source_limit)) },
+            text = {
+                Column {
+                    Text(stringResource(MR.strings.download_all_source_limit))
+                    ListItem(
+                        headlineContent = { Text(stringResource(MR.strings.download_protection_title)) },
+                        supportingContent = { Text(stringResource(MR.strings.download_protection_hint)) },
+                        trailingContent = { Switch(checked = protectedMode, onCheckedChange = null) },
+                        modifier = Modifier.toggleable(
+                            value = protectedMode,
+                            role = Role.Switch,
+                            onValueChange = { protectedMode = it },
+                        ),
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         pendingDownload = null
-                        onDownloadClicked(action)
+                        onDownloadClicked(
+                            when {
+                                !protectedMode -> action
+                                action == DownloadAction.AI_ALL_CHAPTERS -> DownloadAction.AI_ALL_CHAPTERS_PROTECTED
+                                else -> DownloadAction.ALL_CHAPTERS_PROTECTED
+                            },
+                        )
                     },
                 ) { Text(stringResource(MR.strings.action_download)) }
             },

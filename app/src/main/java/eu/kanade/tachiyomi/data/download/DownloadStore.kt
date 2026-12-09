@@ -45,6 +45,19 @@ class DownloadStore(
     )
     internal val pausedSeries = paused.asStateFlow()
 
+    private val protectedPaused = MutableStateFlow(
+        seriesPrefs.getStringSet("protected_paused", emptySet()).orEmpty().mapNotNull(String::toLongOrNull).toSet(),
+    )
+    internal val protectedPausedSeries = protectedPaused.asStateFlow()
+
+    @Synchronized
+    internal fun setProtectedPaused(mangaId: Long, value: Boolean) {
+        val updated = if (value) protectedPaused.value + mangaId else protectedPaused.value - mangaId
+        if (updated == protectedPaused.value) return
+        seriesPrefs.edit { putStringSet("protected_paused", updated.map(Long::toString).toSet()) }
+        protectedPaused.value = updated
+    }
+
     @Synchronized
     internal fun recordCompleted(file: QueuedChapterFile) {
         val group = completed.value[file.mangaId].orEmpty().filterNot { it.chapterId == file.chapterId }
@@ -71,6 +84,7 @@ class DownloadStore(
         seriesPrefs.edit { clear() }
         completed.value = emptyMap()
         paused.value = emptySet()
+        protectedPaused.value = emptySet()
     }
 
     private fun saveCompleted(updated: Map<Long, List<QueuedChapterFile>>) {
@@ -146,13 +160,13 @@ class DownloadStore(
         val downloads = mutableListOf<Download>()
         if (objs.isNotEmpty()) {
             val cachedManga = mutableMapOf<Long, Manga?>()
-            for ((mangaId, chapterId) in objs) {
+            for ((mangaId, chapterId, _, protectedMode) in objs) {
                 val manga = cachedManga.getOrPut(mangaId) {
                     getManga.await(mangaId)
                 } ?: continue
                 val source = sourceManager.get(manga.source) as? HttpSource ?: continue
                 val chapter = getChapter.await(chapterId) ?: continue
-                downloads.add(Download(source, manga, chapter))
+                downloads.add(Download(source, manga, chapter, protectedMode))
             }
         }
 
@@ -171,6 +185,7 @@ class DownloadStore(
             download.manga.id,
             download.chapter.id,
             counter++,
+            download.protectedMode,
         )
         return json.encodeToString(obj)
     }
@@ -209,4 +224,5 @@ private data class DownloadObject(
     val mangaId: Long,
     val chapterId: Long,
     val order: Int,
+    val protectedMode: Boolean = false,
 )

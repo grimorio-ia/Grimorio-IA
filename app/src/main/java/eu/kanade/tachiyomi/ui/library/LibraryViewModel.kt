@@ -505,9 +505,12 @@ class LibraryViewModel(
             DownloadAction.UNREAD_CHAPTERS -> downloadNextChapters(null)
             DownloadAction.BOOKMARKED_CHAPTERS -> downloadBookmarkedChapters()
             DownloadAction.ALL_CHAPTERS -> downloadNextChapters(null, includeRead = true)
+            DownloadAction.ALL_CHAPTERS_PROTECTED ->
+                downloadNextChapters(null, includeRead = true, protectedMode = true)
             DownloadAction.AI_NEXT_CHAPTERS,
             DownloadAction.AI_UNREAD_CHAPTERS,
             DownloadAction.AI_ALL_CHAPTERS,
+            DownloadAction.AI_ALL_CHAPTERS_PROTECTED,
             DownloadAction.AI_DOWNLOADED_CHAPTERS,
             DownloadAction.AI_QUEUE,
             -> return
@@ -515,7 +518,7 @@ class LibraryViewModel(
         clearSelection()
     }
 
-    private fun downloadNextChapters(amount: Int?, includeRead: Boolean = false) {
+    private fun downloadNextChapters(amount: Int?, includeRead: Boolean = false, protectedMode: Boolean = false) {
         val mangas = selectedManga
         appScope.launch {
             mangas.forEach { manga ->
@@ -527,7 +530,7 @@ class LibraryViewModel(
                         .let { if (amount != null) it.take(amount) else it }
                 }
 
-                downloadManager.downloadChapters(manga, chapters)
+                downloadManager.downloadChapters(manga, chapters, protectedMode = protectedMode)
             }
         }
     }

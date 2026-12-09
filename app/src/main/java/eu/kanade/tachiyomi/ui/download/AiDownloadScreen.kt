@@ -272,6 +272,13 @@ internal object AiDownloadScreen : Screen() {
                                     expanded = showDetails,
                                     onClick = { expanded = if (showDetails) null else mangaId },
                                 )
+                                val waitingUntil = rows.mapNotNull { it.retryAt }.minOrNull()
+                                if (waitingUntil != null) {
+                                    ProtectedDownloadCountdown(waitingUntil)
+                                } else {
+                                    val limited = rows.firstOrNull { it.protectedMode && it.state == AiTaskState.PAUSED }
+                                    limited?.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                }
                                 if (showDetails && completed < rows.size) {
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (rows.any { it.state in setOf(AiTaskState.QUEUED, AiTaskState.WAITING) }) {

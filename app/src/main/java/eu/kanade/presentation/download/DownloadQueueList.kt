@@ -50,6 +50,7 @@ import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.download.DownloadQueueSection
+import eu.kanade.tachiyomi.ui.download.ProtectedDownloadCountdown
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -78,6 +79,8 @@ fun DownloadQueueList(
     onSeriesPause: (Long, Boolean, Boolean) -> Unit,
     completedByManga: Map<Long, Int>,
     pausedSeries: Set<Long>,
+    protectedPausedSeries: Set<Long>,
+    protectedDeadlines: Map<Long, Long>,
     downloaderRunning: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -182,7 +185,8 @@ fun DownloadQueueList(
                 section.downloads.groupBy { it.manga.id }.forEach { (mangaId, downloads) ->
                     val manga = downloads.first().manga
                     val expanded = expandedManga == mangaId
-                    val paused = mangaId in pausedSeries || !downloaderRunning
+                    val autoPaused = mangaId in protectedPausedSeries && downloads.any { it.protectedMode }
+                    val paused = mangaId in pausedSeries || autoPaused || !downloaderRunning
                     item(key = "manga-$mangaId") {
                         OriginalQueueGroup(
                             downloads = downloads,
@@ -194,6 +198,20 @@ fun DownloadQueueList(
                             onRetry = { onSeriesPause(mangaId, false, true) },
                             onCancel = { cancelManga = manga.id },
                         )
+                    }
+                    if (downloads.any { it.protectedMode }) {
+                        item(key = "protection-" + mangaId) {
+                            val modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            if (autoPaused) {
+                                Text(
+                                    stringResource(MR.strings.download_protection_manual),
+                                    modifier = modifier,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            } else {
+                                protectedDeadlines[section.id]?.let { ProtectedDownloadCountdown(it, modifier) }
+                            }
+                        }
                     }
                     if (expanded) {
                         items(

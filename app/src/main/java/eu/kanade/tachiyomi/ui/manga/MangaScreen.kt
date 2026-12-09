@@ -155,10 +155,10 @@ class MangaScreen(
                 },
             )
         }
-        if (aiSelection.isNotEmpty()) {
+        aiSelection?.let { selection ->
             AiDownloadDialog(
-                count = aiSelection.size,
-                onDismiss = { viewModel.aiSelection.value = emptyList() },
+                count = selection.chapters.size,
+                onDismiss = { viewModel.aiSelection.value = null },
                 onSubmit = { settings ->
                     viewModel.queueAiDownloads(settings)
                     requestDownloadNotificationPermission()

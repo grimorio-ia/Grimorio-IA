@@ -63,6 +63,8 @@ object DownloadQueueScreen : Screen() {
         val isRunning by viewModel.isDownloaderRunning.collectAsStateWithLifecycle()
         val completedByManga by viewModel.completedByManga.collectAsStateWithLifecycle()
         val pausedSeries by viewModel.pausedSeries.collectAsStateWithLifecycle()
+        val protectedPausedSeries by viewModel.protectedPausedSeries.collectAsStateWithLifecycle()
+        val protectedDeadlines by viewModel.protectedDeadlines.collectAsStateWithLifecycle()
         val cancelError by viewModel.cancelError.collectAsStateWithLifecycle()
         val context = LocalContext.current
         LaunchedEffect(cancelError) {
@@ -257,6 +259,8 @@ object DownloadQueueScreen : Screen() {
                 onSeriesPause = viewModel::setSeriesPaused,
                 completedByManga = completedByManga,
                 pausedSeries = pausedSeries,
+                protectedPausedSeries = protectedPausedSeries,
+                protectedDeadlines = protectedDeadlines,
                 downloaderRunning = isRunning,
                 modifier = Modifier.nestedScroll(nestedScrollConnection),
             )

@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download.ai
 
 import android.content.Context
+import eu.kanade.tachiyomi.data.download.DownloadSourceLimited
 import eu.kanade.tachiyomi.data.download.QueuedChapterFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +21,12 @@ class AiDownloadQueue internal constructor(private val context: Context) {
     internal val tasks = mutableTasks.asStateFlow()
     internal val progress = MutableStateFlow<AiProgress?>(null)
 
-    internal fun enqueue(manga: Manga, chapters: List<Chapter>, settings: AiDownloadSettings) {
+    internal fun enqueue(
+        manga: Manga,
+        chapters: List<Chapter>,
+        settings: AiDownloadSettings,
+        protectedMode: Boolean = false,
+    ) {
         val downloadSettings = settings.forDownload()
         update { current ->
             val active = current.filter { it.state != AiTaskState.COMPLETE }.map { it.chapterId }.toSet()
@@ -35,6 +41,7 @@ class AiDownloadQueue internal constructor(private val context: Context) {
                     chapter.name,
                     downloadSettings,
                     batchId = batchId,
+                    protectedMode = protectedMode,
                 )
             }
             current.filterNot { task ->
@@ -61,7 +68,7 @@ class AiDownloadQueue internal constructor(private val context: Context) {
                         savedFiles = emptyList(),
                     )
                 } else {
-                    task.copy(state = state, error = error, revision = task.revision + 1)
+                    task.copy(state = state, error = error, revision = task.revision + 1, retryAt = null)
                 }
             }
         }
@@ -81,9 +88,28 @@ class AiDownloadQueue internal constructor(private val context: Context) {
                         state = state,
                         error = error,
                         originalAvailable = originalAvailable,
+                        retryAt = null,
                     )
                 } else {
                     it
+                }
+            }
+        }
+    }
+
+    internal fun rateLimited(task: AiDownloadTask, limit: DownloadSourceLimited, message: String?) {
+        update { tasks ->
+            if (tasks.none { it.hasRevision(task) }) return@update tasks
+            tasks.map { current ->
+                when {
+                    limit.manualResume && current.mangaId == task.mangaId && current.protectedMode &&
+                        current.state in setOf(AiTaskState.QUEUED, AiTaskState.WAITING)
+                    -> current.copy(state = AiTaskState.PAUSED, retryAt = null, error = message)
+
+                    current.hasRevision(task) ->
+                        current.copy(state = AiTaskState.WAITING, retryAt = limit.retryAt, error = null)
+
+                    else -> current
                 }
             }
         }
@@ -119,7 +145,7 @@ class AiDownloadQueue internal constructor(private val context: Context) {
         update { tasks ->
             tasks.map { task ->
                 if (task.mangaId == mangaId && task.state in from) {
-                    task.copy(state = to, error = null, revision = task.revision + 1)
+                    task.copy(state = to, error = null, revision = task.revision + 1, retryAt = null)
                 } else {
                     task
                 }
