@@ -117,6 +117,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -170,6 +171,8 @@ class MainActivity : BaseActivity() {
     var ready = false
 
     private var navigator: Navigator? = null
+    private val pendingEreaderIntent = MutableStateFlow<Intent?>(null)
+    private var handledEreaderIntent: String? = null
 
     init {
         registerSecureActivity(this)
@@ -183,6 +186,10 @@ class MainActivity : BaseActivity() {
         val splashScreen = if (isLaunch) installSplashScreen() else null
 
         super.onCreate(savedInstanceState)
+        handledEreaderIntent = savedInstanceState?.getString(KEY_HANDLED_EREADER_INTENT)
+        intent.ereaderNotificationKey()?.let { key ->
+            if (key != handledEreaderIntent && pendingEreaderIntent.value == null) pendingEreaderIntent.value = intent
+        }
 
         lifecycleScope.launch {
             Migrator.awaitAndRelease()
@@ -252,7 +259,7 @@ class MainActivity : BaseActivity() {
 
                     if (isLaunch) {
                         // Set start screen
-                        handleIntentAction(intent, navigator)
+                        if (intent.ereaderNotificationKey() == null) handleIntentAction(intent, navigator)
 
                         // Reset Incognito Mode on relaunch
                         preferences.incognitoMode.set(false)
@@ -318,6 +325,14 @@ class MainActivity : BaseActivity() {
 
                 HandleOnNewIntent(context = context, navigator = navigator)
 
+                LaunchedEffect(navigator) {
+                    pendingEreaderIntent.filterNotNull().collect { notification ->
+                        handleIntentAction(notification, navigator)
+                        handledEreaderIntent = notification.ereaderNotificationKey()
+                        pendingEreaderIntent.compareAndSet(notification, null)
+                    }
+                }
+
                 if (!isBenchmarkBuildType) {
                     val onboardingComplete by preferences.shownOnboardingFlow.collectAsState()
                     var needsUpdateChannel by remember {
@@ -353,6 +368,22 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        if (intent.ereaderNotificationKey() != null) pendingEreaderIntent.value = intent
+        super.onNewIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(KEY_HANDLED_EREADER_INTENT, handledEreaderIntent)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun Intent.ereaderNotificationKey(): String? {
+        val event = action
+        if (event != EreaderExportService.ACTION_OPEN && event != EreaderExportService.ACTION_SAVE) return null
+        return event + "/" + getIntExtra(EreaderExportService.EXTRA_SESSION, 0)
+    }
+
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
         when (val screen = navigator?.lastItem) {
@@ -381,6 +412,7 @@ class MainActivity : BaseActivity() {
                 componentActivity.addOnNewIntentListener(consumer)
                 awaitClose { componentActivity.removeOnNewIntentListener(consumer) }
             }
+                .filter { it.ereaderNotificationKey() == null }
                 .collectLatest { handleIntentAction(it, navigator) }
         }
     }
@@ -744,6 +776,7 @@ class MainActivity : BaseActivity() {
     }
 
     companion object {
+        private const val KEY_HANDLED_EREADER_INTENT = "handled_ereader_intent"
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
         const val INTENT_SEARCH_QUERY = "query"
         const val INTENT_SEARCH_FILTER = "filter"
