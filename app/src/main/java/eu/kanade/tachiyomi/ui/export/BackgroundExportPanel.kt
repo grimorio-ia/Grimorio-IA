@@ -4,6 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -17,10 +21,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 @Composable
 internal fun BackgroundExportPanel(
     work: BackgroundExportState,
-    canSave: Boolean,
     onCancel: () -> Unit,
-    onSave: () -> Unit,
-    onShare: (PreparedBackgroundExport) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val progress = work.progress
@@ -62,18 +63,50 @@ internal fun BackgroundExportPanel(
                 Text(stringResource(MR.strings.reader_export_chapters_verified, verified.completed, verified.total))
                 if (work.skippedChapterMarginCrop) Text(stringResource(MR.strings.reader_export_crop_skipped))
             }
-            work.prepared?.let { prepared ->
-                Text(prepared.result.file.name)
-                if (prepared.result.skippedMarginCrop) Text(stringResource(MR.strings.reader_export_crop_skipped))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = canSave, onClick = onSave) {
-                        Text(stringResource(MR.strings.reader_export_background_choose))
-                    }
-                    TextButton(enabled = canSave, onClick = { onShare(prepared) }) {
-                        Text(stringResource(MR.strings.action_share))
+        }
+    }
+}
+
+@Composable
+internal fun PendingExportsDialog(
+    exports: List<PendingEreaderExport>,
+    canSave: Boolean,
+    onSave: (PendingEreaderExport) -> Unit,
+    onShare: (PendingEreaderExport) -> Unit,
+    onDiscard: (PendingEreaderExport) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(MR.strings.reader_export_pending_title)) },
+        text = {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 380.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(exports, key = { it.session }) { export ->
+                    Column {
+                        Text(export.result.file.name)
+                        if (export.result.skippedMarginCrop) {
+                            Text(stringResource(MR.strings.reader_export_crop_skipped))
+                        }
+                        Button(enabled = canSave, onClick = { onSave(export) }) {
+                            Text(stringResource(MR.strings.reader_export_background_choose))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(enabled = canSave, onClick = { onShare(export) }) {
+                                Text(stringResource(MR.strings.action_share))
+                            }
+                            TextButton(enabled = canSave, onClick = { onDiscard(export) }) {
+                                Text(stringResource(MR.strings.reader_export_pending_discard))
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_close)) }
+        },
+    )
 }

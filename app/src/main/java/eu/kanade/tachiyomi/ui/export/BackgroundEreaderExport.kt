@@ -13,18 +13,21 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
-import org.json.JSONArray
 import org.json.JSONObject
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.File
 
+@Serializable
 internal data class ExportScreenLocation(
     val mangaId: Long?,
     val chapterIds: List<Long>,
@@ -65,15 +68,13 @@ internal enum class BackgroundExportOutcome {
     }
 }
 
-internal data class PreparedBackgroundExport(val result: EreaderExportResult, val format: ExportFormat)
-
 internal data class BackgroundExportState(
     val session: Int = 0,
     val location: ExportScreenLocation? = null,
     val filename: String? = null,
     val progress: BackgroundExportProgress? = null,
-    val prepared: PreparedBackgroundExport? = null,
-    val offerSave: Boolean = false,
+    val pending: List<PendingEreaderExport> = emptyList(),
+    val saveRequest: Int? = null,
     val stopping: Boolean = false,
     val foregroundUnavailable: Boolean = false,
     val outcome: BackgroundExportOutcome? = null,
@@ -89,7 +90,8 @@ class BackgroundEreaderExport(
 ) {
     private val app = context.applicationContext
     private val preferences = app.getSharedPreferences("ereader_background", Context.MODE_PRIVATE)
-    private val mutableState = MutableStateFlow(restorePrepared())
+    private val pendingStore = PendingEreaderExports(File(app.filesDir, "pending-reader-exports"))
+    private val mutableState = MutableStateFlow(BackgroundExportState(pending = restorePending()))
     internal val state = mutableState.asStateFlow()
     private var task: Job? = null
 
@@ -118,14 +120,19 @@ class BackgroundEreaderExport(
         ) { current, total ->
             progress(session, BackgroundExportProgress(BackgroundExportPhase.PREPARING, current, total))
         }
-        val completed = state.value.copy(
-            filename = result.file.name,
-            prepared = PreparedBackgroundExport(result, format),
-            offerSave = true,
-            outcome = BackgroundExportOutcome.READY,
-        )
-        persistPrepared(completed)
-        mutableState.value = completed
+        withContext(NonCancellable) {
+            val pending = withContext(Dispatchers.IO) {
+                pendingStore.keep(PendingEreaderExport(session, location, result, format))
+            }
+            mutableState.update {
+                it.copy(
+                    filename = result.file.name,
+                    pending = listOf(pending) + it.pending,
+                    saveRequest = session,
+                    outcome = BackgroundExportOutcome.READY,
+                )
+            }
+        }
     }
 
     internal fun saveChapters(
@@ -182,44 +189,80 @@ class BackgroundEreaderExport(
         }
     }
 
-    internal fun saveFile(
-        location: ExportScreenLocation,
-        prepared: PreparedBackgroundExport,
-        destination: Uri,
-    ) = start(
-        location,
-        prepared.result.file.name,
-        BackgroundExportProgress(BackgroundExportPhase.COPYING, total = 100),
-        BackgroundExportOutcome.SAVE_FAILED,
-        prepared,
-    ) { session ->
-        savePreparedExport(app, prepared.result.file, destination) {
-            val phase = if (it.stage == ExportSaveStage.VERIFYING) {
-                BackgroundExportPhase.VERIFYING
-            } else {
-                BackgroundExportPhase.COPYING
+    internal fun saveFile(location: ExportScreenLocation, pendingSession: Int, destination: Uri): Boolean {
+        val prepared = state.value.pending.firstOrNull { it.session == pendingSession } ?: return false
+        return start(
+            location,
+            prepared.result.file.name,
+            BackgroundExportProgress(BackgroundExportPhase.COPYING, total = 100),
+            BackgroundExportOutcome.SAVE_FAILED,
+        ) { session ->
+            savePreparedExport(app, prepared.result.file, destination) {
+                val phase = if (it.stage == ExportSaveStage.VERIFYING) {
+                    BackgroundExportPhase.VERIFYING
+                } else {
+                    BackgroundExportPhase.COPYING
+                }
+                progress(session, BackgroundExportProgress(phase, it.percent, 100))
             }
-            progress(session, BackgroundExportProgress(phase, it.percent, 100))
+            withContext(NonCancellable) {
+                removePending(prepared)
+                mutableState.update { it.copy(outcome = BackgroundExportOutcome.SAVED) }
+            }
         }
-        preferences.edit().remove("prepared").apply()
-        mutableState.update { it.copy(outcome = BackgroundExportOutcome.SAVED) }
-    }
-
-    internal fun consumeSaveOffer(session: Int): Boolean {
-        val work = state.value
-        if (work.session != session || work.progress != null || !work.offerSave) return false
-        mutableState.update { it.copy(offerSave = false) }
-        return true
     }
 
     internal fun requestSave(session: Int) {
         mutableState.update {
-            if (it.session == session && it.progress == null && it.prepared != null) {
-                it.copy(offerSave = true)
+            if (it.pending.any { pending -> pending.session == session }) it.copy(saveRequest = session) else it
+        }
+    }
+
+    internal fun clearSaveRequest(session: Int) {
+        mutableState.update { if (it.saveRequest == session) it.copy(saveRequest = null) else it }
+    }
+
+    internal suspend fun discardPending(session: Int): Boolean {
+        val snapshot = state.value
+        if (snapshot.progress != null) return false
+        val export = snapshot.pending.firstOrNull { it.session == session } ?: return false
+        // Hide the choice before issuing any I/O so it cannot be selected for saving concurrently.
+        mutableState.update {
+            it.copy(
+                pending = it.pending.filterNot { pending -> pending.session == session },
+                saveRequest = it.saveRequest.takeUnless { it == session },
+            )
+        }
+        return withContext(NonCancellable) {
+            if (removePending(export)) {
+                true
             } else {
-                it
+                mutableState.update {
+                    it.copy(pending = (it.pending + export).sortedByDescending { book -> book.session })
+                }
+                false
             }
         }
+    }
+
+    private suspend fun removePending(export: PendingEreaderExport): Boolean {
+        val removed = withContext(Dispatchers.IO) {
+            runCatching {
+                pendingStore.remove(export)
+                if (preferences.getString("prepared", null)?.let(::legacySession) == export.session) {
+                    preferences.edit().remove("prepared").apply()
+                }
+            }.onFailure { logcat(LogPriority.WARN, it) { "Could not remove pending e-reader export" } }.isSuccess
+        }
+        if (removed) {
+            mutableState.update {
+                it.copy(
+                    pending = it.pending.filterNot { pending -> pending.session == export.session },
+                    saveRequest = it.saveRequest.takeUnless { it == export.session },
+                )
+            }
+        }
+        return removed
     }
 
     internal fun serviceUnavailable(session: Int) {
@@ -239,16 +282,23 @@ class BackgroundEreaderExport(
         filename: String,
         initialProgress: BackgroundExportProgress,
         failure: BackgroundExportOutcome,
-        prepared: PreparedBackgroundExport? = null,
         operation: suspend (Int) -> Unit,
     ): Boolean {
         val previous = state.value
         if (previous.progress != null) return false
-        val session = maxOf(previous.session, preferences.getInt("lastSession", 0)) + 1
+        val session = maxOf(
+            previous.session,
+            preferences.getInt("lastSession", 0),
+            previous.pending.firstOrNull()?.session ?: 0,
+        ) + 1
         preferences.edit().putInt("lastSession", session).apply()
-        val queued = BackgroundExportState(session, location, filename, initialProgress, prepared)
-        mutableState.value = queued
-        if (prepared != null) persistPrepared(queued)
+        mutableState.value = BackgroundExportState(
+            session = session,
+            location = location,
+            filename = filename,
+            progress = initialProgress,
+            pending = previous.pending,
+        )
         val newTask = scope.launch(Dispatchers.Main.immediate, start = CoroutineStart.UNDISPATCHED) {
             try {
                 try {
@@ -259,7 +309,7 @@ class BackgroundEreaderExport(
                 }
                 operation(session)
             } catch (e: CancellationException) {
-                mutableState.update { it.copy(outcome = BackgroundExportOutcome.CANCELLED, offerSave = false) }
+                mutableState.update { it.copy(outcome = BackgroundExportOutcome.CANCELLED) }
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Background e-reader export failed" }
@@ -268,7 +318,7 @@ class BackgroundEreaderExport(
                     is ExportPartialFileRemains -> BackgroundExportOutcome.PARTIAL
                     else -> failure
                 }
-                mutableState.update { it.copy(outcome = outcome, offerSave = false) }
+                mutableState.update { it.copy(outcome = outcome) }
             } finally {
                 mutableState.update { it.copy(progress = null, stopping = false) }
             }
@@ -281,45 +331,38 @@ class BackgroundEreaderExport(
         mutableState.update { if (it.session == session) it.copy(progress = value) else it }
     }
 
-    private fun persistPrepared(state: BackgroundExportState) {
-        val location = state.location ?: return
-        val prepared = state.prepared ?: return
-        val json = JSONObject()
-            .put("session", state.session)
-            .put("file", prepared.result.file.absolutePath)
-            .put("format", prepared.format.name)
-            .put("cropSkipped", prepared.result.skippedMarginCrop)
-            .put("mangaId", location.mangaId ?: JSONObject.NULL)
-            .put("chapters", JSONArray(location.chapterIds))
-            .put("source", location.initialSource.name)
-        preferences.edit().putString("prepared", json.toString()).apply()
-    }
-
-    private fun restorePrepared(): BackgroundExportState {
-        val serialized = preferences.getString("prepared", null) ?: return BackgroundExportState()
-        val restored = runCatching {
+    private fun restorePending(): List<PendingEreaderExport> {
+        val pending = pendingStore.load()
+        val serialized = preferences.getString("prepared", null) ?: return pending
+        val session = legacySession(serialized)
+        val legacy = runCatching {
+            check(session != null && session > 0 && pending.none { it.session == session })
             val json = JSONObject(serialized)
             val file = File(json.getString("file")).canonicalFile
             val root = File(app.cacheDir, "reader-exports").canonicalFile
-            check(file.toPath().startsWith(root.toPath()) && file.isFile && file.length() > 0)
+            check(file.parentFile?.parentFile == root && file.isFile && file.length() > 0)
             val ids = json.getJSONArray("chapters")
-            BackgroundExportState(
-                session = json.getInt("session"),
-                location = ExportScreenLocation(
+            PendingEreaderExport(
+                session,
+                ExportScreenLocation(
                     json.optLong("mangaId").takeIf { !json.isNull("mangaId") },
                     List(ids.length()) { ids.getLong(it) },
                     ChapterExportSource.valueOf(json.getString("source")),
                     nativeOnly = false,
                 ),
-                filename = file.name,
-                prepared = PreparedBackgroundExport(
-                    EreaderExportResult(file, json.optBoolean("cropSkipped")),
-                    ExportFormat.valueOf(json.getString("format")),
-                ),
-                outcome = BackgroundExportOutcome.READY,
+                EreaderExportResult(file, json.optBoolean("cropSkipped")),
+                ExportFormat.valueOf(json.getString("format")),
             )
         }.getOrNull()
-        if (restored == null) preferences.edit().remove("prepared").apply()
-        return restored ?: BackgroundExportState()
+        if (legacy == null) {
+            preferences.edit().remove("prepared").apply()
+            return pending
+        }
+        val restored = runCatching { pendingStore.keep(legacy) }.getOrDefault(legacy)
+        if (restored != legacy) preferences.edit().remove("prepared").apply()
+        return (pending + restored).sortedByDescending { it.session }
     }
+
+    private fun legacySession(serialized: String): Int? =
+        runCatching { JSONObject(serialized).getInt("session") }.getOrNull()
 }

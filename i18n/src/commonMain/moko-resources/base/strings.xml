@@ -1275,6 +1275,10 @@
     <string name="reader_export_saved">Export saved.</string>
     <string name="reader_export_background_title">Exporting in the background</string>
     <string name="reader_export_background_ready">Export ready</string>
+    <string name="reader_export_pending_title">Files ready to save</string>
+    <string name="reader_export_pending_discard">Discard export</string>
+    <string name="reader_export_pending_discard_confirm">Remove the unsaved export %1$s from this app?</string>
+    <string name="reader_export_pending_discard_failed">Could not discard the prepared file.</string>
     <string name="reader_export_background_choose">Choose where to save</string>
     <string name="reader_export_background_open">Open the export in progress</string>
     <string name="reader_export_background_keep_open">The export is running. Keep the app open until it finishes.</string>

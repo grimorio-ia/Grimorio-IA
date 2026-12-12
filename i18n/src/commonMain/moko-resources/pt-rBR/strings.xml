@@ -1104,6 +1104,10 @@
     <string name="reader_export_saved">Exportação salva.</string>
     <string name="reader_export_background_title">Exportando em segundo plano</string>
     <string name="reader_export_background_ready">Arquivo pronto</string>
+    <string name="reader_export_pending_title">Arquivos prontos para salvar</string>
+    <string name="reader_export_pending_discard">Descartar exportação</string>
+    <string name="reader_export_pending_discard_confirm">Descartar o arquivo %1$s que ainda está no app?</string>
+    <string name="reader_export_pending_discard_failed">Não foi possível descartar o arquivo preparado.</string>
     <string name="reader_export_background_choose">Escolher onde salvar</string>
     <string name="reader_export_background_open">Abrir a exportação em andamento</string>
     <string name="reader_export_background_keep_open">A exportação está em andamento. Mantenha o app aberto até concluir.</string>

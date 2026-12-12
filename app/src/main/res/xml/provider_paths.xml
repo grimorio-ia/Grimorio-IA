@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <files-path
+        name="pending_reader_exports"
+        path="pending-reader-exports/" />
     <cache-path
         name="cache_files"
         path="." />

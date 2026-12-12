@@ -651,9 +651,12 @@ class MainActivity : BaseActivity() {
                 val export = appGraph.backgroundEreaderExport
                 val work = export.state.value
                 val session = intent.getIntExtra(EreaderExportService.EXTRA_SESSION, 0)
-                val location = work.location
-                if (location != null && work.session == session) {
-                    if (intent.action == EreaderExportService.ACTION_SAVE) export.requestSave(session)
+                val pending = work.pending.firstOrNull { it.session == session }
+                val location = pending?.location ?: work.location.takeIf { work.session == session }
+                if (location != null) {
+                    if (intent.action == EreaderExportService.ACTION_SAVE && pending != null) {
+                        export.requestSave(session)
+                    }
                     if ((navigator.lastItem as? EreaderExportScreen)?.location != location) {
                         navigator.push(location.screen())
                     }

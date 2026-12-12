@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -132,6 +133,9 @@ internal class EreaderExportScreen(
         var loading by remember { mutableStateOf(false) }
         var job by remember { mutableStateOf<Job?>(null) }
         var pendingSaveSession by rememberSaveable { mutableStateOf<Int?>(null) }
+        var pendingSaveTarget by rememberSaveable { mutableStateOf<Uri?>(null) }
+        var showPendingExports by rememberSaveable { mutableStateOf(false) }
+        var discardSession by rememberSaveable { mutableStateOf<Int?>(null) }
         var pendingFolder by rememberSaveable { mutableStateOf<Uri?>(null) }
         var byChapter by rememberSaveable { mutableStateOf(false) }
         var failure by remember { mutableStateOf(false) }
@@ -176,41 +180,44 @@ internal class EreaderExportScreen(
             }
         }
         val saveLauncher =
-            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { activityResult ->
-                val session = pendingSaveSession
-                val destination = activityResult.data?.data?.takeIf { activityResult.resultCode == Activity.RESULT_OK }
-                pendingSaveSession = null
-                if (destination != null) {
-                    val work = backgroundExport.state.value
-                    val prepared = work.prepared?.takeIf { work.session == session }
-                    if (prepared != null && backgroundExport.saveFile(location, prepared, destination)) {
-                        requestNotifications()
-                    } else {
-                        context.toast(MR.strings.reader_export_save_failed)
-                    }
-                }
+            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                pendingSaveTarget = result.data?.data?.takeIf { result.resultCode == Activity.RESULT_OK }
+                if (pendingSaveTarget == null) pendingSaveSession = null
             }
-        fun chooseSaveLocation(work: BackgroundExportState) {
-            val prepared = work.prepared ?: return
+        fun chooseSaveLocation(export: PendingEreaderExport) {
             if (pendingSaveSession != null || backgroundExport.state.value.progress != null) return
-            pendingSaveSession = work.session
+            pendingSaveSession = export.session
+            backgroundExport.clearSaveRequest(export.session)
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
-                .setType(prepared.format.mime)
+                .setType(export.format.mime)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .putExtra(Intent.EXTRA_TITLE, prepared.result.file.name)
+                .putExtra(Intent.EXTRA_TITLE, export.result.file.name)
             try {
                 saveLauncher.launch(intent)
             } catch (_: Exception) {
                 pendingSaveSession = null
-                context.toast(uiError)
+                context.toast(MR.strings.reader_export_save_failed)
             }
         }
-        LaunchedEffect(ownBackground, lifecycleState, navigator.lastItem) {
-            val work = ownBackground ?: return@LaunchedEffect
+        LaunchedEffect(pendingSaveTarget, lifecycleState, backgroundBusy) {
+            val destination = pendingSaveTarget ?: return@LaunchedEffect
+            if (lifecycleState != Lifecycle.State.RESUMED || backgroundBusy) return@LaunchedEffect
+            val session = pendingSaveSession
+            pendingSaveTarget = null
+            pendingSaveSession = null
+            if (session != null && backgroundExport.saveFile(location, session, destination)) {
+                requestNotifications()
+            } else {
+                context.toast(MR.strings.reader_export_save_failed)
+            }
+        }
+        LaunchedEffect(backgroundState.saveRequest, lifecycleState, navigator.lastItem, backgroundBusy) {
+            val session = backgroundState.saveRequest ?: return@LaunchedEffect
             if (lifecycleState == Lifecycle.State.RESUMED && navigator.lastItem == this@EreaderExportScreen &&
-                pendingSaveSession == null && backgroundExport.consumeSaveOffer(work.session)
+                pendingSaveSession == null && !backgroundBusy
             ) {
-                chooseSaveLocation(work)
+                backgroundState.pending.firstOrNull { it.session == session && it.location == location }
+                    ?.let(::chooseSaveLocation)
             }
         }
         val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -331,6 +338,16 @@ internal class EreaderExportScreen(
                     scrollBehavior = scrollBehavior,
                 )
             },
+            bottomBar = {
+                if (backgroundState.pending.isNotEmpty()) {
+                    Surface(tonalElevation = 2.dp) {
+                        TextButton(
+                            onClick = { showPendingExports = true },
+                            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp),
+                        ) { Text(stringResource(MR.strings.reader_export_pending_title)) }
+                    }
+                }
+            },
         ) { padding ->
             LazyColumn(
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -338,19 +355,7 @@ internal class EreaderExportScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 ownBackground?.let { work ->
-                    item {
-                        BackgroundExportPanel(
-                            work = work,
-                            canSave = pendingSaveSession == null && job == null,
-                            onCancel = { backgroundExport.cancel(work.session) },
-                            onSave = { chooseSaveLocation(work) },
-                            onShare = {
-                                context.startActivity(
-                                    it.result.file.getUriCompat(context).toShareIntent(context, it.format.mime),
-                                )
-                            },
-                        )
-                    }
+                    item { BackgroundExportPanel(work, onCancel = { backgroundExport.cancel(work.session) }) }
                 }
                 if (backgroundBusy && ownBackground == null) {
                     backgroundState.location?.let { runningLocation ->
@@ -853,6 +858,46 @@ internal class EreaderExportScreen(
                     }
                 }
             }
+        }
+
+        if (showPendingExports && backgroundState.pending.isNotEmpty() && discardSession == null) {
+            PendingExportsDialog(
+                exports = backgroundState.pending,
+                canSave = !backgroundBusy && job == null && pendingSaveSession == null,
+                onSave = {
+                    showPendingExports = false
+                    chooseSaveLocation(it)
+                },
+                onShare = {
+                    context.startActivity(it.result.file.getUriCompat(context).toShareIntent(context, it.format.mime))
+                },
+                onDiscard = { discardSession = it.session },
+                onDismiss = { showPendingExports = false },
+            )
+        }
+        backgroundState.pending.firstOrNull { it.session == discardSession }?.let { export ->
+            AlertDialog(
+                onDismissRequest = { discardSession = null },
+                title = { Text(stringResource(MR.strings.reader_export_pending_discard)) },
+                text = {
+                    Text(stringResource(MR.strings.reader_export_pending_discard_confirm, export.result.file.name))
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            discardSession = null
+                            scope.launch {
+                                if (!backgroundExport.discardPending(export.session)) {
+                                    context.toast(MR.strings.reader_export_pending_discard_failed)
+                                }
+                            }
+                        },
+                    ) { Text(stringResource(MR.strings.reader_export_pending_discard)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { discardSession = null }) { Text(stringResource(MR.strings.action_cancel)) }
+                },
+            )
         }
 
         if (aiSetup.isNotEmpty()) {
