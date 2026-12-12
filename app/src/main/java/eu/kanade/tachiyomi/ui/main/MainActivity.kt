@@ -654,10 +654,11 @@ class MainActivity : BaseActivity() {
                 val pending = work.pending.firstOrNull { it.session == session }
                 val location = pending?.location ?: work.location.takeIf { work.session == session }
                 if (location != null) {
+                    val showingLocation = (navigator.lastItem as? EreaderExportScreen)?.location == location
                     if (intent.action == EreaderExportService.ACTION_SAVE && pending != null) {
-                        export.requestSave(session)
-                    }
-                    if ((navigator.lastItem as? EreaderExportScreen)?.location != location) {
+                        val saveScreen = location.screen(openPendingSession = pending.session)
+                        if (showingLocation) navigator.replace(saveScreen) else navigator.push(saveScreen)
+                    } else if (!showingLocation) {
                         navigator.push(location.screen())
                     }
                 }

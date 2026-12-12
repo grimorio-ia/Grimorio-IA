@@ -34,7 +34,8 @@ internal data class ExportScreenLocation(
     val initialSource: ChapterExportSource,
     val nativeOnly: Boolean,
 ) {
-    fun screen() = EreaderExportScreen(mangaId, chapterIds, initialSource, nativeOnly)
+    fun screen(openPendingSession: Int? = null) =
+        EreaderExportScreen(mangaId, chapterIds, initialSource, nativeOnly, openPendingSession)
 }
 
 internal enum class BackgroundExportPhase { PREPARING, SAVING_CHAPTERS, EXPORTING_CHAPTERS, COPYING, VERIFYING }
@@ -209,12 +210,6 @@ class BackgroundEreaderExport(
                 removePending(prepared)
                 mutableState.update { it.copy(outcome = BackgroundExportOutcome.SAVED) }
             }
-        }
-    }
-
-    internal fun requestSave(session: Int) {
-        mutableState.update {
-            if (it.pending.any { pending -> pending.session == session }) it.copy(saveRequest = session) else it
         }
     }
 

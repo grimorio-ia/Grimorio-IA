@@ -83,6 +83,7 @@ internal class EreaderExportScreen(
     private val chapterIds: List<Long> = emptyList(),
     private val initialSource: ChapterExportSource = ChapterExportSource.ORIGINAL,
     private val nativeOnly: Boolean = false,
+    private val openPendingSession: Int? = null,
 ) : Screen() {
     internal val location get() = ExportScreenLocation(mangaId, chapterIds, initialSource, nativeOnly)
 
@@ -134,7 +135,7 @@ internal class EreaderExportScreen(
         var job by remember { mutableStateOf<Job?>(null) }
         var pendingSaveSession by rememberSaveable { mutableStateOf<Int?>(null) }
         var pendingSaveTarget by rememberSaveable { mutableStateOf<Uri?>(null) }
-        var showPendingExports by rememberSaveable { mutableStateOf(false) }
+        var showPendingExports by rememberSaveable { mutableStateOf(openPendingSession != null) }
         var discardSession by rememberSaveable { mutableStateOf<Int?>(null) }
         var pendingFolder by rememberSaveable { mutableStateOf<Uri?>(null) }
         var byChapter by rememberSaveable { mutableStateOf(false) }
@@ -211,10 +212,13 @@ internal class EreaderExportScreen(
                 context.toast(MR.strings.reader_export_save_failed)
             }
         }
+        LaunchedEffect(openPendingSession) {
+            openPendingSession?.let(backgroundExport::clearSaveRequest)
+        }
         LaunchedEffect(backgroundState.saveRequest, lifecycleState, navigator.lastItem, backgroundBusy) {
             val session = backgroundState.saveRequest ?: return@LaunchedEffect
             if (lifecycleState == Lifecycle.State.RESUMED && navigator.lastItem == this@EreaderExportScreen &&
-                pendingSaveSession == null && !backgroundBusy
+                pendingSaveSession == null && !backgroundBusy && !showPendingExports
             ) {
                 backgroundState.pending.firstOrNull { it.session == session && it.location == location }
                     ?.let(::chooseSaveLocation)
@@ -862,7 +866,7 @@ internal class EreaderExportScreen(
 
         if (showPendingExports && backgroundState.pending.isNotEmpty() && discardSession == null) {
             PendingExportsDialog(
-                exports = backgroundState.pending,
+                exports = backgroundState.pending.sortedBy { if (it.session == openPendingSession) 0 else 1 },
                 canSave = !backgroundBusy && job == null && pendingSaveSession == null,
                 onSave = {
                     showPendingExports = false
