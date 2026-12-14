@@ -27,13 +27,36 @@ internal fun saveVerifiedExport(
     onProgress: (ExportSaveProgress) -> Unit,
     destinationIsNew: Boolean = false,
 ) {
+    saveVerifiedExport(
+        source = source::inputStream,
+        expectedSize = source.length(),
+        expectedDigest = null,
+        openDestination = openDestination,
+        writeDestination = writeDestination,
+        removeDestination = removeDestination,
+        checkActive = checkActive,
+        onProgress = onProgress,
+        destinationIsNew = destinationIsNew,
+    )
+}
+
+internal fun saveVerifiedExport(
+    source: () -> InputStream,
+    expectedSize: Long,
+    expectedDigest: ByteArray?,
+    openDestination: () -> InputStream,
+    writeDestination: () -> OutputStream,
+    removeDestination: () -> Boolean,
+    checkActive: () -> Unit,
+    onProgress: (ExportSaveProgress) -> Unit,
+    destinationIsNew: Boolean = false,
+) {
     // The system picker can also return a file the user selected for replacement.
     if (!destinationIsNew) {
         openDestination().use { if (it.read() != -1) throw ExportDestinationOccupied() }
     }
     try {
         checkActive()
-        val expectedSize = source.length()
         check(expectedSize > 0) { "The prepared export is empty or missing" }
         val sourceDigest = MessageDigest.getInstance("SHA-256")
         val destinationDigest = MessageDigest.getInstance("SHA-256")
@@ -51,12 +74,17 @@ internal fun saveVerifiedExport(
         }
 
         val onCopied = progressReporter(ExportSaveStage.COPYING)
-        val copied = DigestInputStream(source.inputStream(), sourceDigest).use { input ->
+        val copied = DigestInputStream(source(), sourceDigest).use { input ->
             writeDestination().use { output ->
                 input.copyToChecked(output, checkActive, expectedSize, onCopied)
             }
         }
-        check(copied == expectedSize) { "The prepared export was truncated during copying" }
+        val actualDigest = sourceDigest.digest()
+        check(
+            copied == expectedSize && (expectedDigest == null || MessageDigest.isEqual(expectedDigest, actualDigest)),
+        ) {
+            "The prepared export was truncated or changed during copying"
+        }
 
         checkActive()
         val onVerified = progressReporter(ExportSaveStage.VERIFYING)
@@ -65,7 +93,7 @@ internal fun saveVerifiedExport(
                 input.copyToChecked(discard, checkActive, expectedSize, onVerified)
             }
         }
-        check(saved == expectedSize && MessageDigest.isEqual(sourceDigest.digest(), destinationDigest.digest())) {
+        check(saved == expectedSize && MessageDigest.isEqual(actualDigest, destinationDigest.digest())) {
             "The saved export does not match the prepared file"
         }
         checkActive()

@@ -28,6 +28,8 @@ internal fun BackgroundExportPanel(
         if (progress != null) {
             val status = when {
                 work.stopping -> stringResource(MR.strings.reader_export_save_cancelling)
+                progress.phase == BackgroundExportPhase.UPLOADING ->
+                    stringResource(MR.strings.reader_export_companion_upload, progress.completed, progress.total)
                 progress.phase == BackgroundExportPhase.COPYING ->
                     stringResource(MR.strings.reader_export_save_copying, progress.completed)
                 progress.phase == BackgroundExportPhase.VERIFYING ->
@@ -86,16 +88,18 @@ internal fun PendingExportsDialog(
             ) {
                 items(exports, key = { it.session }) { export ->
                     Column {
-                        Text(export.result.file.name)
-                        if (export.result.skippedMarginCrop) {
+                        Text(export.filename)
+                        if (export.skippedCrop) {
                             Text(stringResource(MR.strings.reader_export_crop_skipped))
                         }
                         Button(enabled = canSave, onClick = { onSave(export) }) {
                             Text(stringResource(MR.strings.reader_export_background_choose))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(enabled = canSave, onClick = { onShare(export) }) {
-                                Text(stringResource(MR.strings.action_share))
+                            if (export.result != null) {
+                                TextButton(enabled = canSave, onClick = { onShare(export) }) {
+                                    Text(stringResource(MR.strings.action_share))
+                                }
                             }
                             TextButton(enabled = canSave, onClick = { onDiscard(export) }) {
                                 Text(stringResource(MR.strings.reader_export_pending_discard))

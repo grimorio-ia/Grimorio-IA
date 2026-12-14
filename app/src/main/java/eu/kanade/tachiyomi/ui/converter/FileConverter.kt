@@ -18,11 +18,12 @@ import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.data.download.ai.AiOutput
 import eu.kanade.tachiyomi.data.download.ai.LocalAiScale
 import eu.kanade.tachiyomi.data.download.ai.copyToChecked
-import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.ui.export.CompanionBook
+import eu.kanade.tachiyomi.ui.export.CompanionBookClient
+import eu.kanade.tachiyomi.ui.export.CompanionBookUnavailable
 import eu.kanade.tachiyomi.ui.export.safeExportTitle
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
-import eu.kanade.tachiyomi.ui.reader.upscale.RemotePageUpscaler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -35,7 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import okio.Buffer
@@ -84,7 +85,7 @@ class FileConverter(
     context: Context,
     private val readerPreferences: ReaderPreferences,
     private val readerPageUpscaler: ReaderPageUpscaler,
-    private val networkHelper: NetworkHelper,
+    private val companion: CompanionBookClient,
     @AppCoroutineScope private val scope: CoroutineScope,
 ) {
     private val app = context.applicationContext as Application
@@ -175,44 +176,27 @@ class FileConverter(
         }
         val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             val remoteModel = readerPreferences.remoteAiModel.get()
-            val remote = mutableMapOf<AiOutput, RemotePageUpscaler>()
             inputs.forEachIndexed { index, input ->
                 ensureActive()
                 mutableState.update { it.copy(progress = ConverterProgress(input.name, index + 1, inputs.size)) }
-                val result = convert(input, folder, options.format) { image, output, page, pages, destination ->
-                    mutableState.update {
-                        it.copy(progress = ConverterProgress(input.name, index + 1, inputs.size, page, pages))
-                    }
-                    val source = Buffer().write(image)
-                    if (options.backend == ConverterBackend.LOCAL) {
-                        readerPageUpscaler.upscaleForDownload(source, output, destination, options.localScale)
-                    } else {
-                        val client = remote.getOrPut(output) {
-                            RemotePageUpscaler(
-                                app,
-                                readerPreferences,
-                                networkHelper,
-                                downloadOutputFormat = output.extension,
-                            )
+                val result = if (options.backend == ConverterBackend.COMPANION) {
+                    convertOnPc(input, folder, options.format, remoteModel.companionModelName)
+                } else {
+                    convert(input, folder, options.format) { image, output, page, pages, destination ->
+                        mutableState.update {
+                            it.copy(progress = ConverterProgress(input.name, index + 1, inputs.size, page, pages))
                         }
-                        val config = ReaderPreferences.RemoteAiConfig(remoteModel, targetWidth = 0)
-                        val metadata = RemotePageUpscaler.PageRequestMetadata(input.name, null, page, pages)
-                        val result = suspendCancellableCoroutine { continuation ->
-                            continuation.invokeOnCancellation { client.cancelDownloadCall() }
-                            continuation.resumeWith(
-                                runCatching {
-                                    checkNotNull(client.upscaleSource(source, metadata, config = config)) {
-                                        client.consumeLastErrorMessage() ?: "Companion did not produce an image"
-                                    }
-                                },
-                            )
-                        }
-                        destination.writeBytes(result)
+                        readerPageUpscaler.upscaleForDownload(
+                            Buffer().write(image),
+                            output,
+                            destination,
+                            options.localScale,
+                        )
+                        ensureActive()
+                        val info = MangaImageDecoding.readInfo(destination::inputStream)
+                        check(info?.mime == if (output == AiOutput.PNG) "image/png" else "image/jpeg")
+                        destination
                     }
-                    ensureActive()
-                    val info = MangaImageDecoding.readInfo(destination::inputStream)
-                    check(info?.mime == if (output == AiOutput.PNG) "image/png" else "image/jpeg")
-                    destination
                 }
                 mutableState.update { it.copy(results = it.results + result) }
             }
@@ -262,6 +246,48 @@ class FileConverter(
         if (snapshot.session != session || snapshot.progress == null) return
         mutableState.update { if (it.progress == null) it else it.copy(cancelling = true) }
         conversion?.cancel()
+    }
+
+    private suspend fun convertOnPc(
+        input: ConverterInput,
+        folder: ConverterFolder,
+        format: ExportFormat,
+        model: String,
+    ): ConverterResult {
+        val title = safeExportTitle(input.name.substringBeforeLast('.')).take(120)
+        val kind = checkNotNull(input.type).let { if (it == ConverterInputType.COMIC) "ARCHIVE" else it.name }
+        val key = "pc:${input.uri}:$model:${format.name}"
+        try {
+            if (!hasFolderPermission(folder.uri)) throw ConversionException(ConversionIssue.FOLDER)
+            val previous = preferences.getString(key, null)?.let {
+                runCatching { Json.decodeFromString<CompanionBook>(it) }.getOrNull()
+            }
+            val ready = if (previous != null && companion.stillReady(previous)) {
+                previous
+            } else {
+                companion.convert(input.uri, title, kind, format, model) { page, pages ->
+                    mutableState.update { it.copy(progress = it.progress?.copy(page = page, pages = pages)) }
+                }.also { preferences.edit().putString(key, Json.encodeToString(it)).apply() }
+            }
+            currentCoroutineContext().ensureActive()
+            mutableState.update { it.copy(progress = it.progress?.copy(saving = true)) }
+            val target = createDestination(folder, title)
+            companion.save(ready, target, destinationIsNew = true) {}
+            val name = resolver.converterDocumentName(target) ?: "$title - IA.epub"
+            preferences.edit().remove(key).apply()
+            companion.release(ready)
+            return ConverterResult(input.name, output = name)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Companion file conversion failed" }
+            val issue = when (e) {
+                is ConversionException -> e.issue
+                is CompanionBookUnavailable -> ConversionIssue.COMPANION
+                else -> if (preferences.contains(key)) ConversionIssue.PC_SAVE else ConversionIssue.FAILED
+            }
+            return ConverterResult(input.name, issue = issue)
+        }
     }
 
     private suspend fun convert(

@@ -42,6 +42,7 @@ from urllib.request import urlopen
 
 from PIL import Image
 
+from book_jobs import BookJobs
 from bubble_contour import BubbleContourDetector
 from bubble_zoom import MAX_BODY_BYTES as BUBBLE_MAX_BODY_BYTES
 from bubble_zoom import BubbleDetector, BubbleImageError, BubbleUnavailableError
@@ -435,6 +436,9 @@ class ReaderAiServer(ThreadingHTTPServer):
         self.tunnel_error: str | None = None
         self._workspace_root_owner = tempfile.TemporaryDirectory(prefix="mihon-ai-server-")
         self._workspace_root = Path(self._workspace_root_owner.name)
+        book_storage = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".cache"))) / "GrimorioIA" / "book-jobs"
+        book_worker = Path(os.environ.get("GRIMORIO_BOOK_WORKER_DIR") or _bundled_root() / "book-worker")
+        self.book_jobs = BookJobs(self, book_storage, book_worker)
         self._chapter_jobs_root = self._workspace_root / "chapter-jobs"
         self._chapter_jobs_root.mkdir(parents=True, exist_ok=True)
         self._request_sequence = itertools.count(1)
@@ -1844,6 +1848,9 @@ class ReaderAiServer(ThreadingHTTPServer):
             shutil.rmtree(job.workspace, ignore_errors=True)
 
     def server_close(self) -> None:
+        book_jobs = getattr(self, "book_jobs", None)
+        if book_jobs is not None:
+            book_jobs.close()
         closing_event = getattr(self, "_closing_event", None)
         if closing_event is not None:
             closing_event.set()
@@ -1901,11 +1908,14 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if self.server.book_jobs.handle(self, parsed.path):
+            return
         if parsed.path == "/health":
             current_release_tag = _detect_current_release_tag()
             gpu_status = self.server.gpu_status()
             payload = {
                 "ok": True,
+                "book_jobs": self.server.book_jobs.supported,
                 "mode": self.server.config.mode,
                 "binary": self.server.config.binary,
                 "model_dir": self.server.config.model_dir,
@@ -2097,8 +2107,14 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             return
 
+    def do_DELETE(self) -> None:  # noqa: N802
+        if not self.server.book_jobs.handle(self, urlparse(self.path).path):
+            self._send_text(HTTPStatus.NOT_FOUND, "Not found")
+
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if self.server.book_jobs.handle(self, parsed.path):
+            return
         trace_id = (self.headers.get("X-Reader-AI-Trace-Id") or "none").strip()
         _emit_log_line(
             f"[{time.strftime('%d/%b/%Y %H:%M:%S')}] [trace={trace_id}] POST {parsed.path} from {self.client_address[0]}",

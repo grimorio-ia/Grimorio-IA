@@ -121,6 +121,8 @@ class EreaderExportService : Service() {
         val progress = state.progress
         val label = when {
             state.stopping -> stringResource(MR.strings.reader_export_save_cancelling)
+            progress?.phase == BackgroundExportPhase.UPLOADING ->
+                stringResource(MR.strings.reader_export_companion_upload, progress.completed, progress.total)
             progress?.phase == BackgroundExportPhase.COPYING ->
                 stringResource(MR.strings.reader_export_save_copying, progress.completed)
             progress?.phase == BackgroundExportPhase.VERIFYING ->

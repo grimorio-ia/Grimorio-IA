@@ -417,6 +417,8 @@ private fun ConverterIssue(issue: ConversionIssue) {
         ConversionIssue.NO_IMAGES -> MR.strings.file_converter_no_images
         ConversionIssue.PROTECTED -> MR.strings.file_converter_protected
         ConversionIssue.FAILED -> MR.strings.file_converter_failed
+        ConversionIssue.COMPANION -> MR.strings.reader_export_companion_unavailable
+        ConversionIssue.PC_SAVE -> MR.strings.file_converter_pc_save_retry
         ConversionIssue.FOLDER -> MR.strings.file_converter_folder_failed
     }
     Text(stringResource(label), color = MaterialTheme.colorScheme.error)

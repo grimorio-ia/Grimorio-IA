@@ -4,6 +4,14 @@ O executável para Windows está nas [Releases do Grimório IA](https://github.c
 
 Small HTTP server for `Mihon AI` remote upscale mode.
 
+## Processar livros no PC
+
+No Grimório IA, marque **Processar no PC** na exportação ou selecione **Companion no PC** no Conversor IA. O computador recebe os arquivos, aplica as opções escolhidas e devolve o resultado ao Android. No modo de arquivo único, o resultado aparece em **Arquivos prontos para salvar**. Mantenha o Companion acessível até concluir o salvamento. Arquivos prontos podem ser recuperados por até sete dias, enquanto permanecerem no armazenamento do Companion.
+
+O recorte, o redimensionamento e a montagem dos livros usam o processador do PC. No Conversor IA, o aprimoramento usa o mesmo motor de GPU do Companion. A preparação mantém os originais no celular e usa espaço temporário no PC. A velocidade depende do processamento, do disco e do Wi-Fi.
+
+O motor desktop reutiliza os algoritmos de exportação do projeto e inclui o [Eclipse Temurin](https://adoptium.net/temurin/), o [Apache PDFBox](https://pdfbox.apache.org/) e o [TwelveMonkeys ImageIO](https://github.com/haraldk/TwelveMonkeys). Consulte os avisos nos JARs e na pasta `legal` do runtime distribuído com o Companion.
+
 ## What it does
 
 - listens on your Windows PC

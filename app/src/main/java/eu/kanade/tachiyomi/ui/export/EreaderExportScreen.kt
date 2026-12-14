@@ -139,6 +139,7 @@ internal class EreaderExportScreen(
         var discardSession by rememberSaveable { mutableStateOf<Int?>(null) }
         var pendingFolder by rememberSaveable { mutableStateOf<Uri?>(null) }
         var byChapter by rememberSaveable { mutableStateOf(false) }
+        var onPc by rememberSaveable { mutableStateOf(false) }
         var failure by remember { mutableStateOf(false) }
         var preview by remember { mutableStateOf<EreaderExportPreview?>(null) }
         DisposableEffect(preview) {
@@ -192,7 +193,7 @@ internal class EreaderExportScreen(
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .setType(export.format.mime)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .putExtra(Intent.EXTRA_TITLE, export.result.file.name)
+                .putExtra(Intent.EXTRA_TITLE, export.filename)
             try {
                 saveLauncher.launch(intent)
             } catch (_: Exception) {
@@ -296,6 +297,7 @@ internal class EreaderExportScreen(
                     epubImageMode,
                     epubImageFormat,
                     destination,
+                    onPc,
                 )
             } else {
                 false
@@ -715,6 +717,19 @@ internal class EreaderExportScreen(
                         }
                     }
                 }
+                item {
+                    ExportToggle(
+                        stringResource(MR.strings.reader_export_companion),
+                        onPc,
+                        !backgroundBusy && job == null,
+                    ) { onPc = it }
+                    if (onPc) {
+                        Text(
+                            stringResource(MR.strings.reader_export_companion_summary),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
                 if (resolved?.isEpub() == true) {
                     item {
                         EpubImageFormatOptions(epubImageFormat, !backgroundBusy && job == null) { epubImageFormat = it }
@@ -844,6 +859,7 @@ internal class EreaderExportScreen(
                                         options,
                                         epubImageMode,
                                         epubImageFormat,
+                                        onPc,
                                     )
                                     if (started) requestNotifications()
                                 }
@@ -873,7 +889,9 @@ internal class EreaderExportScreen(
                     chooseSaveLocation(it)
                 },
                 onShare = {
-                    context.startActivity(it.result.file.getUriCompat(context).toShareIntent(context, it.format.mime))
+                    context.startActivity(
+                        checkNotNull(it.result).file.getUriCompat(context).toShareIntent(context, it.format.mime),
+                    )
                 },
                 onDiscard = { discardSession = it.session },
                 onDismiss = { showPendingExports = false },
@@ -884,7 +902,7 @@ internal class EreaderExportScreen(
                 onDismissRequest = { discardSession = null },
                 title = { Text(stringResource(MR.strings.reader_export_pending_discard)) },
                 text = {
-                    Text(stringResource(MR.strings.reader_export_pending_discard_confirm, export.result.file.name))
+                    Text(stringResource(MR.strings.reader_export_pending_discard_confirm, export.filename))
                 },
                 confirmButton = {
                     TextButton(

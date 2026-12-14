@@ -42,12 +42,18 @@ if errorlevel 1 exit /b 1
 
 call %PYTHON_CMD% -m pip install --upgrade pip pillow pyinstaller onnxruntime-directml==1.24.4
 if errorlevel 1 exit /b 1
+set "BOOK_WORKER_DIR=%GRIMORIO_BOOK_WORKER_DIR%"
+if not defined BOOK_WORKER_DIR set "BOOK_WORKER_DIR=%~dp0book-worker-runtime"
+set BOOK_WORKER_ARG=
+if exist "%BOOK_WORKER_DIR%\renderer.jar" set BOOK_WORKER_ARG=--add-data "%BOOK_WORKER_DIR%;book-worker"
+
 call %PYTHON_CMD% -m PyInstaller ^
   --clean ^
   --onefile ^
   --name MihonAiCompanion ^
   --add-data "%RUNTIME_DIR%;runtime" ^
   --add-data "%BUBBLE_MODEL_DIR%;bubble-model" ^
+  %BOOK_WORKER_ARG% ^
   --collect-binaries onnxruntime ^
   --add-binary "%CLOUDFLARED_EXE%;." ^
   reader_ai_companion.py

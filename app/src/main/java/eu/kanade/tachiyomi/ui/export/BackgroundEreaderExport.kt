@@ -38,7 +38,14 @@ internal data class ExportScreenLocation(
         EreaderExportScreen(mangaId, chapterIds, initialSource, nativeOnly, openPendingSession)
 }
 
-internal enum class BackgroundExportPhase { PREPARING, SAVING_CHAPTERS, EXPORTING_CHAPTERS, COPYING, VERIFYING }
+internal enum class BackgroundExportPhase {
+    UPLOADING,
+    PREPARING,
+    SAVING_CHAPTERS,
+    EXPORTING_CHAPTERS,
+    COPYING,
+    VERIFYING,
+}
 
 internal data class BackgroundExportProgress(
     val phase: BackgroundExportPhase,
@@ -51,6 +58,7 @@ internal enum class BackgroundExportOutcome {
     SAVED,
     CANCELLED,
     PREPARE_FAILED,
+    COMPANION_UNAVAILABLE,
     FOLDER_FAILED,
     SAVE_FAILED,
     OCCUPIED,
@@ -62,6 +70,7 @@ internal enum class BackgroundExportOutcome {
         SAVED -> MR.strings.reader_export_saved
         CANCELLED -> MR.strings.reader_export_save_cancelled
         PREPARE_FAILED -> MR.strings.reader_export_failed
+        COMPANION_UNAVAILABLE -> MR.strings.reader_export_companion_unavailable
         FOLDER_FAILED -> MR.strings.reader_export_save_folder_failed
         SAVE_FAILED -> MR.strings.reader_export_save_failed
         OCCUPIED -> MR.strings.reader_export_save_occupied
@@ -88,6 +97,7 @@ internal data class BackgroundExportState(
 class BackgroundEreaderExport(
     context: Context,
     @AppCoroutineScope private val scope: CoroutineScope,
+    private val companion: CompanionBookClient,
 ) {
     private val app = context.applicationContext
     private val preferences = app.getSharedPreferences("ereader_background", Context.MODE_PRIVATE)
@@ -104,31 +114,43 @@ class BackgroundEreaderExport(
         options: MangaConversionOptions,
         mode: EpubImageMode,
         epubImageFormat: ArchiveImageType?,
+        onPc: Boolean = false,
     ) = start(
         location,
         book.metadata.title,
         BackgroundExportProgress(BackgroundExportPhase.PREPARING, total = book.chapters.size),
         BackgroundExportOutcome.PREPARE_FAILED,
     ) { session ->
-        val result = createEreaderExport(
-            app,
-            book,
-            profileId,
-            format,
-            options,
-            mode,
-            epubImageFormat,
-        ) { current, total ->
-            progress(session, BackgroundExportProgress(BackgroundExportPhase.PREPARING, current, total))
+        val pending = if (onPc) {
+            val remote = companion.export(
+                book,
+                profileId,
+                format,
+                options,
+                mode,
+                epubImageFormat,
+                onUpload = { current, total ->
+                    progress(session, BackgroundExportProgress(BackgroundExportPhase.UPLOADING, current, total))
+                },
+                onProgress = { current, total ->
+                    progress(session, BackgroundExportProgress(BackgroundExportPhase.PREPARING, current, total))
+                },
+            )
+            val filename = "${safeExportTitle(book.metadata.title).take(120)}.${format.extension}"
+            PendingEreaderExport(session, location, null, format, remote, filename)
+        } else {
+            val result =
+                createEreaderExport(app, book, profileId, format, options, mode, epubImageFormat) { current, total ->
+                    progress(session, BackgroundExportProgress(BackgroundExportPhase.PREPARING, current, total))
+                }
+            PendingEreaderExport(session, location, result, format)
         }
         withContext(NonCancellable) {
-            val pending = withContext(Dispatchers.IO) {
-                pendingStore.keep(PendingEreaderExport(session, location, result, format))
-            }
+            val stored = withContext(Dispatchers.IO) { pendingStore.keep(pending) }
             mutableState.update {
                 it.copy(
-                    filename = result.file.name,
-                    pending = listOf(pending) + it.pending,
+                    filename = stored.filename,
+                    pending = listOf(stored) + it.pending,
                     saveRequest = session,
                     outcome = BackgroundExportOutcome.READY,
                 )
@@ -162,9 +184,10 @@ class BackgroundEreaderExport(
         mode: EpubImageMode,
         epubImageFormat: ArchiveImageType?,
         destination: Uri,
+        onPc: Boolean = false,
     ): Boolean {
         val initial = BackgroundExportProgress(BackgroundExportPhase.EXPORTING_CHAPTERS, total = book.chapters.size)
-        return start(location, book.metadata.title, initial, BackgroundExportOutcome.FOLDER_FAILED) {
+        return start(location, book.metadata.title, initial, BackgroundExportOutcome.FOLDER_FAILED) { session ->
             exportSeriesByChapter(
                 app,
                 book,
@@ -175,6 +198,13 @@ class BackgroundEreaderExport(
                 epubImageFormat,
                 destination,
                 onFolder = { name -> mutableState.update { it.copy(filename = name) } },
+                companion = companion.takeIf { onPc },
+                onRemoteSaveFailure = { result, filename ->
+                    val export = pendingStore.keep(
+                        PendingEreaderExport(session, location, null, format, result, filename),
+                    )
+                    mutableState.update { it.copy(pending = listOf(export) + it.pending) }
+                },
                 onVerifiedChapter = { count, skippedCrop ->
                     val verified = initial.copy(completed = count)
                     mutableState.update {
@@ -194,17 +224,23 @@ class BackgroundEreaderExport(
         val prepared = state.value.pending.firstOrNull { it.session == pendingSession } ?: return false
         return start(
             location,
-            prepared.result.file.name,
+            prepared.filename,
             BackgroundExportProgress(BackgroundExportPhase.COPYING, total = 100),
             BackgroundExportOutcome.SAVE_FAILED,
         ) { session ->
-            savePreparedExport(app, prepared.result.file, destination) {
+            val onProgress: (ExportSaveProgress) -> Unit = {
                 val phase = if (it.stage == ExportSaveStage.VERIFYING) {
                     BackgroundExportPhase.VERIFYING
                 } else {
                     BackgroundExportPhase.COPYING
                 }
                 progress(session, BackgroundExportProgress(phase, it.percent, 100))
+            }
+            val remote = prepared.remote
+            if (remote != null) {
+                companion.save(remote, destination, destinationIsNew = false, onProgress)
+            } else {
+                savePreparedExport(app, checkNotNull(prepared.result).file, destination, onProgress = onProgress)
             }
             withContext(NonCancellable) {
                 removePending(prepared)
@@ -244,6 +280,7 @@ class BackgroundEreaderExport(
         val removed = withContext(Dispatchers.IO) {
             runCatching {
                 pendingStore.remove(export)
+                export.remote?.let { companion.release(it) }
                 if (preferences.getString("prepared", null)?.let(::legacySession) == export.session) {
                     preferences.edit().remove("prepared").apply()
                 }
@@ -309,6 +346,7 @@ class BackgroundEreaderExport(
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Background e-reader export failed" }
                 val outcome = when (e) {
+                    is CompanionBookUnavailable -> BackgroundExportOutcome.COMPANION_UNAVAILABLE
                     is ExportDestinationOccupied -> BackgroundExportOutcome.OCCUPIED
                     is ExportPartialFileRemains -> BackgroundExportOutcome.PARTIAL
                     else -> failure

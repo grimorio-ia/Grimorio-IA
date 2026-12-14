@@ -9,21 +9,17 @@ import android.provider.OpenableColumns
 import android.util.Xml
 import com.hippo.unifile.UniFile
 import dev.nooir.bridge.ArchiveImageType
-import dev.nooir.bridge.ArchivePage
-import dev.nooir.bridge.BookArchiveWriter
-import dev.nooir.bridge.BookChapter
 import dev.nooir.bridge.ExportFormat
 import dev.nooir.bridge.ExtendedMetadata
 import dev.nooir.bridge.GrayscalePng
 import dev.nooir.bridge.NaturalPageOrder
 import dev.nooir.bridge.NooirDeviceProfiles
-import dev.nooir.bridge.ReadingDirection
 import dev.nooir.bridge.SharpeningLevel
-import dev.nooir.bridge.XtcCodec
-import dev.nooir.bridge.XtcFormat
 import dev.nooir.mangabridge.AndroidPageSource
+import dev.nooir.mangabridge.ArchiveChapter
 import dev.nooir.mangabridge.MangaConversionOptions
 import dev.nooir.mangabridge.isEreaderPageImage
+import dev.nooir.mangabridge.writeEreaderArchive
 import eu.kanade.tachiyomi.data.download.ai.AiCbz
 import eu.kanade.tachiyomi.data.download.ai.copyToChecked
 import eu.kanade.tachiyomi.data.download.ai.findAiArchive
@@ -187,6 +183,8 @@ internal suspend fun exportSeriesByChapter(
     epubImageFormat: ArchiveImageType?,
     destination: Uri,
     onFolder: (String) -> Unit,
+    companion: CompanionBookClient? = null,
+    onRemoteSaveFailure: suspend (CompanionBook, String) -> Unit = { _, _ -> },
     onVerifiedChapter: (Int, Boolean) -> Unit,
 ) = withContext(Dispatchers.IO) {
     check(book.chapters.isNotEmpty())
@@ -203,15 +201,17 @@ internal suspend fun exportSeriesByChapter(
             chapters = listOf(chapter),
             missing = emptyList(),
         )
-        val prepared = createEreaderExport(
-            context,
-            chapterBook,
-            profileId,
-            format,
-            options,
-            mode,
-            epubImageFormat,
-        ) { _, _ -> }
+        val remote = companion?.export(chapterBook, profileId, format, options, mode, epubImageFormat, { _, _ ->
+        }, { _, _ -> })
+        val local = if (remote == null) {
+            createEreaderExport(context, chapterBook, profileId, format, options, mode, epubImageFormat) { _, _ -> }
+        } else {
+            null
+        }
+        var kept = false
+        val digits = maxOf(2, book.chapters.size.toString().length)
+        val number = (index + 1).toString().padStart(digits, '0')
+        val name = "$number - ${safeExportTitle(chapter.title).take(75)}.${format.extension}"
         try {
             ensureActive()
             val folder = seriesFolder ?: run {
@@ -223,14 +223,24 @@ internal suspend fun exportSeriesByChapter(
                 onFolder(runCatching { displayName(context, created) }.getOrDefault(name))
                 created
             }
-            val digits = maxOf(2, book.chapters.size.toString().length)
-            val number = (index + 1).toString().padStart(digits, '0')
-            val name = "$number - ${safeExportTitle(chapter.title).take(75)}.${format.extension}"
             val target = checkNotNull(DocumentsContract.createDocument(resolver, folder, format.mime, name))
-            savePreparedExport(context, prepared.file, target, destinationIsNew = true) {}
-            onVerifiedChapter(index + 1, prepared.skippedMarginCrop)
+            if (remote != null) {
+                checkNotNull(companion).save(remote, target, destinationIsNew = true) {}
+            } else {
+                savePreparedExport(context, checkNotNull(local).file, target, destinationIsNew = true) {}
+            }
+            onVerifiedChapter(index + 1, remote?.skippedCrop ?: checkNotNull(local).skippedMarginCrop)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            if (remote != null) {
+                onRemoteSaveFailure(remote, name)
+                kept = true
+            }
+            throw failure
         } finally {
-            prepared.file.parentFile?.deleteRecursively()
+            local?.file?.parentFile?.deleteRecursively()
+            if (remote != null && !kept) companion?.release(remote)
         }
     }
 }
@@ -506,107 +516,21 @@ internal suspend fun createEreaderExport(
     }
     val output = freshExportFile(context, book.metadata.title, format.extension)
     val workspace = checkNotNull(output.parentFile)
-    val reader = AndroidPageSource(context, workspace) { ensureActive() }
-    val xtc = format == ExportFormat.XTC || format == ExportFormat.XTCH
-    val renderOptions = if (format.isEpub()) options else options.copy(sharpeningLevel = SharpeningLevel.OFF)
-    val depth = if (format == ExportFormat.XTC) 1 else 2
-    val direction = if (options.rightToLeft) ReadingDirection.RIGHT_TO_LEFT else ReadingDirection.LEFT_TO_RIGHT
-    val metadata = book.metadata.copy(
-        direction = direction,
-        epubLandscape = preserve && options.orientation == "LANDSCAPE",
-    )
-    val chapterEntries = mutableListOf<BookChapter>()
-    var pageCount = 0
-    var skippedMarginCrop = false
     try {
-        output.outputStream().buffered().use { stream ->
-            if (xtc) {
-                val target = requireNotNull(profile)
-                val pages = sequence {
-                    book.chapters.forEachIndexed { index, chapter ->
-                        ensureActive()
-                        onChapter(index + 1, book.chapters.size)
-                        val first = pageCount
-                        for (page in reader.pages(
-                            chapter.files,
-                            target.width,
-                            target.height,
-                            depth,
-                            renderOptions,
-                            true,
-                        )) {
-                            pageCount++
-                            yield(page)
-                        }
-                        if (pageCount > first) chapterEntries += BookChapter(chapter.title, first, pageCount - 1)
-                    }
-                }
-                XtcCodec.write(
-                    if (depth == 1) XtcFormat.XTC else XtcFormat.XTCH,
-                    pages,
-                    stream,
-                    workspace,
-                    metadata.xtc(),
-                    chapterResolver = { chapterEntries.toList() },
-                    direction = direction,
-                    checkOutputCancelled = { ensureActive() },
-                )
-            } else {
-                val pages = sequence {
-                    book.chapters.forEachIndexed { index, chapter ->
-                        ensureActive()
-                        onChapter(index + 1, book.chapters.size)
-                        if (preserve) {
-                            for (page in reader.preservedPages(
-                                chapter.files,
-                                chapter.title,
-                                options.cropWhiteMargins,
-                                epubImageFormat,
-                                onMarginCropSkipped = { skippedMarginCrop = true },
-                            )) {
-                                pageCount++
-                                yield(page)
-                            }
-                            return@forEachIndexed
-                        }
-                        val target = requireNotNull(profile)
-                        for (page in reader.pages(
-                            chapter.files,
-                            target.width,
-                            target.height,
-                            depth,
-                            renderOptions.copy(archiveGrayscale = !options.epubColor),
-                            false,
-                            qualityDownscale = format.isEpub() && chapter.isAi,
-                            archiveImageType = epubImageFormat.takeIf { format.isEpub() } ?: ArchiveImageType.PNG,
-                        )) {
-                            pageCount++
-                            yield(
-                                ArchivePage(
-                                    chapter.title,
-                                    page.archiveImage?.bytes ?: GrayscalePng.encode(page),
-                                    page.width,
-                                    page.height,
-                                    imageType = page.archiveImage?.type ?: ArchiveImageType.PNG,
-                                ),
-                            )
-                        }
-                    }
-                }
-                BookArchiveWriter.write(format, pages, stream, metadata)
-            }
-        }
-        check(pageCount > 0 && output.length() > 0L)
-        if (!xtc) {
-            ZipFile(output).use { zip ->
-                check(
-                    zip.entries().asSequence().any {
-                        !it.isDirectory && (it.name.endsWith(".png") || it.name.endsWith(".jpg"))
-                    },
-                )
-            }
-        }
-        EreaderExportResult(output, skippedMarginCrop)
+        val skipped = writeEreaderArchive(
+            context,
+            book.metadata,
+            book.chapters.map { ArchiveChapter(it.title, it.files, it.isAi) },
+            profile,
+            format,
+            options,
+            preserve,
+            epubImageFormat,
+            output,
+            { ensureActive() },
+            onChapter,
+        )
+        EreaderExportResult(output, skipped)
     } catch (e: Exception) {
         workspace.deleteRecursively()
         throw e

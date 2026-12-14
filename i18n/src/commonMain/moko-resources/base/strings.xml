@@ -1475,7 +1475,7 @@
     <string name="file_converter_companion">Companion on PC</string>
     <string name="file_converter_local_2x">2× (default)</string>
     <string name="file_converter_4x_hint">4× uses more memory and may take longer.</string>
-    <string name="file_converter_companion_hint">Uses the model selected in the remote AI settings.</string>
+    <string name="file_converter_companion_hint">The PC opens the file, upscales the images with the selected remote AI model, and prepares the book.</string>
     <string name="file_converter_local_unavailable">The local GPU is unavailable on this device. Use the Companion on a PC.</string>
     <string name="file_converter_new_epub">Format for new books</string>
     <string name="file_converter_epub_hint">Existing EPUBs keep their format, text and table of contents. The converter upscales JPEG and PNG images.</string>
@@ -1536,4 +1536,9 @@
     <string name="wifi_transfer_receiver_paused">The receiving device paused the transfer. Resume it there before trying again.</string>
     <string name="queued_work_expanded">Expanded</string>
     <string name="queued_work_collapsed">Collapsed</string>
+    <string name="reader_export_companion">Process on the PC</string>
+    <string name="reader_export_companion_summary">The Companion processes the selected options. Save the finished book on this device. Keep the PC available until the file is saved.</string>
+    <string name="reader_export_companion_upload">Sending files to the Companion (%1$d of %2$d)</string>
+    <string name="reader_export_companion_unavailable">Connect to an updated Companion to process the book on the PC.</string>
+    <string name="file_converter_pc_save_retry">The book is ready on the PC. Check the connection and output folder, then retry to save it.</string>
 </resources>

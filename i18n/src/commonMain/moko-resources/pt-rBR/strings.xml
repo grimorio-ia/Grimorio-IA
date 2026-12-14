@@ -1304,7 +1304,7 @@
     <string name="file_converter_companion">Companion no PC</string>
     <string name="file_converter_local_2x">2× (padrão)</string>
     <string name="file_converter_4x_hint">O modo 4× usa mais memória e pode demorar mais.</string>
-    <string name="file_converter_companion_hint">Usa o modelo selecionado nas configurações de IA remota.</string>
+    <string name="file_converter_companion_hint">O PC abre o arquivo, aprimora as imagens com o modelo de IA remota escolhido e prepara o livro.</string>
     <string name="file_converter_local_unavailable">A GPU local está indisponível neste aparelho. Use o Companion no PC.</string>
     <string name="file_converter_new_epub">Formato para novos livros</string>
     <string name="file_converter_epub_hint">EPUBs existentes mantêm o formato, o texto e o índice. O conversor aprimora as imagens JPEG e PNG.</string>
@@ -1365,4 +1365,9 @@
     <string name="wifi_transfer_receiver_paused">O aparelho receptor pausou a transferência. Retome nele antes de tentar novamente.</string>
     <string name="queued_work_expanded">Capítulos à mostra</string>
     <string name="queued_work_collapsed">Capítulos recolhidos</string>
+    <string name="reader_export_companion">Processar no PC</string>
+    <string name="reader_export_companion_summary">O Companion aplica as opções selecionadas e o Grimório salva o livro neste aparelho. Mantenha o PC disponível até salvar.</string>
+    <string name="reader_export_companion_upload">Enviando arquivos ao Companion (%1$d de %2$d)</string>
+    <string name="reader_export_companion_unavailable">Conecte-se a um Companion atualizado para processar o livro no PC.</string>
+    <string name="file_converter_pc_save_retry">O livro está pronto no PC. Confira a conexão e a pasta de destino e tente novamente para salvar.</string>
 </resources>

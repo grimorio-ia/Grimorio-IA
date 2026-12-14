@@ -22,10 +22,10 @@ class PendingEreaderExportsTest {
         cache.deleteRecursively()
 
         assertEquals(kept, PendingEreaderExports(durable).load())
-        assertEquals(listOf("Result 2", "Result 1"), kept.map { it.result.file.readText() })
+        assertEquals(listOf("Result 2", "Result 1"), kept.map { checkNotNull(it.result).file.readText() })
 
         store.remove(kept.last())
-        assertFalse(kept.last().result.file.exists())
+        assertFalse(checkNotNull(kept.last().result).file.exists())
         assertEquals(listOf(kept.first()), PendingEreaderExports(durable).load())
     }
 
@@ -33,7 +33,7 @@ class PendingEreaderExportsTest {
     fun `ignores a ready entry whose file was truncated`() {
         val store = PendingEreaderExports(File(directory, "pending"))
         val export = store.keep(fixture(File(directory, "cache"), 1))
-        export.result.file.writeText("x")
+        checkNotNull(export.result).file.writeText("x")
         assertEquals(emptyList<PendingEreaderExport>(), store.load())
     }
 

@@ -10,15 +10,31 @@ import java.nio.file.StandardCopyOption
 internal data class PendingEreaderExport(
     val session: Int,
     val location: ExportScreenLocation,
-    val result: EreaderExportResult,
+    val result: EreaderExportResult?,
     val format: ExportFormat,
-)
+    val remote: CompanionBook? = null,
+    val filename: String = checkNotNull(result).file.name,
+) {
+    val skippedCrop: Boolean get() = result?.skippedMarginCrop ?: remote?.skippedCrop ?: false
+}
 
 internal class PendingEreaderExports(private val root: File) {
     fun load(): List<PendingEreaderExport> = root.listFiles().orEmpty().mapNotNull { directory ->
         val session = directory.name.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
         runCatching {
             val manifest = Json.decodeFromString<Manifest>(File(directory, MANIFEST).readText())
+            val remote = manifest.remote
+            if (remote != null) {
+                check(manifest.bytes > 0 && remote.bytes == manifest.bytes)
+                return@runCatching PendingEreaderExport(
+                    session,
+                    manifest.location,
+                    null,
+                    manifest.format,
+                    remote,
+                    manifest.filename,
+                )
+            }
             val file = File(directory, manifest.filename).canonicalFile
             check(file.parentFile == directory.canonicalFile && file.isFile && file.length() == manifest.bytes)
             check(manifest.bytes > 0)
@@ -32,21 +48,37 @@ internal class PendingEreaderExports(private val root: File) {
     }.sortedByDescending { it.session }
 
     fun keep(export: PendingEreaderExport): PendingEreaderExport {
-        val file = export.result.file
+        export.remote?.let { remote ->
+            val directory = File(root, export.session.toString())
+            check(directory.mkdirs())
+            try {
+                val manifest =
+                    Manifest(export.filename, remote.bytes, export.location, export.format, remote.skippedCrop, remote)
+                val temporary = File(directory, "$MANIFEST.tmp")
+                temporary.writeText(Json.encodeToString(manifest))
+                Files.move(temporary.toPath(), File(directory, MANIFEST).toPath(), StandardCopyOption.ATOMIC_MOVE)
+                return export
+            } catch (failure: Exception) {
+                directory.deleteRecursively()
+                throw failure
+            }
+        }
+        val result = checkNotNull(export.result)
+        val file = result.file
         val workspace = checkNotNull(file.parentFile)
         val length = file.length()
         check(length > 0 && file.isFile)
         val directory = File(root, export.session.toString())
         Files.createDirectories(root.toPath())
         check(!directory.exists())
-        val manifest = Manifest(file.name, length, export.location, export.format, export.result.skippedMarginCrop)
+        val manifest = Manifest(file.name, length, export.location, export.format, result.skippedMarginCrop)
         File(workspace, MANIFEST).writeText(Json.encodeToString(manifest))
         Files.move(workspace.toPath(), directory.toPath(), StandardCopyOption.ATOMIC_MOVE)
-        return export.copy(result = export.result.copy(file = File(directory, file.name)))
+        return export.copy(result = result.copy(file = File(directory, file.name)))
     }
 
     fun remove(export: PendingEreaderExport) {
-        val workspace = checkNotNull(export.result.file.parentFile)
+        val workspace = export.result?.file?.parentFile ?: File(root, export.session.toString())
         if (workspace.parentFile?.canonicalFile == root.canonicalFile) {
             val retired = File(root, ".removed-" + export.session)
             Files.move(workspace.toPath(), retired.toPath(), StandardCopyOption.ATOMIC_MOVE)
@@ -64,6 +96,7 @@ internal class PendingEreaderExports(private val root: File) {
         val location: ExportScreenLocation,
         val format: ExportFormat,
         val skippedMarginCrop: Boolean,
+        val remote: CompanionBook? = null,
     )
 
     private companion object {
