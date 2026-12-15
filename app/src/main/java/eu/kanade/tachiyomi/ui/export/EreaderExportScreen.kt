@@ -293,8 +293,9 @@ internal class EreaderExportScreen(
             pendingFolder = null
             val selected = book
             val chosenLocation = location.copy(initialSource = edition)
-            val canExport = selected?.chapters?.isNotEmpty() == true && (selected.missing.isEmpty() || allowPartial)
-            val started = if (!canExport || selected == null) {
+            val started = if (selected == null || selected.chapters.isEmpty() ||
+                (selected.missing.isNotEmpty() && !allowPartial)
+            ) {
                 false
             } else if (nativeOnly) {
                 backgroundExport.saveChapters(chosenLocation, selected, edition, destination)

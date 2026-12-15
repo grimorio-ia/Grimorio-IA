@@ -57,7 +57,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 
-internal class ExportQueueScreen(private val requestedSave: Int? = null) : Screen() {
+internal class ExportQueueScreen(internal val requestedSave: Int? = null) : Screen() {
     @Composable
     override fun Content() {
         val context = LocalContext.current
