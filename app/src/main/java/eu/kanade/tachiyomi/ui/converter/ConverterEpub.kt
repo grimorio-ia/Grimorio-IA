@@ -22,6 +22,7 @@ internal enum class ConversionIssue {
     COMPANION,
     PC_SAVE,
     PC_STORAGE_FULL,
+    PC_CONNECTION_LOST,
     ANDROID_STORAGE_FULL,
 }
 

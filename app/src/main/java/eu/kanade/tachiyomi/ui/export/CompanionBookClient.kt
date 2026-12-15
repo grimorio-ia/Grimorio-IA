@@ -52,6 +52,11 @@ internal class CompanionBookUnavailable : IOException("Connect to a Companion th
 
 internal class CompanionBookStorageFull : IOException("Insufficient disk space on the Companion PC")
 
+internal class CompanionBookConnectionLost(cause: IOException) : IOException(
+    "The connection to the Companion was interrupted",
+    cause,
+)
+
 @Inject
 @SingleIn(AppScope::class)
 class CompanionBookClient(
@@ -172,9 +177,9 @@ class CompanionBookClient(
                 upload(job, index, uri, sizes[index])
                 onUpload(index + 1, sources.size)
             }
-            execute(request(job).url(jobUrl(job, "/run")).post(EMPTY).build()) { }
+            controlRequest(request(job).url(jobUrl(job, "/run")).post(EMPTY).build())
             while (true) {
-                val status = execute(request(job).get().build()) { it.json() }
+                val status = controlRequest(request(job).get().build())
                 when (status.getString("state")) {
                     "ready" -> {
                         val bytes = status.getLong("size")
@@ -295,10 +300,25 @@ class CompanionBookClient(
 
     private fun request(book: CompanionBook, path: String? = null): Request.Builder = Request.Builder()
         .url(if (path == null) jobUrl(book) else "${book.endpoint}$path".toHttpUrl())
+        .header("Connection", "close")
         .header("X-Reader-AI-Book-Key", book.key)
         .apply {
             preferences.remoteAiToken.get().trim().takeIf(String::isNotEmpty)?.let { header("X-Reader-AI-Token", it) }
         }
+
+    private suspend fun controlRequest(request: Request): JSONObject {
+        // Start is idempotent. Retrying it after a dropped acknowledgement keeps all uploaded files.
+        for (attempt in 1..3) {
+            try {
+                return execute(request) { it.json() }
+            } catch (error: IOException) {
+                if (error is CompanionBookHttpError || error is CompanionBookStorageFull) throw error
+                if (attempt == 3) throw CompanionBookConnectionLost(error)
+                delay(700L * attempt)
+            }
+        }
+        error("Unreachable")
+    }
 
     private suspend fun <T> execute(request: Request, read: (Response) -> T): T =
         suspendCancellableCoroutine { continuation ->

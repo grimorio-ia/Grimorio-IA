@@ -1,6 +1,7 @@
 import errno
 import hashlib
 import json
+import os
 import secrets
 import tempfile
 import threading
@@ -30,7 +31,8 @@ class BookJobsTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.server = ReaderAiServer(("127.0.0.1", 0), Config(mode="mock_copy", token="book-test"))
+        with patch.dict(os.environ, {"LOCALAPPDATA": self.directory.name}):
+            self.server = ReaderAiServer(("127.0.0.1", 0), Config(mode="mock_copy", token="book-test"))
         self.server.book_jobs.root = Path(self.directory.name) / "jobs"
         self.addCleanup(self.server.server_close)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -137,6 +139,29 @@ class BookJobsTest(unittest.TestCase):
             else:
                 self.fail("No failure reported")
         self.assertEqual(status["errorCode"], "insufficient_storage")
+
+    def test_same_http_client_can_start_book_after_final_upload(self):
+        manifest = self.export_manifest()
+        with patch("book_jobs.BookJobs.supported", True):
+            path = self.create(manifest)
+        headers = {"X-Reader-AI-Book-Key": self.token, "X-Reader-AI-Token": "book-test"}
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        try:
+            connection.request("POST", path + "/inputs/0", sample_jpg(), headers)
+            uploaded = connection.getresponse()
+            self.assertEqual(uploaded.status, 200)
+            self.assertEqual(uploaded.getheader("Connection"), "close")
+            uploaded.read()
+            with patch.object(self.server.book_jobs, "run") as run:
+                for _ in range(2):
+                    connection.request("POST", path + "/run", b"", headers)
+                    started = connection.getresponse()
+                    self.assertEqual(started.status, 202)
+                    self.assertEqual(started.getheader("Connection"), "close")
+                    started.read()
+                run.assert_called_once()
+        finally:
+            connection.close()
 
     def test_export_applies_crop_png_and_landscape_and_keeps_verified_output(self):
         if not self.server.book_jobs.supported:

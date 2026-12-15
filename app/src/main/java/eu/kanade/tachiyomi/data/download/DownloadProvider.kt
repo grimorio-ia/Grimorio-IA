@@ -167,7 +167,7 @@ class DownloadProvider(
      * @param chapters the chapters to query.
      * @param mangaDir the download directory of the chapters' manga.
      */
-    private suspend fun findChapterDirs(chapters: List<Chapter>, mangaDir: UniFile): Map<Long, UniFile> {
+    internal suspend fun findChapterDirs(chapters: List<Chapter>, mangaDir: UniFile): Map<Long, UniFile> {
         val isDocumentTree = mangaDir.uri.scheme == ContentResolver.SCHEME_CONTENT
         if (isDocumentTree && chapters.size >= LIST_CHAPTER_DIRS_MIN_CHAPTERS) {
             val chapterDirs = mangaDir.listFiles().orEmpty()

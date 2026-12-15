@@ -14,6 +14,8 @@ internal data class PendingEreaderExport(
     val format: ExportFormat,
     val remote: CompanionBook? = null,
     val filename: String = checkNotNull(result).file.name,
+    val title: String = filename,
+    val chapters: Int = 0,
 ) {
     val skippedCrop: Boolean get() = result?.skippedMarginCrop ?: remote?.skippedCrop ?: false
 }
@@ -33,6 +35,8 @@ internal class PendingEreaderExports(private val root: File) {
                     manifest.format,
                     remote,
                     manifest.filename,
+                    manifest.title ?: manifest.filename,
+                    manifest.chapters,
                 )
             }
             val file = File(directory, manifest.filename).canonicalFile
@@ -43,6 +47,8 @@ internal class PendingEreaderExports(private val root: File) {
                 manifest.location,
                 EreaderExportResult(file, manifest.skippedMarginCrop),
                 manifest.format,
+                title = manifest.title ?: manifest.filename,
+                chapters = manifest.chapters,
             )
         }.getOrNull()
     }.sortedByDescending { it.session }
@@ -52,8 +58,16 @@ internal class PendingEreaderExports(private val root: File) {
             val directory = File(root, export.session.toString())
             check(directory.mkdirs())
             try {
-                val manifest =
-                    Manifest(export.filename, remote.bytes, export.location, export.format, remote.skippedCrop, remote)
+                val manifest = Manifest(
+                    export.filename,
+                    remote.bytes,
+                    export.location,
+                    export.format,
+                    remote.skippedCrop,
+                    remote,
+                    export.title,
+                    export.chapters,
+                )
                 val temporary = File(directory, "$MANIFEST.tmp")
                 temporary.writeText(Json.encodeToString(manifest))
                 Files.move(temporary.toPath(), File(directory, MANIFEST).toPath(), StandardCopyOption.ATOMIC_MOVE)
@@ -71,7 +85,15 @@ internal class PendingEreaderExports(private val root: File) {
         val directory = File(root, export.session.toString())
         Files.createDirectories(root.toPath())
         check(!directory.exists())
-        val manifest = Manifest(file.name, length, export.location, export.format, result.skippedMarginCrop)
+        val manifest = Manifest(
+            file.name,
+            length,
+            export.location,
+            export.format,
+            result.skippedMarginCrop,
+            title = export.title,
+            chapters = export.chapters,
+        )
         File(workspace, MANIFEST).writeText(Json.encodeToString(manifest))
         Files.move(workspace.toPath(), directory.toPath(), StandardCopyOption.ATOMIC_MOVE)
         return export.copy(result = result.copy(file = File(directory, file.name)))
@@ -97,6 +119,8 @@ internal class PendingEreaderExports(private val root: File) {
         val format: ExportFormat,
         val skippedMarginCrop: Boolean,
         val remote: CompanionBook? = null,
+        val title: String? = null,
+        val chapters: Int = 0,
     )
 
     private companion object {

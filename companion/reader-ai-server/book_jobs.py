@@ -45,6 +45,8 @@ class BookJob:
     lock: threading.RLock = field(default_factory=threading.RLock)
     stop: threading.Event = field(default_factory=threading.Event)
     uploading: set[int] = field(default_factory=set)
+    uploaded: dict[int, int] = field(default_factory=dict)
+    uploaded_bytes: int = 0
     current: int = 0
     total: int = 0
     state: str = "uploading"
@@ -55,6 +57,10 @@ class BookJob:
     @property
     def id(self) -> str:
         return self.directory.name
+
+    @property
+    def title(self) -> str:
+        return self.manifest["metadata"]["title"]
 
     def source(self, index: int) -> Path:
         return self.directory / f"input-{index:05d}"
@@ -146,9 +152,10 @@ class BookJobs:
             if job_id is None:
                 raise RequestError(HTTPStatus.NOT_FOUND, "Unknown book job")
             directory, job = self.lookup(job_id, resource_key)
-            if handler.command == "POST" and action == "run" and job:
-                self.start(job)
-                handler._send_json(HTTPStatus.ACCEPTED, {"state": job.state})
+            if handler.command == "POST" and action == "run":
+                if job is not None:
+                    self.start(job)
+                handler._send_json(HTTPStatus.ACCEPTED, {"state": self.status(directory, job)["state"]})
             elif handler.command == "POST" and action and action.startswith("inputs/") and job:
                 self.upload(handler, job, int(action.split("/")[1]))
             elif handler.command == "GET" and action == "output":
@@ -164,6 +171,8 @@ class BookJobs:
             else:
                 raise RequestError(HTTPStatus.NOT_FOUND, "Unknown book job action")
         except RequestError as exc:
+            if exc.status >= 409 and exc.status != HTTPStatus.GONE:
+                self.server.show_book_event("Exportação", str(exc), failed=True)
             handler._send_text(exc.status, str(exc))
         except (BrokenPipeError, ConnectionError, TimeoutError):
             pass
@@ -202,6 +211,7 @@ class BookJobs:
                 existing.mkdir()
                 (existing / "key").write_text(key, "ascii")
                 self.jobs[job_id] = BookJob(existing, manifest, count)
+                self.server.show_book_event(manifest["metadata"]["title"], f"Recebendo {count} arquivo(s) do Android")
         handler._send_json(HTTPStatus.CREATED, {"id": job_id})
 
     def expire(self) -> None:
@@ -251,6 +261,8 @@ class BookJobs:
             job.uploading.add(index)
         destination = job.source(index)
         partial = destination.with_suffix(".part")
+        started = time.monotonic()
+        last_update = started
         try:
             with partial.open("wb") as output:
                 remaining = size
@@ -259,20 +271,41 @@ class BookJobs:
                     data = _read_exact(handler, min(remaining, _CHUNK))
                     output.write(data)
                     remaining -= len(data)
+                    now = time.monotonic()
+                    if now - last_update >= 0.25:
+                        self.upload_progress(job, index, size - remaining, now - started, False)
+                        last_update = now
             with job.lock:
                 job.check_active()
                 partial.replace(destination)
-            handler._send_json(HTTPStatus.OK, {"bytes": size})
+                job.uploaded_bytes += size - job.uploaded.get(index, 0)
+                job.uploaded[index] = size
         finally:
             partial.unlink(missing_ok=True)
             with job.lock:
                 job.uploading.discard(index)
                 if job.stop.is_set() and job.state != "running" and not job.uploading:
                     self.finish_cancel(job)
+        self.upload_progress(job, index, size, time.monotonic() - started, True)
+        # The upload is committed before the client can issue /run on the next connection.
+        handler._send_json(HTTPStatus.OK, {"bytes": size})
+
+    def upload_progress(self, job: BookJob, index: int, received: int, elapsed: float, complete: bool) -> None:
+        with job.lock:
+            total = job.manifest.get("sourceBytes", 0)
+            count = len(job.uploaded)
+            done = job.uploaded_bytes
+            if not complete:
+                done += received - job.uploaded.get(index, 0)
+        rate = received / max(elapsed, 0.001) / _CHUNK
+        details = f"{count}/{job.inputs} arquivos · {rate:.1f} MiB/s"
+        if total > 0:
+            details += f" · {done / _CHUNK:.0f}/{total / _CHUNK:.0f} MiB"
+        self.server.show_book_progress(job.title, "Recebendo", done if total else count, total or job.inputs, details)
 
     def start(self, job: BookJob) -> None:
         with job.lock:
-            if job.state in {"running", "ready"}:
+            if job.state in {"running", "ready", "failed"}:
                 return
             if job.state != "uploading" or job.uploading or not all(
                 job.source(index).is_file() for index in range(job.inputs)
@@ -282,10 +315,13 @@ class BookJobs:
             if minimum > shutil.disk_usage(job.directory).free:
                 raise RequestError(HTTPStatus.INSUFFICIENT_STORAGE, "Insufficient space for the book workspace")
             job.state = "running"
+            self.server.show_book_event(job.title, "Envio concluído · aguardando processamento")
             self.executor.submit(self.run, job)
 
     def cancel(self, job: BookJob) -> None:
         with job.lock:
+            if not job.stop.is_set() and job.state in {"uploading", "running"}:
+                self.server.show_book_event(job.title, "Exportação cancelada")
             job.stop.set()
             if job.manifest.get("kind") == "convert":
                 self.server.sync_client_scope(job.id, 2)
@@ -309,8 +345,10 @@ class BookJobs:
             }
 
     def deliver(self, handler: ReaderAiRequestHandler, directory: Path) -> None:
-        if not (directory / "ready.json").is_file():
+        ready = directory / "ready.json"
+        if not ready.is_file():
             raise RequestError(HTTPStatus.CONFLICT, "Book is not finished")
+        title = json.loads(ready.read_text("utf-8")).get("title") or "Exportação"
         with (directory / "output").open("rb") as file:
             size = os.fstat(file.fileno()).st_size
             handler.send_response(HTTPStatus.OK)
@@ -318,12 +356,30 @@ class BookJobs:
             handler.send_header("Content-Type", "application/octet-stream")
             handler.send_header("Connection", "close")
             handler.end_headers()
-            shutil.copyfileobj(file, handler.wfile, _CHUNK)
+            started = time.monotonic()
+            last_update = started
+            sent = 0
+            self.server.show_book_event(title, "Enviando o arquivo final ao Android")
+            try:
+                while data := file.read(_CHUNK):
+                    handler.wfile.write(data)
+                    sent += len(data)
+                    now = time.monotonic()
+                    if now - last_update >= 0.25:
+                        speed = sent / max(now - started, 0.001) / _CHUNK
+                        self.server.show_book_progress(title, "Enviando", sent, size, f"{speed:.1f} MiB/s")
+                        last_update = now
+            except (ConnectionError, TimeoutError):
+                self.server.show_book_event(title, "Transferência interrompida · arquivo disponível para nova tentativa", failed=True)
+                raise
+            self.server.show_book_event(title, f"Arquivo enviado · {size / _CHUNK:.1f} MiB")
 
     def run(self, job: BookJob) -> None:
         output = job.directory / "output"
+        started = time.monotonic()
         try:
             job.check_active()
+            self.server.show_book_event(job.title, "Processando no PC")
             if job.manifest["kind"] == "convert":
                 self.convert(job, output)
             else:
@@ -337,26 +393,37 @@ class BookJobs:
                 with zipfile.ZipFile(output) as archive:
                     if not archive.infolist():
                         raise ValueError("Book archive contains no files")
+            self.server.show_book_event(job.title, "Verificando o arquivo final")
             digest = hashlib.sha256()
+            checked = 0
+            updated = time.monotonic()
             with output.open("rb") as stream:
                 while data := stream.read(_CHUNK):
                     job.check_active()
                     digest.update(data)
+                    checked += len(data)
+                    now = time.monotonic()
+                    if now - updated >= 0.5:
+                        self.server.show_book_progress(job.title, "Verificando", checked, size, f"{checked / _CHUNK:.0f}/{size / _CHUNK:.0f} MiB")
+                        updated = now
             with job.lock:
                 job.check_active()
                 ready = job.directory / "ready.tmp"
                 ready.write_text(json.dumps({
                     "state": "ready", "size": size, "sha256": digest.hexdigest(), "skippedCrop": job.skipped_crop,
+                    "title": job.title,
                 }), "utf-8")
                 ready.replace(job.directory / "ready.json")
                 job.state = "ready"
+            self.server.show_book_event(job.title, f"Pronto para salvar · {size / _CHUNK:.1f} MiB · {time.monotonic() - started:.1f} s")
         except Exception as exc:
             output.unlink(missing_ok=True)
             with job.lock:
                 job.state = "failed"
                 job.error = str(exc)[:600]
                 job.error_code = "insufficient_storage" if _disk_full(exc) else ""
-            print(f"[book {job.id}] {exc}", flush=True)
+            if not job.stop.is_set():
+                self.server.show_book_event(job.title, f"Falha no processamento · {exc}", failed=True)
         finally:
             for item in job.directory.glob("input-*"):
                 item.unlink(missing_ok=True)
@@ -385,15 +452,15 @@ class BookJobs:
             try:
                 with log.open("r", encoding="utf-8", errors="replace") as reader:
                     while process.poll() is None:
-                        self.read_progress(job, reader)
+                        self.read_progress(job, reader, args[0])
                         if job.stop.wait(0.25):
                             job.check_active()
-                    self.read_progress(job, reader)
+                    self.read_progress(job, reader, args[0])
                 if process.returncode:
                     with log.open("rb") as reader:
                         reader.seek(max(0, log.stat().st_size - 4096))
                         diagnostic = reader.read().decode("utf-8", "replace")
-                    print(diagnostic, flush=True)
+                    self.server.log_book_diagnostic(job.id, diagnostic)
                     if "GRIMORIO_BOOK_DISK_FULL" in diagnostic:
                         raise OSError(errno.ENOSPC, "Insufficient space on the Companion PC")
                     raise ValueError("The Companion could not process the book. See the Companion log for details.")
@@ -402,11 +469,13 @@ class BookJobs:
                     process.kill()
                     process.wait()
 
-    @staticmethod
-    def read_progress(job: BookJob, log) -> None:
+    def read_progress(self, job: BookJob, log, operation: str) -> None:
         for line in log:
             if match := re.fullmatch(r"progress (\d+) (\d+)\s*", line):
-                job.progress(int(match[1]), int(match[2]))
+                current, total = int(match[1]), int(match[2])
+                job.progress(current, total)
+                label, unit = ("Lendo PDF", "páginas") if operation == "pdf" else ("Montando livro", "capítulos")
+                self.server.show_book_progress(job.title, label, max(0, current - 1), total, f"{current}/{total} {unit}")
             elif line.strip() == "skipped-crop":
                 job.skipped_crop = True
 
@@ -450,6 +519,7 @@ class BookJobs:
         images = []
         for index, (total, data) in enumerate(inputs, 1):
             job.progress(index, total)
+            self.server.show_book_progress(job.title, "Aprimorando", index - 1, total, f"página {index}/{total}")
             page = folder / f"{index:05d}.jpg"
             page.write_bytes(self.upscale(job, data, "jpg", index, total))
             images.append({"name": page.name, "path": str(page)})
@@ -494,6 +564,7 @@ class BookJobs:
                 if image_type:
                     index += 1
                     job.progress(index, len(images))
+                    self.server.show_book_progress(job.title, "Aprimorando", index - 1, len(images), f"imagem {index}/{len(images)}")
                     data = self.upscale(job, _read_zip_image(book, item), image_type, index, len(images))
                     converted.writestr(item.filename, data, compress_type=zipfile.ZIP_STORED)
                 else:

@@ -22,6 +22,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -61,8 +63,6 @@ import eu.kanade.tachiyomi.data.download.ai.AiTaskState
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.download.AiDownloadDialog
 import eu.kanade.tachiyomi.ui.download.rememberDownloadNotificationPermission
-import eu.kanade.tachiyomi.util.storage.getUriCompat
-import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +72,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.app.di.appGraph
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.FormatListNumbered
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.i18n.MR
@@ -83,7 +85,6 @@ internal class EreaderExportScreen(
     private val chapterIds: List<Long> = emptyList(),
     private val initialSource: ChapterExportSource = ChapterExportSource.ORIGINAL,
     private val nativeOnly: Boolean = false,
-    private val openPendingSession: Int? = null,
 ) : Screen() {
     internal val location get() = ExportScreenLocation(mangaId, chapterIds, initialSource, nativeOnly)
 
@@ -97,8 +98,10 @@ internal class EreaderExportScreen(
         val backgroundExport = graph.backgroundEreaderExport
         val location = remember { this@EreaderExportScreen.location }
         val backgroundState by backgroundExport.state.collectAsStateWithLifecycle()
-        val ownBackground = backgroundState.takeIf { it.location == location }
-        val backgroundBusy = backgroundState.progress != null
+        val ownBackground = backgroundState.takeIf {
+            it.location?.mangaId == mangaId && it.location?.chapterIds == chapterIds &&
+                it.location?.nativeOnly == nativeOnly
+        }
         val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
         val queuedDownloads by graph.downloadManager.queueState.collectAsState()
         val aiTasks by graph.aiDownloadQueue.tasks.collectAsState()
@@ -106,7 +109,6 @@ internal class EreaderExportScreen(
         val prefs = remember { context.getSharedPreferences("ereader_export", 0) }
         var edition by rememberSaveable { mutableStateOf(initialSource) }
         var imported by rememberSaveable { mutableStateOf(arrayListOf<Uri>()) }
-        var book by remember { mutableStateOf<ExportBook?>(null) }
         var profileId by rememberSaveable { mutableStateOf(prefs.getString("profile", null)) }
         var format by rememberSaveable { mutableStateOf(ExportFormat.AUTO) }
         var preservedFormat by rememberSaveable { mutableStateOf(ExportFormat.EPUB) }
@@ -131,12 +133,9 @@ internal class EreaderExportScreen(
         var editingQueue by remember { mutableStateOf(false) }
         var picker by remember { mutableStateOf(false) }
         var custom by remember { mutableStateOf(false) }
-        var loading by remember { mutableStateOf(false) }
         var job by remember { mutableStateOf<Job?>(null) }
         var pendingSaveSession by rememberSaveable { mutableStateOf<Int?>(null) }
         var pendingSaveTarget by rememberSaveable { mutableStateOf<Uri?>(null) }
-        var showPendingExports by rememberSaveable { mutableStateOf(openPendingSession != null) }
-        var discardSession by rememberSaveable { mutableStateOf<Int?>(null) }
         var pendingFolder by rememberSaveable { mutableStateOf<Uri?>(null) }
         var byChapter by rememberSaveable { mutableStateOf(false) }
         var onPc by rememberSaveable { mutableStateOf(false) }
@@ -177,7 +176,11 @@ internal class EreaderExportScreen(
         val uiError = stringResource(MR.strings.reader_export_failed)
         val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
             if (files.isNotEmpty()) {
-                book = null
+                files.forEach { uri ->
+                    runCatching {
+                        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
                 imported = ArrayList(files)
             }
         }
@@ -187,7 +190,7 @@ internal class EreaderExportScreen(
                 if (pendingSaveTarget == null) pendingSaveSession = null
             }
         fun chooseSaveLocation(export: PendingEreaderExport) {
-            if (pendingSaveSession != null || backgroundExport.state.value.progress != null) return
+            if (pendingSaveSession != null) return
             pendingSaveSession = export.session
             backgroundExport.clearSaveRequest(export.session)
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -201,31 +204,38 @@ internal class EreaderExportScreen(
                 context.toast(MR.strings.reader_export_save_failed)
             }
         }
-        LaunchedEffect(pendingSaveTarget, lifecycleState, backgroundBusy) {
+        LaunchedEffect(pendingSaveTarget, lifecycleState) {
             val destination = pendingSaveTarget ?: return@LaunchedEffect
-            if (lifecycleState != Lifecycle.State.RESUMED || backgroundBusy) return@LaunchedEffect
+            if (lifecycleState != Lifecycle.State.RESUMED) return@LaunchedEffect
             val session = pendingSaveSession
             pendingSaveTarget = null
             pendingSaveSession = null
-            if (session != null && backgroundExport.saveFile(location, session, destination)) {
+            if (session != null && backgroundExport.saveFile(session, destination)) {
                 requestNotifications()
             } else {
                 context.toast(MR.strings.reader_export_save_failed)
             }
         }
-        LaunchedEffect(openPendingSession) {
-            openPendingSession?.let(backgroundExport::clearSaveRequest)
-        }
-        LaunchedEffect(backgroundState.saveRequest, lifecycleState, navigator.lastItem, backgroundBusy) {
+        LaunchedEffect(backgroundState.saveRequest, lifecycleState, navigator.lastItem) {
             val session = backgroundState.saveRequest ?: return@LaunchedEffect
             if (lifecycleState == Lifecycle.State.RESUMED && navigator.lastItem == this@EreaderExportScreen &&
-                pendingSaveSession == null && !backgroundBusy && !showPendingExports
+                pendingSaveSession == null
             ) {
-                backgroundState.pending.firstOrNull { it.session == session && it.location == location }
+                backgroundState.pending.firstOrNull {
+                    it.session == session && it.location.copy(initialSource = initialSource) == location
+                }
                     ?.let(::chooseSaveLocation)
             }
         }
         val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            uri?.let {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        it,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+            }
             pendingFolder = uri
         }
         val terminalAi = aiTasks.filter { it.mangaId == mangaId && it.state == AiTaskState.COMPLETE }.map { it.id }
@@ -247,57 +257,51 @@ internal class EreaderExportScreen(
                 }
             }
         }
+        val hasSelection = mangaId != null || imported.isNotEmpty()
+        val selection = remember(mangaId, edition, imported) { Any() }
         val availabilityRevision = remember(
-            mangaId,
-            edition,
-            imported,
+            selection,
             refreshAvailability,
-            terminalAi,
-            normalQueueIds,
+            terminalAi.takeIf { edition == ChapterExportSource.AI },
+            normalQueueIds.takeIf { edition == ChapterExportSource.ORIGINAL },
         ) { Any() }
-        var checkedAvailability by remember { mutableStateOf<Any?>(null) }
+        // Each revision writes its own state. A canceled scan cannot finish or reset a newer selection.
+        val availability = remember(availabilityRevision) { mutableStateOf<Result<ExportBook?>?>(null) }
+        val result = availability.value
+        val book = result?.getOrNull()
+        val loading = hasSelection && result == null
+        val availabilityFailed = result?.isFailure == true
         LaunchedEffect(availabilityRevision) {
             failure = false
-            loading = book == null && (mangaId != null || imported.isNotEmpty())
             try {
                 val updated = when {
                     mangaId != null -> loadExportBook(context, mangaId, chapterIds, edition)
                     imported.isNotEmpty() -> loadImportedExport(context, imported)
                     else -> null
                 }
-                if (updated != book) book = updated
-                checkedAvailability = availabilityRevision
+                availability.value = Result.success(updated)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                failure = true
-            } finally {
-                loading = false
+            } catch (e: Exception) {
+                context.logcat(LogPriority.WARN, e) { "Could not check the selected export edition" }
+                availability.value = Result.failure(e)
             }
         }
-        LaunchedEffect(pendingFolder, checkedAvailability, failure, lifecycleState) {
+        LaunchedEffect(pendingFolder, result, lifecycleState) {
             val destination = pendingFolder ?: return@LaunchedEffect
-            if (lifecycleState != Lifecycle.State.RESUMED) return@LaunchedEffect
-            if (checkedAvailability != availabilityRevision && !failure) return@LaunchedEffect
+            if (lifecycleState != Lifecycle.State.RESUMED || loading) return@LaunchedEffect
             pendingFolder = null
             val selected = book
-            val canExport = !failure && selected?.chapters?.isNotEmpty() == true &&
-                (selected.missing.isEmpty() || allowPartial)
+            val chosenLocation = location.copy(initialSource = edition)
+            val canExport = selected?.chapters?.isNotEmpty() == true && (selected.missing.isEmpty() || allowPartial)
             val started = if (!canExport || selected == null) {
                 false
             } else if (nativeOnly) {
-                backgroundExport.saveChapters(location, selected, edition, destination)
+                backgroundExport.saveChapters(chosenLocation, selected, edition, destination)
             } else if (resolved != null && byChapter) {
                 backgroundExport.exportChapters(
-                    location,
-                    selected,
-                    targetProfileId,
-                    resolved,
-                    options,
-                    epubImageMode,
-                    epubImageFormat,
-                    destination,
-                    onPc,
+                    chosenLocation, selected, targetProfileId, resolved, options, epubImageMode,
+                    epubImageFormat, destination, onPc,
                 )
             } else {
                 false
@@ -309,6 +313,7 @@ internal class EreaderExportScreen(
             }
         }
         LaunchedEffect(
+            selection,
             profileId,
             format,
             preservedFormat,
@@ -334,6 +339,7 @@ internal class EreaderExportScreen(
             if (!NooirDeviceProfiles.forId(device).accepts(format)) format = ExportFormat.AUTO
         }
 
+        val canExport = book?.chapters?.isNotEmpty() == true && (book.missing.isEmpty() || allowPartial)
         Scaffold(
             topBar = { scrollBehavior ->
                 AppBar(
@@ -342,15 +348,111 @@ internal class EreaderExportScreen(
                     ),
                     navigateUp = navigator::pop,
                     scrollBehavior = scrollBehavior,
+                    actions = {
+                        IconButton(onClick = { navigator.push(ExportQueueScreen()) }) {
+                            Icon(
+                                MaterialSymbols.Rounded.FormatListNumbered,
+                                stringResource(MR.strings.reader_export_queue),
+                            )
+                        }
+                    },
                 )
             },
             bottomBar = {
-                if (backgroundState.pending.isNotEmpty()) {
-                    Surface(tonalElevation = 2.dp) {
-                        TextButton(
-                            onClick = { showPendingExports = true },
-                            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp),
-                        ) { Text(stringResource(MR.strings.reader_export_pending_title)) }
+                Surface(tonalElevation = 2.dp) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(
+                            horizontal = 16.dp,
+                            vertical = 8.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (ownBackground?.progress != null) ExportProgress(ownBackground)
+                        if (ownBackground?.outcome != null && ownBackground.progress == null) {
+                            Text(
+                                stringResource(ownBackground.outcome.message),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        if (failure) Text(uiError, color = MaterialTheme.colorScheme.error)
+                        if (job != null) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            TextButton(onClick = { job?.cancel() }) { Text(stringResource(MR.strings.action_cancel)) }
+                        } else {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!nativeOnly) {
+                                    TextButton(
+                                        enabled = book?.chapters?.isNotEmpty() == true && resolved != null,
+                                        onClick = {
+                                            val selectedBook = checkNotNull(book)
+                                            val selectedFormat = checkNotNull(resolved)
+                                            failure = false
+                                            preview = null
+                                            job = scope.launch {
+                                                try {
+                                                    preview = previewEreaderExport(
+                                                        context,
+                                                        selectedBook,
+                                                        targetProfileId,
+                                                        selectedFormat,
+                                                        options,
+                                                        epubImageMode,
+                                                        epubImageFormat,
+                                                    )
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    context.logcat(LogPriority.WARN, e) { "E-reader preview failed" }
+                                                    failure = true
+                                                } finally {
+                                                    job = null
+                                                }
+                                            }
+                                        },
+                                    ) { Text(stringResource(MR.strings.reader_export_preview)) }
+                                }
+                                Button(
+                                    enabled =
+                                    canExport && (nativeOnly || resolved != null) && pendingSaveSession == null,
+                                    onClick = {
+                                        failure = false
+                                        if (nativeOnly || byChapter) {
+                                            folderLauncher.launch(null)
+                                        } else {
+                                            if (backgroundExport.prepare(
+                                                    location.copy(initialSource = edition),
+                                                    checkNotNull(book),
+                                                    targetProfileId,
+                                                    checkNotNull(resolved),
+                                                    options,
+                                                    epubImageMode,
+                                                    epubImageFormat,
+                                                    onPc,
+                                                )
+                                            ) {
+                                                requestNotifications()
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            when {
+                                                nativeOnly -> MR.strings.reader_export_save_series
+                                                byChapter -> MR.strings.reader_export_choose_folder_and_export
+                                                backgroundState.active != null -> MR.strings.reader_export_queue_add
+                                                else -> MR.strings.reader_export_create
+                                            },
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        if (backgroundState.active != null || backgroundState.pending.isNotEmpty()) {
+                            TextButton(onClick = { navigator.push(ExportQueueScreen()) }) {
+                                Text(stringResource(MR.strings.reader_export_queue))
+                            }
+                        }
                     }
                 }
             },
@@ -360,18 +462,6 @@ internal class EreaderExportScreen(
                 contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                ownBackground?.let { work ->
-                    item { BackgroundExportPanel(work, onCancel = { backgroundExport.cancel(work.session) }) }
-                }
-                if (backgroundBusy && ownBackground == null) {
-                    backgroundState.location?.let { runningLocation ->
-                        item {
-                            TextButton(onClick = { navigator.push(runningLocation.screen()) }) {
-                                Text(stringResource(MR.strings.reader_export_background_open))
-                            }
-                        }
-                    }
-                }
                 item {
                     if (mangaId == null) {
                         TextButton(onClick = { fileLauncher.launch(arrayOf("*/*")) }, enabled = job == null) {
@@ -389,7 +479,7 @@ internal class EreaderExportScreen(
                                     enabled = job == null,
                                     onClick = {
                                         if (edition != source) {
-                                            book = null
+                                            preview = null
                                             edition = source
                                         }
                                     },
@@ -410,7 +500,18 @@ internal class EreaderExportScreen(
                             }
                         }
                     }
-                    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (loading) {
+                        Text(
+                            stringResource(MR.strings.reader_export_checking),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } else if (availabilityFailed) {
+                        Text(uiError, color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = {
+                            refreshAvailability++
+                        }) { Text(stringResource(MR.strings.reader_export_queue_retry)) }
+                    }
                     book?.let { selected ->
                         val ready = selected.chapters.size
                         Row(
@@ -556,7 +657,7 @@ internal class EreaderExportScreen(
                                     }
                                     if (pendingIds.isEmpty() &&
                                         !editingQueue &&
-                                        checkedAvailability === availabilityRevision &&
+                                        !loading && !availabilityFailed &&
                                         selected.manga != null
                                     ) {
                                         Button(
@@ -605,19 +706,7 @@ internal class EreaderExportScreen(
                         }
                     }
                 }
-                if (nativeOnly) {
-                    item {
-                        val selected = book
-                        Button(
-                            onClick = { folderLauncher.launch(null) },
-                            enabled = !backgroundBusy &&
-                                selected?.chapters?.isNotEmpty() == true &&
-                                (selected.missing.isEmpty() || allowPartial),
-                        ) { Text(stringResource(MR.strings.reader_export_save_series)) }
-                        if (failure) Text(uiError)
-                    }
-                    return@LazyColumn
-                }
+                if (nativeOnly) return@LazyColumn
                 item {
                     ExportModeOptions(epubImageMode, job == null) { mode ->
                         epubImageMode = mode
@@ -633,13 +722,13 @@ internal class EreaderExportScreen(
                         FilterChip(
                             selected = !byChapter,
                             onClick = { byChapter = false },
-                            enabled = !backgroundBusy && job == null,
+                            enabled = job == null,
                             label = { Text(stringResource(MR.strings.reader_export_single_file)) },
                         )
                         FilterChip(
                             selected = byChapter,
                             onClick = { byChapter = true },
-                            enabled = !backgroundBusy && job == null,
+                            enabled = job == null,
                             label = { Text(stringResource(MR.strings.reader_export_file_per_chapter)) },
                         )
                     }
@@ -721,7 +810,7 @@ internal class EreaderExportScreen(
                     ExportToggle(
                         stringResource(MR.strings.reader_export_companion),
                         onPc,
-                        !backgroundBusy && job == null,
+                        job == null,
                     ) { onPc = it }
                     if (onPc) {
                         Text(
@@ -732,7 +821,7 @@ internal class EreaderExportScreen(
                 }
                 if (resolved?.isEpub() == true) {
                     item {
-                        EpubImageFormatOptions(epubImageFormat, !backgroundBusy && job == null) { epubImageFormat = it }
+                        EpubImageFormatOptions(epubImageFormat, job == null) { epubImageFormat = it }
                     }
                 }
                 item {
@@ -803,123 +892,7 @@ internal class EreaderExportScreen(
                         }
                     }
                 }
-                item {
-                    if (failure) Text(uiError)
-                    if (job != null) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        TextButton(onClick = { job?.cancel() }) { Text(stringResource(MR.strings.action_cancel)) }
-                    } else {
-                        val input = book
-                        TextButton(
-                            enabled = input?.chapters?.isNotEmpty() == true && resolved != null &&
-                                !backgroundBusy && pendingSaveSession == null,
-                            onClick = {
-                                val selectedBook = checkNotNull(input)
-                                val selectedFormat = checkNotNull(resolved)
-                                failure = false
-                                preview = null
-                                job = scope.launch {
-                                    try {
-                                        preview = previewEreaderExport(
-                                            context,
-                                            selectedBook,
-                                            targetProfileId,
-                                            selectedFormat,
-                                            options,
-                                            epubImageMode,
-                                            epubImageFormat,
-                                        )
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        context.logcat(LogPriority.WARN, e) { "E-reader export failed" }
-                                        failure = true
-                                    } finally {
-                                        job = null
-                                    }
-                                }
-                            },
-                        ) { Text(stringResource(MR.strings.reader_export_preview)) }
-                        Button(
-                            enabled = input?.chapters?.isNotEmpty() == true &&
-                                (input.missing.isEmpty() || allowPartial) && resolved != null &&
-                                !backgroundBusy && pendingSaveSession == null,
-                            onClick = {
-                                val selectedBook = checkNotNull(input)
-                                val exportedFormat = checkNotNull(resolved)
-                                failure = false
-                                if (byChapter) {
-                                    folderLauncher.launch(null)
-                                } else {
-                                    val started = backgroundExport.prepare(
-                                        location,
-                                        selectedBook,
-                                        targetProfileId,
-                                        exportedFormat,
-                                        options,
-                                        epubImageMode,
-                                        epubImageFormat,
-                                        onPc,
-                                    )
-                                    if (started) requestNotifications()
-                                }
-                            },
-                        ) {
-                            Text(
-                                stringResource(
-                                    if (byChapter) {
-                                        MR.strings.reader_export_choose_folder_and_export
-                                    } else {
-                                        MR.strings.reader_export_create
-                                    },
-                                ),
-                            )
-                        }
-                    }
-                }
             }
-        }
-
-        if (showPendingExports && backgroundState.pending.isNotEmpty() && discardSession == null) {
-            PendingExportsDialog(
-                exports = backgroundState.pending.sortedBy { if (it.session == openPendingSession) 0 else 1 },
-                canSave = !backgroundBusy && job == null && pendingSaveSession == null,
-                onSave = {
-                    showPendingExports = false
-                    chooseSaveLocation(it)
-                },
-                onShare = {
-                    context.startActivity(
-                        checkNotNull(it.result).file.getUriCompat(context).toShareIntent(context, it.format.mime),
-                    )
-                },
-                onDiscard = { discardSession = it.session },
-                onDismiss = { showPendingExports = false },
-            )
-        }
-        backgroundState.pending.firstOrNull { it.session == discardSession }?.let { export ->
-            AlertDialog(
-                onDismissRequest = { discardSession = null },
-                title = { Text(stringResource(MR.strings.reader_export_pending_discard)) },
-                text = {
-                    Text(stringResource(MR.strings.reader_export_pending_discard_confirm, export.filename))
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            discardSession = null
-                            scope.launch {
-                                if (!backgroundExport.discardPending(export.session)) {
-                                    context.toast(MR.strings.reader_export_pending_discard_failed)
-                                }
-                            }
-                        },
-                    ) { Text(stringResource(MR.strings.reader_export_pending_discard)) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { discardSession = null }) { Text(stringResource(MR.strings.action_cancel)) }
-                },
-            )
         }
 
         if (aiSetup.isNotEmpty()) {
@@ -1191,7 +1164,7 @@ private fun ExportToggle(text: String, checked: Boolean, enabled: Boolean, onChe
 }
 
 @Composable
-private fun exportFormatLabel(format: ExportFormat): String = when (format) {
+internal fun exportFormatLabel(format: ExportFormat): String = when (format) {
     ExportFormat.AUTO -> stringResource(MR.strings.reader_export_format_auto)
     ExportFormat.EPUB -> stringResource(MR.strings.reader_export_format_epub3)
     ExportFormat.EPUB2 -> stringResource(MR.strings.reader_export_format_epub2)

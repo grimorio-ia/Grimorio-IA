@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.data.download.ai.copyToChecked
 import eu.kanade.tachiyomi.ui.export.AndroidBookStorageFull
 import eu.kanade.tachiyomi.ui.export.CompanionBook
 import eu.kanade.tachiyomi.ui.export.CompanionBookClient
+import eu.kanade.tachiyomi.ui.export.CompanionBookConnectionLost
 import eu.kanade.tachiyomi.ui.export.CompanionBookStorageFull
 import eu.kanade.tachiyomi.ui.export.CompanionBookUnavailable
 import eu.kanade.tachiyomi.ui.export.asAndroidBookStorageFailure
@@ -291,6 +292,7 @@ class FileConverter(
                 is ConversionException -> failure.issue
                 is CompanionBookUnavailable -> ConversionIssue.COMPANION
                 is CompanionBookStorageFull -> ConversionIssue.PC_STORAGE_FULL
+                is CompanionBookConnectionLost -> ConversionIssue.PC_CONNECTION_LOST
                 is AndroidBookStorageFull -> ConversionIssue.ANDROID_STORAGE_FULL
                 else -> if (preferences.contains(key)) ConversionIssue.PC_SAVE else ConversionIssue.FAILED
             }

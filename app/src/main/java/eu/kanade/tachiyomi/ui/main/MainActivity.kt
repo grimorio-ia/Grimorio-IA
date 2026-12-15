@@ -92,8 +92,8 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.converter.FileConversionService
 import eu.kanade.tachiyomi.ui.converter.FileConverterScreen
 import eu.kanade.tachiyomi.ui.deeplink.DeepLinkScreen
-import eu.kanade.tachiyomi.ui.export.EreaderExportScreen
 import eu.kanade.tachiyomi.ui.export.EreaderExportService
+import eu.kanade.tachiyomi.ui.export.ExportQueueScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
@@ -680,19 +680,11 @@ class MainActivity : BaseActivity() {
 
         val tabToOpen = when (intent.action) {
             EreaderExportService.ACTION_OPEN, EreaderExportService.ACTION_SAVE -> {
-                val export = appGraph.backgroundEreaderExport
-                val work = export.state.value
                 val session = intent.getIntExtra(EreaderExportService.EXTRA_SESSION, 0)
-                val pending = work.pending.firstOrNull { it.session == session }
-                val location = pending?.location ?: work.location.takeIf { work.session == session }
-                if (location != null) {
-                    val showingLocation = (navigator.lastItem as? EreaderExportScreen)?.location == location
-                    if (intent.action == EreaderExportService.ACTION_SAVE && pending != null) {
-                        val saveScreen = location.screen(openPendingSession = pending.session)
-                        if (showingLocation) navigator.replace(saveScreen) else navigator.push(saveScreen)
-                    } else if (!showingLocation) {
-                        navigator.push(location.screen())
-                    }
+                val save = intent.action == EreaderExportService.ACTION_SAVE
+                if (save || navigator.lastItem !is ExportQueueScreen) {
+                    val queue = ExportQueueScreen(session.takeIf { save && it > 0 })
+                    if (navigator.lastItem is ExportQueueScreen) navigator.replace(queue) else navigator.push(queue)
                 }
                 null
             }

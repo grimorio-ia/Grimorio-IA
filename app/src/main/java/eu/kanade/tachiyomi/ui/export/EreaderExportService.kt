@@ -83,18 +83,24 @@ class EreaderExportService : Service() {
         watcher = scope.launch {
             var lastProgress: BackgroundExportProgress? = state.progress
             var wasStopping = state.stopping
+            var lastFinished = state.finished.firstOrNull()?.entry?.session
             export.state.takeWhile { update ->
-                if (update.session != requested || update.progress == null) {
+                val finished = update.finished.firstOrNull()
+                if (finished != null && finished.entry.session != lastFinished) {
+                    show(Notifications.ID_EREADER_EXPORT_RESULT, finishedNotification(finished, update))
+                    lastFinished = finished.entry.session
+                }
+                if (update.progress == null) {
                     if (stopSelfResult(latestStartId)) {
                         ServiceCompat.stopForeground(this@EreaderExportService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                        if (update.session == requested && update.outcome != null) {
-                            show(Notifications.ID_EREADER_EXPORT_RESULT, finishedNotification(update))
-                        }
                     }
                     false
                 } else {
-                    if (update.progress != lastProgress || wasStopping != update.stopping) {
-                        show(Notifications.ID_EREADER_EXPORT, runningNotification(update, requested))
+                    if (update.session != session || update.progress != lastProgress ||
+                        wasStopping != update.stopping
+                    ) {
+                        session = update.session
+                        show(Notifications.ID_EREADER_EXPORT, runningNotification(update, session))
                         lastProgress = update.progress
                         wasStopping = update.stopping
                     }
@@ -106,13 +112,13 @@ class EreaderExportService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        export.cancel(session)
+        export.stopQueue()
         stopSelf()
     }
 
     override fun onDestroy() {
         scope.cancel()
-        if (session != 0) export.cancel(session)
+        if (session != 0 && export.state.value.active?.session == session) export.stopQueue()
         wakeLock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
     }
@@ -157,23 +163,20 @@ class EreaderExportService : Service() {
             }.build()
     }
 
-    private fun finishedNotification(state: BackgroundExportState): Notification {
-        val ready = state.outcome == BackgroundExportOutcome.READY
-        return notification(state.session, if (ready) ACTION_SAVE else ACTION_OPEN)
-            .setContentTitle(state.outcome?.let { stringResource(it.message) })
-            .setContentText(state.filename)
-            .setSubText(
-                state.verifiedChapters?.let {
-                    stringResource(MR.strings.reader_export_chapters_verified, it.completed, it.total)
-                },
-            )
+    private fun finishedNotification(finished: FinishedExport, state: BackgroundExportState): Notification {
+        val session = finished.entry.session
+        val pending = state.pending.firstOrNull { it.session == session }
+        val ready = pending != null
+        return notification(session, if (ready) ACTION_SAVE else ACTION_OPEN)
+            .setContentTitle(stringResource(finished.outcome.message))
+            .setContentText(pending?.filename ?: finished.entry.title)
             .setAutoCancel(true)
             .apply {
                 if (ready) {
                     addAction(
                         android.R.drawable.ic_menu_save,
                         stringResource(MR.strings.reader_export_background_choose),
-                        open(state.session, ACTION_SAVE),
+                        open(session, ACTION_SAVE),
                     )
                 }
             }.build()

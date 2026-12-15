@@ -1372,4 +1372,19 @@
     <string name="file_converter_pc_save_retry">O livro está pronto no PC. Confira a conexão e a pasta de destino e tente novamente para salvar.</string>
     <string name="reader_export_companion_storage_full">Falta espaço no disco do PC que roda o Companion. Libere espaço ou escolha uma pasta de trabalho em outro disco.</string>
     <string name="reader_export_android_storage_full">Falta espaço neste aparelho. Libere espaço ou escolha uma pasta em outro armazenamento.</string>
+    <string name="reader_export_queue">Fila de exportação</string>
+    <string name="reader_export_queue_empty">Nenhuma exportação na fila.</string>
+    <string name="reader_export_queue_active">Em andamento</string>
+    <string name="reader_export_queue_waiting">Na fila</string>
+    <string name="reader_export_queue_recent">Recentes</string>
+    <string name="reader_export_queue_remove">Remover</string>
+    <string name="reader_export_queue_clear">Limpar histórico</string>
+    <string name="reader_export_queue_discard">Descartar</string>
+    <string name="reader_export_queue_pc">Companion</string>
+    <string name="reader_export_queue_device">Aparelho</string>
+    <string name="reader_export_queue_chapters">%1$d capítulo(s)</string>
+    <string name="reader_export_queue_add">Adicionar à fila</string>
+    <string name="reader_export_checking">Verificando capítulos baixados…</string>
+    <string name="reader_export_queue_retry">Verificar novamente</string>
+    <string name="reader_export_companion_connection_lost">A conexão com o Companion foi interrompida. Confira a rede e tente novamente.</string>
 </resources>

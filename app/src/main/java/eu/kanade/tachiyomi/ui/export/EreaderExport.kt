@@ -20,7 +20,9 @@ import dev.nooir.mangabridge.ArchiveChapter
 import dev.nooir.mangabridge.MangaConversionOptions
 import dev.nooir.mangabridge.isEreaderPageImage
 import dev.nooir.mangabridge.writeEreaderArchive
+import eu.kanade.tachiyomi.data.download.ai.AI_DOWNLOAD_DIRECTORY
 import eu.kanade.tachiyomi.data.download.ai.AiCbz
+import eu.kanade.tachiyomi.data.download.ai.aiArchives
 import eu.kanade.tachiyomi.data.download.ai.copyToChecked
 import eu.kanade.tachiyomi.data.download.ai.findAiArchive
 import eu.kanade.tachiyomi.source.Source
@@ -334,9 +336,28 @@ internal suspend fun loadExportBook(
         .sortedWith(compareBy<Chapter> { it.sourceOrder }.reversed())
     val missing = mutableListOf<Chapter>()
     val enhanced = edition == ChapterExportSource.AI
+    val provider = graph.downloadProvider
+    val mangaDir = provider.findMangaDir(manga.title, source)
+    val originalFiles = if (!enhanced && mangaDir != null) provider.findChapterDirs(chapters, mangaDir) else emptyMap()
+    val enhancedRoot = if (enhanced) mangaDir?.findFile(AI_DOWNLOAD_DIRECTORY) else null
+    val enhancedDirs = if (enhancedRoot?.uri?.scheme == ContentResolver.SCHEME_CONTENT) {
+        enhancedRoot.listFiles().orEmpty().filter { it.isDirectory && it.name != null }
+            .associateByTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER)) { it.name.orEmpty() }
+    } else {
+        null
+    }
     val inputs = chapters.mapNotNull { chapter ->
         ensureActive()
-        val file = findChapterFile(context, manga, source, chapter, enhanced)
+        val file = if (enhanced && enhancedRoot != null) {
+            provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
+                .asSequence().distinct()
+                .mapNotNull { name -> if (enhancedDirs == null) enhancedRoot.findFile(name) else enhancedDirs[name] }
+                .filter { it.isDirectory }
+                .flatMap { it.aiArchives().asSequence() }
+                .maxByOrNull { it.name.orEmpty() }
+        } else {
+            originalFiles[chapter.id]
+        }
         val files = when {
             file == null -> emptyList()
             file.isFile -> if (file.length() != 0L) listOf(file.uri) else emptyList()

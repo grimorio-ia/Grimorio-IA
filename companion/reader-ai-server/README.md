@@ -1,8 +1,8 @@
 # Grimório IA Companion
 
-O executável para Windows está nas [Releases do Grimório IA](https://github.com/grimorio-ia/Grimorio-IA/releases/tag/v1.0.0).
+O executável para Windows está nas [Releases do Grimório IA](https://github.com/grimorio-ia/Grimorio-IA/releases/latest).
 
-Small HTTP server for `Mihon AI` remote upscale mode.
+O Companion processa livros, amplia páginas e analisa balões no computador.
 
 ## Processar livros no PC
 

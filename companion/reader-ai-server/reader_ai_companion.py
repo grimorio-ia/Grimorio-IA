@@ -483,6 +483,17 @@ class ReaderAiServer(ThreadingHTTPServer):
             thread.start()
             self._worker_threads.append(thread)
 
+    def show_book_event(self, title: str, message: str, *, failed: bool = False) -> None:
+        label = _console_label(title, 72)
+        detail = _console_label(message, 240)
+        _emit_log_line(f"{label} | {'Erro: ' if failed else ''}{detail}")
+
+    def show_book_progress(self, title: str, phase: str, done: int, total: int, detail: str) -> None:
+        _show_operation_progress(title, phase, done, total, detail)
+
+    def log_book_diagnostic(self, identifier: str, diagnostic: str) -> None:
+        _emit_log_line(f"[livro {identifier}] {diagnostic}", console=False)
+
     def gpu_status(self) -> dict[str, Any]:
         with self._gpu_fault_lock:
             fault = self._gpu_fault
@@ -1453,13 +1464,12 @@ class ReaderAiServer(ThreadingHTTPServer):
             ready_count = len(job.ready_pages)
 
         if _should_log_chapter_ready_count(ready_count, job.total_pages):
-            _emit_log_line(
-                (
-                    f"[{time.strftime('%d/%b/%Y %H:%M:%S')}] "
-                    f"[{job.request_id}] {job.display_label} - Ready {ready_count}/{job.total_pages} "
-                    f"(page {page_index + 1}/{job.display_page_count})"
-                ),
+            _show_operation_progress(
+                job.display_label, "Páginas prontas", ready_count, job.total_pages,
+                f"{ready_count}/{job.total_pages} · página {page_index + 1}/{job.display_page_count}",
             )
+            if ready_count == job.total_pages:
+                _emit_log_line(f"{_console_label(job.display_label, 72)} | {job.total_pages} página(s) entregues")
 
     def _worker_loop(self, workspace: Path) -> None:
         backlog: list[Any] = []
@@ -2184,6 +2194,9 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
         if not self.server._subprocess_slot.acquire(timeout=1):
             self._send_text(HTTPStatus.SERVICE_UNAVAILABLE, "Companion is processing another page")
             return
+        started = time.monotonic()
+        stage = "Recorte dos balões" if contour else "Detecção dos balões"
+        _show_operation_progress("Zoom dos Balões", stage, 0, 1, "analisando página")
         try:
             try:
                 self.server.ensure_gpu_available()
@@ -2208,6 +2221,7 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
         finally:
             self.server._subprocess_slot.release()
         self._send_json(HTTPStatus.OK, analysis)
+        _show_operation_progress("Zoom dos Balões", stage, 1, 1, f"página analisada em {time.monotonic() - started:.2f} s")
 
     def _handle_enable_internet_request(self) -> None:
         if not self._is_local_request():
@@ -2637,6 +2651,10 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: Any) -> None:
         message = format % args
+        access = _HTTP_ACCESS_LOG_RE.match(message)
+        if access and access.group("path").startswith("/api/book-jobs"):
+            _emit_log_line("[%s] %s" % (self.log_date_time_string(), message), console=False)
+            return
         if _should_skip_access_log(message):
             return
         _emit_log_line("[%s] %s" % (self.log_date_time_string(), message))
@@ -2693,6 +2711,8 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if self.close_connection:
+            self.send_header("Connection", "close")
         if type(payload.get("target_width")) is int:
             self.send_header("X-Reader-AI-Target-Width", str(payload["target_width"]))
             self.send_header("X-Reader-AI-Input-Policy", NATIVE_INPUT_POLICY)
@@ -2704,6 +2724,8 @@ class ReaderAiRequestHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if self.close_connection and not any(name.lower() == "connection" for name in (headers or {})):
+            self.send_header("Connection", "close")
         for name, value in (headers or {}).items():
             self.send_header(name, value)
         self.end_headers()
@@ -4266,7 +4288,7 @@ def _should_skip_access_log(message: str) -> bool:
     status = int(access_match.group("status"))
     if path == "/health":
         return True
-    if path == "/api/upscale" or path == "/api/upscale-chapter" or path.startswith("/api/upscale-chapter/"):
+    if path in {"/api/upscale", "/api/upscale-chapter", "/api/upscale-chapter-direct", "/api/bubble-zoom", "/api/bubble-contour"} or path.startswith("/api/upscale-chapter/"):
         return 200 <= status < 300
     return False
 
@@ -4352,6 +4374,27 @@ def _progress_style(percent: float) -> str:
     return _ANSI_YELLOW
 
 
+def _console_label(text: str, length: int) -> str:
+    # Use one line and discard control characters in names supplied by another device.
+    clean = " ".join("".join(char if char.isprintable() else " " for char in text).split())
+    return clean if len(clean) <= length else clean[:length - 3] + "..."
+
+
+def _show_operation_progress(title: str, phase: str, done: int, total: int, detail: str) -> None:
+    percent = min(100, max(0, int(100 * done / total))) if total > 0 else 0
+    width = min(120, max(52, shutil.get_terminal_size((100, 25)).columns))
+    bar = _ansi(_build_progress_bar(percent, width=14 if width >= 78 else 8), _ANSI_BOLD, _progress_style(percent))
+    suffix = f"{phase} {bar} {percent:3d}% · {detail}"
+    label_width = max(0, width - _visible_text_length(suffix) - 5)
+    label = _console_label(title, label_width) + " | " if label_width >= 10 else ""
+    with _LOG_LOCK:
+        console = getattr(sys, "__stdout__", None) or sys.stdout
+        if getattr(console, "isatty", lambda: False)():
+            _write_inline_progress(console, label + suffix)
+        elif done == 0 or done >= total:
+            _write_console_stream(console, label + suffix + "\n")
+
+
 def _format_console_body(body: str) -> str:
     progress_match = _PROGRESS_RE.fullmatch(body)
     if progress_match is not None:
@@ -4364,9 +4407,9 @@ def _format_console_body(body: str) -> str:
             + _ansi(f"{percent_text}%", _ANSI_BOLD, style)
         )
     lowered = body.lower()
-    if "upscale error" in lowered or "failed" in lowered or "traceback" in lowered:
+    if "upscale error" in lowered or "failed" in lowered or "traceback" in lowered or " | erro:" in lowered:
         return _ansi(body, _ANSI_BOLD, _ANSI_RED)
-    if body.startswith("Mihon AI companion listening") or " was closed" in lowered or "ready in " in lowered:
+    if body.startswith("Grimório IA Companion") or " was closed" in lowered or "ready in " in lowered or "pronto para salvar" in lowered:
         return _ansi(body, _ANSI_BOLD, _ANSI_GREEN)
     if "accepted chapter upscale request" in lowered or "starting chapter upscale" in lowered or "chapter queued" in lowered or " - ready " in lowered:
         return _ansi(body, _ANSI_BOLD, _ANSI_CYAN)
@@ -4535,10 +4578,6 @@ def _emit_log_text(message: str, *, console: bool = True, log_file: bool = True)
                     _write_console_stream(console_stream, _format_console_message(message))
             else:
                 _write_console_stream(console_stream, message)
-        elif console_is_tty:
-            inline_progress = _format_inline_progress_message(message)
-            if inline_progress is None:
-                _clear_inline_progress(console_stream)
         if log_file and _LOG_FILE_HANDLE is not None:
             _LOG_FILE_HANDLE.write(message)
             _LOG_FILE_HANDLE.flush()
@@ -5042,12 +5081,12 @@ def _show_duplicate_close_failed_dialog(port: int, pid: int, details: str) -> No
     if os.name != "nt":
         return
     text = (
-        f"Couldn't close the old Mihon AI companion on port {port}.\n\n"
+        f"Não foi possível encerrar o Grimório IA Companion anterior na porta {port}.\n\n"
         f"Process ID: {pid}\n"
         f"Details: {details}"
     )
     flags = 0x00000000 | 0x00000010 | 0x00040000  # OK + error + topmost
-    ctypes.windll.user32.MessageBoxW(None, text, "Mihon AI Companion", flags)
+    ctypes.windll.user32.MessageBoxW(None, text, "Grimório IA Companion", flags)
 
 
 def _wait_for_port_release(
@@ -5064,7 +5103,7 @@ def _wait_for_port_release(
 
 def _close_existing_instance(port: int, pid: int, host: str = "0.0.0.0") -> bool:
     if not _is_companion_process(port, pid, host):
-        details = "The listening process could not be identified as Mihon AI Companion; it was left running."
+        details = "O processo na porta não foi identificado como Grimório IA Companion."
         _emit_log_line(f"Port {port} is busy: {details}")
         _show_duplicate_close_failed_dialog(port, pid, details)
         return False
@@ -5138,7 +5177,7 @@ def _create_server_with_duplicate_resolution(config: Config) -> ReaderAiServer |
 
 
 def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Mihon AI remote companion server")
+    parser = argparse.ArgumentParser(description="Grimório IA Companion")
     parser.add_argument("--config", default=DEFAULT_CONFIG_NAME)
     parser.add_argument("--host")
     parser.add_argument("--port", type=int)
@@ -5327,8 +5366,12 @@ def main() -> int:
         server = _create_server_with_duplicate_resolution(config)
         if server is None:
             return 1
-        _emit_log_line(f"Mihon AI companion listening on http://{config.host}:{config.port}")
         current_release_tag = _detect_current_release_tag()
+        if os.name == "nt":
+            ctypes.windll.kernel32.SetConsoleTitleW("Grimório IA Companion")
+        version = f" {current_release_tag.removeprefix('v')}" if current_release_tag else ""
+        _emit_log_line(f"Grimório IA Companion{version} | Pronto na porta {config.port}")
+        _emit_log_line(f"Conecte pelo Grimório IA no Android · porta {config.port}" if config.host == "0.0.0.0" else f"Endereço da conexão: {config.host}:{config.port}")
         if current_release_tag is not None:
             _emit_log_line(f"Release version: {current_release_tag}", console=False)
         _emit_log_line(f"Mode: {config.mode}", console=False)
@@ -5339,7 +5382,12 @@ def main() -> int:
         _emit_log_line(f"Live logs: enabled -> {log_path}", console=False)
         _emit_log_line("Console logging: win32 direct + fd fallback", console=False)
         if server.book_jobs.supported:
-            _emit_log_line(f"Pasta de trabalho: {server.book_jobs.root}")
+            try:
+                server.book_jobs.root.mkdir(parents=True, exist_ok=True)
+                free = shutil.disk_usage(server.book_jobs.root).free / 1024**3
+                _emit_log_line(f"Pasta de trabalho: {server.book_jobs.root} ({free:.1f} GiB livres)")
+            except OSError:
+                _emit_log_line(f"Pasta de trabalho indisponível: {server.book_jobs.root}")
             if args.choose_book_storage:
                 _choose_book_storage(server.book_jobs)
             if os.name == "nt" and sys.stdin is not None and sys.stdin.isatty():
