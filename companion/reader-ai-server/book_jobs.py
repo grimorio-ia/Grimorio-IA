@@ -1,6 +1,7 @@
 """Stream book inputs and verified outputs between Android and the Companion."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import json
@@ -8,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import zipfile
@@ -47,6 +49,7 @@ class BookJob:
     total: int = 0
     state: str = "uploading"
     error: str = ""
+    error_code: str = ""
     skipped_crop: bool = False
 
     @property
@@ -66,14 +69,50 @@ class BookJob:
 
 
 class BookJobs:
-    def __init__(self, server: ReaderAiServer, root: Path, worker: Path):
+    def __init__(
+        self, server: ReaderAiServer, root: Path, worker: Path,
+        settings: Path | None = None, configured_root: Path | None = None,
+    ):
         self.server = server
-        self.root = root
+        self.settings = settings
+        saved = self.read_storage_settings()
+        previous = [Path(path) for path in saved.get("previous", []) if isinstance(path, str)]
+        selected = saved.get("current")
+        saved_root = Path(selected) if isinstance(selected, str) else root
+        self.root = configured_root or saved_root
+        self.previous_roots = list(dict.fromkeys(path for path in [root, saved_root, *previous] if path != self.root))
         self.worker = worker
         self.jobs: dict[str, BookJob] = {}
         self.lock = threading.RLock()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="grimorio-books")
         self.java = worker / "jre" / "bin" / ("java.exe" if os.name == "nt" else "java")
+
+    def read_storage_settings(self) -> dict:
+        if self.settings is None:
+            return {}
+        try:
+            data = json.loads(self.settings.read_text("utf-8"))
+            return data if isinstance(data, dict) and isinstance(data.get("previous", []), list) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def use_storage(self, folder: Path) -> tuple[Path, int]:
+        directory = folder.resolve() / "Grimorio-book-jobs"
+        directory.mkdir(exist_ok=True, parents=True)
+        # Verify that the app can create and write a file before changing the active location.
+        with tempfile.TemporaryFile(dir=directory) as probe:
+            probe.write(b"book-workspace")
+            probe.flush()
+        free = shutil.disk_usage(directory).free
+        with self.lock:
+            previous = list(dict.fromkeys(path for path in [self.root, *self.previous_roots] if path != directory))
+            if self.settings is not None:
+                self.settings.parent.mkdir(exist_ok=True, parents=True)
+                pending = self.settings.with_suffix(".tmp")
+                pending.write_text(json.dumps({"current": str(directory), "previous": list(map(str, previous))}), "utf-8")
+                pending.replace(self.settings)
+            self.root, self.previous_roots = directory, previous
+        return directory, free
 
     @property
     def supported(self) -> bool:
@@ -106,21 +145,21 @@ class BookJobs:
                 return True
             if job_id is None:
                 raise RequestError(HTTPStatus.NOT_FOUND, "Unknown book job")
-            job = self.lookup(job_id, resource_key)
+            directory, job = self.lookup(job_id, resource_key)
             if handler.command == "POST" and action == "run" and job:
                 self.start(job)
                 handler._send_json(HTTPStatus.ACCEPTED, {"state": job.state})
             elif handler.command == "POST" and action and action.startswith("inputs/") and job:
                 self.upload(handler, job, int(action.split("/")[1]))
             elif handler.command == "GET" and action == "output":
-                self.deliver(handler, job_id)
+                self.deliver(handler, directory)
             elif handler.command == "GET" and action is None:
-                handler._send_json(HTTPStatus.OK, self.status(job_id, job))
+                handler._send_json(HTTPStatus.OK, self.status(directory, job))
             elif handler.command == "DELETE" and action is None:
                 if job:
                     self.cancel(job)
                 else:
-                    shutil.rmtree(self.root / job_id)
+                    shutil.rmtree(directory)
                 handler._send_json(HTTPStatus.OK, {})
             else:
                 raise RequestError(HTTPStatus.NOT_FOUND, "Unknown book job action")
@@ -129,7 +168,8 @@ class BookJobs:
         except (BrokenPipeError, ConnectionError, TimeoutError):
             pass
         except OSError as exc:
-            handler._send_text(HTTPStatus.INSUFFICIENT_STORAGE, f"Book storage error ({exc.errno})")
+            status = HTTPStatus.INSUFFICIENT_STORAGE if _disk_full(exc) else HTTPStatus.INTERNAL_SERVER_ERROR
+            handler._send_text(status, f"Book storage error ({exc.errno})")
         except (TypeError, ValueError, KeyError, RecursionError):
             handler._send_text(HTTPStatus.BAD_REQUEST, "Invalid book job request")
         return True
@@ -152,35 +192,54 @@ class BookJobs:
             else:
                 if sum(job.state in {"uploading", "running"} for job in list(self.jobs.values())) >= 4:
                     raise RequestError(HTTPStatus.SERVICE_UNAVAILABLE, "The Companion book queue is full")
+                minimum = manifest.get("sourceBytes", 0) + manifest.get("scratchBytes", 0)
+                free = shutil.disk_usage(self.root).free
+                if minimum > free:
+                    raise RequestError(
+                        HTTPStatus.INSUFFICIENT_STORAGE,
+                        f"Insufficient space on the Companion PC: inputs and workspace need {minimum} bytes, {free} free",
+                    )
                 existing.mkdir()
                 (existing / "key").write_text(key, "ascii")
                 self.jobs[job_id] = BookJob(existing, manifest, count)
         handler._send_json(HTTPStatus.CREATED, {"id": job_id})
 
     def expire(self) -> None:
-        now = time.time()
-        for directory in self.root.iterdir():
-            if not directory.is_dir() or not re.fullmatch(r"[a-f0-9]{32}", directory.name):
+        cutoff = time.time() - _RETENTION
+        for root in (self.root, *self.previous_roots):
+            try:
+                entries = list(root.iterdir())
+            except OSError:
                 continue
-            job = self.jobs.get(directory.name)
-            if job and (job.uploading or job.state == "running"):
-                continue
-            if now - directory.stat().st_mtime > _RETENTION:
-                self.jobs.pop(directory.name, None)
-                shutil.rmtree(directory, ignore_errors=True)
+            for directory in entries:
+                if not re.fullmatch(r"[a-f0-9]{32}", directory.name) or directory.is_symlink():
+                    continue
+                if not (directory / "key").is_file():
+                    continue
+                job = self.jobs.get(directory.name)
+                if job and (job.uploading or job.state == "running"):
+                    continue
+                if directory.stat().st_mtime < cutoff:
+                    self.jobs.pop(directory.name, None)
+                    shutil.rmtree(directory, ignore_errors=True)
 
-    def lookup(self, job_id: str, key: str) -> BookJob | None:
-        directory = self.root / job_id
-        try:
-            stored = (directory / "key").read_text("ascii")
-        except FileNotFoundError:
-            stored = ""
-        if not hmac.compare_digest(stored, key):
-            raise RequestError(HTTPStatus.NOT_FOUND, "Book job expired or belongs to another device")
-        if job_id not in self.jobs and not (directory / "ready.json").is_file():
-            if not (directory / "ready.json").is_file():
+    def lookup(self, job_id: str, key: str) -> tuple[Path, BookJob | None]:
+        with self.lock:
+            job = self.jobs.get(job_id)
+            candidates = [job.directory] if job else [root / job_id for root in (self.root, *self.previous_roots)]
+        for directory in candidates:
+            if directory.is_symlink():
+                continue
+            try:
+                stored = (directory / "key").read_text("ascii")
+            except OSError:
+                continue
+            if not hmac.compare_digest(stored, key):
+                continue
+            if job is None and not (directory / "ready.json").is_file():
                 raise RequestError(HTTPStatus.GONE, "The Companion restarted before the book was ready")
-        return self.jobs.get(job_id)
+            return directory, job
+        raise RequestError(HTTPStatus.NOT_FOUND, "Book job expired or belongs to another device")
 
     def upload(self, handler: ReaderAiRequestHandler, job: BookJob, index: int) -> None:
         size = _content_length(handler, _MAX_INPUT)
@@ -219,6 +278,9 @@ class BookJobs:
                 job.source(index).is_file() for index in range(job.inputs)
             ):
                 raise RequestError(HTTPStatus.CONFLICT, "Some book inputs are missing")
+            minimum = job.manifest.get("scratchBytes", 0)
+            if minimum > shutil.disk_usage(job.directory).free:
+                raise RequestError(HTTPStatus.INSUFFICIENT_STORAGE, "Insufficient space for the book workspace")
             job.state = "running"
             self.executor.submit(self.run, job)
 
@@ -234,17 +296,19 @@ class BookJobs:
         self.jobs.pop(job.id, None)
         shutil.rmtree(job.directory, ignore_errors=True)
 
-    def status(self, job_id: str, job: BookJob | None) -> dict:
-        ready = self.root / job_id / "ready.json"
+    def status(self, directory: Path, job: BookJob | None) -> dict:
+        ready = directory / "ready.json"
         if ready.is_file():
             return json.loads(ready.read_text("utf-8"))
         if job is None:
             raise RequestError(HTTPStatus.GONE, "The Companion no longer has this book")
         with job.lock:
-            return {"state": job.state, "current": job.current, "total": job.total, "error": job.error}
+            return {
+                "state": job.state, "current": job.current, "total": job.total,
+                "error": job.error, "errorCode": job.error_code,
+            }
 
-    def deliver(self, handler: ReaderAiRequestHandler, job_id: str) -> None:
-        directory = self.root / job_id
+    def deliver(self, handler: ReaderAiRequestHandler, directory: Path) -> None:
         if not (directory / "ready.json").is_file():
             raise RequestError(HTTPStatus.CONFLICT, "Book is not finished")
         with (directory / "output").open("rb") as file:
@@ -291,6 +355,7 @@ class BookJobs:
             with job.lock:
                 job.state = "failed"
                 job.error = str(exc)[:600]
+                job.error_code = "insufficient_storage" if _disk_full(exc) else ""
             print(f"[book {job.id}] {exc}", flush=True)
         finally:
             for item in job.directory.glob("input-*"):
@@ -329,6 +394,8 @@ class BookJobs:
                         reader.seek(max(0, log.stat().st_size - 4096))
                         diagnostic = reader.read().decode("utf-8", "replace")
                     print(diagnostic, flush=True)
+                    if "GRIMORIO_BOOK_DISK_FULL" in diagnostic:
+                        raise OSError(errno.ENOSPC, "Insufficient space on the Companion PC")
                     raise ValueError("The Companion could not process the book. See the Companion log for details.")
             finally:
                 if process.poll() is None:
@@ -477,6 +544,10 @@ class RequestError(ValueError):
         self.status = status
 
 
+def _disk_full(error: Exception) -> bool:
+    return isinstance(error, OSError) and (error.errno == errno.ENOSPC or getattr(error, "winerror", None) in {39, 112})
+
+
 def _content_length(handler: ReaderAiRequestHandler, limit: int) -> int:
     raw = handler.headers.get("Content-Length")
     if raw is None:
@@ -499,6 +570,10 @@ def _validate_manifest(data: dict) -> int:
         raise ValueError("Unknown export format")
     if not isinstance(data["metadata"]["title"], str) or not data["metadata"]["title"].strip():
         raise ValueError("A book title is required")
+    for field in ("sourceBytes", "scratchBytes"):
+        size = data.get(field, 0)
+        if type(size) is not int or not 0 <= size <= 2**63 - 1:
+            raise ValueError("Invalid book storage size")
     if data["kind"] == "convert":
         if data["inputType"] not in {"EPUB", "PDF", "ARCHIVE", "IMAGE"} or data["format"] not in {"EPUB", "EPUB2"}:
             raise ValueError("Invalid converter options")

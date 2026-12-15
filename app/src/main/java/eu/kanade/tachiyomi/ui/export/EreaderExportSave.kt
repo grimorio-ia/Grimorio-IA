@@ -26,6 +26,7 @@ internal fun saveVerifiedExport(
     checkActive: () -> Unit,
     onProgress: (ExportSaveProgress) -> Unit,
     destinationIsNew: Boolean = false,
+    checkDestinationSpace: (Long) -> Unit = {},
 ) {
     saveVerifiedExport(
         source = source::inputStream,
@@ -37,6 +38,7 @@ internal fun saveVerifiedExport(
         checkActive = checkActive,
         onProgress = onProgress,
         destinationIsNew = destinationIsNew,
+        checkDestinationSpace = checkDestinationSpace,
     )
 }
 
@@ -50,6 +52,7 @@ internal fun saveVerifiedExport(
     checkActive: () -> Unit,
     onProgress: (ExportSaveProgress) -> Unit,
     destinationIsNew: Boolean = false,
+    checkDestinationSpace: (Long) -> Unit = {},
 ) {
     // The system picker can also return a file the user selected for replacement.
     if (!destinationIsNew) {
@@ -58,6 +61,7 @@ internal fun saveVerifiedExport(
     try {
         checkActive()
         check(expectedSize > 0) { "The prepared export is empty or missing" }
+        checkDestinationSpace(expectedSize)
         val sourceDigest = MessageDigest.getInstance("SHA-256")
         val destinationDigest = MessageDigest.getInstance("SHA-256")
 

@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import json
 import secrets
@@ -5,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 import zipfile
 from http.client import HTTPConnection
 from io import BytesIO
@@ -86,6 +88,55 @@ class BookJobsTest(unittest.TestCase):
             manifest = self.export_manifest()
             manifest["chapters"][0]["files"] = [{"path": "C:/some/local/file", "name": "01.jpg"}]
             _validate_manifest(manifest)
+
+    def test_switching_storage_keeps_ready_books_and_remembers_the_new_folder(self):
+        jobs = self.server.book_jobs
+        jobs.settings = Path(self.directory.name) / "settings.json"
+        old_root = jobs.root
+        book_id = hashlib.sha256(self.token.encode("ascii")).hexdigest()[:32]
+        previous = old_root / book_id
+        previous.mkdir(parents=True)
+        (previous / "key").write_text(self.token, "ascii")
+        (previous / "ready.json").write_text('{"state":"ready"}', "utf-8")
+        (previous / "output").write_bytes(b"ready book")
+        selected, available = jobs.use_storage(Path(self.directory.name) / "other disk")
+        self.assertEqual(jobs.root, selected)
+        self.assertGreaterEqual(available, 0)
+        self.assertEqual(jobs.read_storage_settings(), {"current": str(selected), "previous": [str(old_root)]})
+        self.assertEqual(self.request("GET", f"/api/book-jobs/{book_id}/output"), (200, b"ready book"))
+        self.token = secrets.token_hex(32)
+        with patch("book_jobs.BookJobs.supported", True):
+            path = self.create(self.export_manifest())
+        self.assertTrue((selected / path.rsplit("/", 1)[-1]).is_dir())
+
+    def test_checks_source_space_before_accepting_uploads(self):
+        manifest = self.export_manifest()
+        manifest["sourceBytes"] = 7 * 1024 ** 3
+        manifest["scratchBytes"] = 2 * 1024 ** 3
+        space = type("DiskUsage", (), {"free": 8 * 1024 ** 3})()
+        with patch("book_jobs.BookJobs.supported", True), patch("book_jobs.shutil.disk_usage", return_value=space):
+            status, body = self.request("POST", "/api/book-jobs", json.dumps(manifest).encode())
+        self.assertEqual(status, 507)
+        self.assertIn(b"Insufficient space on the Companion PC", body)
+        self.assertFalse(any(self.server.book_jobs.root.iterdir()))
+
+    def test_returns_disk_full_code_if_output_cannot_be_written(self):
+        with patch("book_jobs.BookJobs.supported", True):
+            path = self.create(self.export_manifest())
+        self.assertEqual(self.request("POST", path + "/inputs/0", sample_jpg())[0], 200)
+        failure = OSError(errno.ENOSPC, "The disk is full")
+        with patch.object(self.server.book_jobs, "export", side_effect=failure):
+            self.assertEqual(self.request("POST", path + "/run", b"")[0], 202)
+            for _ in range(60):
+                code, response = self.request("GET", path)
+                self.assertEqual(code, 200)
+                status = json.loads(response)
+                if status["state"] == "failed":
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("No failure reported")
+        self.assertEqual(status["errorCode"], "insufficient_storage")
 
     def test_export_applies_crop_png_and_landscape_and_keeps_verified_output(self):
         if not self.server.book_jobs.supported:

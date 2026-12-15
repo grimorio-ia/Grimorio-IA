@@ -43,6 +43,30 @@ class EreaderExportSaveTest {
     }
 
     @Test
+    fun `rejects an undersized destination before opening the book stream`() {
+        val destination = destination()
+        val bytes = 3_000_000_000L
+        assertThrows(AndroidBookStorageFull::class.java) {
+            saveVerifiedExport(
+                source = { error("The source must not be opened") },
+                expectedSize = bytes,
+                expectedDigest = null,
+                openDestination = destination::inputStream,
+                writeDestination = { error("The destination must not be opened for writing") },
+                removeDestination = destination::delete,
+                checkActive = {},
+                onProgress = {},
+                destinationIsNew = true,
+                checkDestinationSpace = {
+                    assertEquals(bytes, it)
+                    throw AndroidBookStorageFull()
+                },
+            )
+        }
+        assertFalse(destination.exists())
+    }
+
+    @Test
     fun `discards a copy that the provider silently truncates at close`() {
         val source = fixture()
         val destination = destination()

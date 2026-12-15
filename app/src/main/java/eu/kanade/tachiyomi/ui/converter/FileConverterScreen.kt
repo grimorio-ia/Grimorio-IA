@@ -419,6 +419,8 @@ private fun ConverterIssue(issue: ConversionIssue) {
         ConversionIssue.FAILED -> MR.strings.file_converter_failed
         ConversionIssue.COMPANION -> MR.strings.reader_export_companion_unavailable
         ConversionIssue.PC_SAVE -> MR.strings.file_converter_pc_save_retry
+        ConversionIssue.PC_STORAGE_FULL -> MR.strings.reader_export_companion_storage_full
+        ConversionIssue.ANDROID_STORAGE_FULL -> MR.strings.reader_export_android_storage_full
         ConversionIssue.FOLDER -> MR.strings.file_converter_folder_failed
     }
     Text(stringResource(label), color = MaterialTheme.colorScheme.error)

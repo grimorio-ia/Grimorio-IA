@@ -251,6 +251,7 @@ class Config:
     batch_size: int = 1
     batch_wait_milliseconds: int = 200
     max_request_megabytes: int = 32
+    book_storage_dir: str = ""
 
     @classmethod
     def load(cls, config_path: Path, overrides: dict[str, Any]) -> "Config":
@@ -271,6 +272,8 @@ class Config:
         config.vulkan_driver_filter = str(config.vulkan_driver_filter or "").strip()
         config.binary = str(_resolve_runtime_binary(config.binary, base_dir))
         config.model_dir = str(_resolve_model_dir(config.model_dir, base_dir))
+        if config.book_storage_dir:
+            config.book_storage_dir = str((base_dir / Path(config.book_storage_dir).expanduser()).resolve())
         return config
 
 
@@ -436,9 +439,12 @@ class ReaderAiServer(ThreadingHTTPServer):
         self.tunnel_error: str | None = None
         self._workspace_root_owner = tempfile.TemporaryDirectory(prefix="mihon-ai-server-")
         self._workspace_root = Path(self._workspace_root_owner.name)
-        book_storage = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".cache"))) / "GrimorioIA" / "book-jobs"
+        book_home = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".cache"))) / "GrimorioIA"
         book_worker = Path(os.environ.get("GRIMORIO_BOOK_WORKER_DIR") or _bundled_root() / "book-worker")
-        self.book_jobs = BookJobs(self, book_storage, book_worker)
+        self.book_jobs = BookJobs(
+            self, book_home / "book-jobs", book_worker, book_home / "book-workspace.json",
+            Path(config.book_storage_dir) if config.book_storage_dir else None,
+        )
         self._chapter_jobs_root = self._workspace_root / "chapter-jobs"
         self._chapter_jobs_root.mkdir(parents=True, exist_ok=True)
         self._request_sequence = itertools.count(1)
@@ -5154,6 +5160,8 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--batch-wait-milliseconds", type=int)
     parser.add_argument("--max-request-megabytes", type=int)
+    parser.add_argument("--book-storage-dir", help="Directory for received files and finished books")
+    parser.add_argument("--choose-book-storage", action="store_true", help="Choose the book workspace on startup")
     parser.add_argument("--skip-self-update", action="store_true", help=argparse.SUPPRESS)
     return parser.parse_args()
 
@@ -5236,6 +5244,42 @@ def _start_quick_tunnel(server: ReaderAiServer) -> None:
     threading.Thread(target=read_output, name="mihon-ai-tunnel", daemon=True).start()
 
 
+
+def _choose_book_storage(book_jobs: BookJobs) -> None:
+    if os.name != "nt":
+        _emit_log_line("Use --book-storage-dir para escolher a pasta de trabalho.")
+        return
+    # Open the local folder picker. The HTTP server has no route to change this preference.
+    picker = """
+Add-Type -AssemblyName System.Windows.Forms
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$dialog = [Windows.Forms.FolderBrowserDialog]::new()
+$dialog.Description = 'Escolha onde o Companion vai processar os livros'
+$dialog.ShowNewFolderButton = $true
+$dialog.SelectedPath = $env:GRIMORIO_FOLDER_START
+if ($dialog.ShowDialog() -eq [Windows.Forms.DialogResult]::OK) { [Console]::WriteLine($dialog.SelectedPath) }
+"""
+    powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    environment = {**os.environ, "GRIMORIO_FOLDER_START": str(book_jobs.root)}
+    try:
+        selection = subprocess.run(
+            [str(powershell), "-NoProfile", "-NonInteractive", "-STA", "-Command", picker],
+            env=environment, capture_output=True, text=True, encoding="utf-8",
+            creationflags=subprocess.CREATE_NO_WINDOW, check=True,
+        ).stdout.strip()
+        if selection:
+            directory, free = book_jobs.use_storage(Path(selection))
+            _emit_log_line(f"Pasta de trabalho: {directory} ({free / 1024**3:.1f} GiB livres)")
+    except (OSError, subprocess.SubprocessError) as exc:
+        _emit_log_line(f"Não foi possível escolher a pasta de trabalho: {exc}")
+
+
+def _book_storage_commands(book_jobs: BookJobs) -> None:
+    for command in sys.stdin:
+        if command.strip().casefold() == "pasta":
+            _choose_book_storage(book_jobs)
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True, write_through=True)
@@ -5269,6 +5313,7 @@ def main() -> int:
                 "batch_size": args.batch_size,
                 "batch_wait_milliseconds": args.batch_wait_milliseconds,
                 "max_request_megabytes": args.max_request_megabytes,
+                "book_storage_dir": args.book_storage_dir,
             },
         )
         # The previous copy can lock the very executable that the updater needs
@@ -5293,6 +5338,13 @@ def main() -> int:
         _emit_log_line(f"GPU selection: {_describe_gpu_selection(config)}", console=False)
         _emit_log_line(f"Live logs: enabled -> {log_path}", console=False)
         _emit_log_line("Console logging: win32 direct + fd fallback", console=False)
+        if server.book_jobs.supported:
+            _emit_log_line(f"Pasta de trabalho: {server.book_jobs.root}")
+            if args.choose_book_storage:
+                _choose_book_storage(server.book_jobs)
+            if os.name == "nt" and sys.stdin is not None and sys.stdin.isatty():
+                _emit_log_line("Digite pasta e pressione Enter para escolher onde processar os livros.")
+                threading.Thread(target=_book_storage_commands, args=(server.book_jobs,), daemon=True).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:

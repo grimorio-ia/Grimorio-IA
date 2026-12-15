@@ -16,12 +16,19 @@ import org.apache.pdfbox.rendering.ImageType
 import org.apache.pdfbox.rendering.PDFRenderer
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 fun main(args: Array<String>) {
-    when (args.firstOrNull()) {
-        "export" -> export(File(args[1]), File(args[2]))
-        "pdf" -> renderPdf(File(args[1]), File(args[2]))
-        else -> error("Unknown book worker operation")
+    try {
+        when (args.firstOrNull()) {
+            "export" -> export(File(args[1]), File(args[2]))
+            "pdf" -> renderPdf(File(args[1]), File(args[2]))
+            else -> error("Unknown book worker operation")
+        }
+    } catch (error: IOException) {
+        val target = File(args[2]).absoluteFile.parentFile
+        if (target.usableSpace < 1024 * 1024) System.err.println("GRIMORIO_BOOK_DISK_FULL")
+        throw error
     }
 }
 

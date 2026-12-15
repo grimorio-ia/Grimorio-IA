@@ -50,6 +50,8 @@ internal data class CompanionBook(
 
 internal class CompanionBookUnavailable : IOException("Connect to a Companion that supports book processing")
 
+internal class CompanionBookStorageFull : IOException("Insufficient disk space on the Companion PC")
+
 @Inject
 @SingleIn(AppScope::class)
 class CompanionBookClient(
@@ -135,6 +137,27 @@ class CompanionBookClient(
         val base = endpoint.trimEnd('/')
         val health = execute(Request.Builder().url("$base/health").build()) { body -> body.json() }
         if (!health.optBoolean("book_jobs")) throw CompanionBookUnavailable()
+        val context = currentCoroutineContext()
+        val sizes = sources.map { uri ->
+            context.ensureActive()
+            resolver.bookSourceSize(uri)
+        }
+        // Unknown sizes are checked individually when their streams are staged for upload.
+        manifest.put("sourceBytes", sizes.sumOf { it.coerceAtLeast(0L) })
+        manifest.optJSONArray("chapters")?.let { chapters ->
+            var largestArchive = 0L
+            for (index in 0 until chapters.length()) {
+                val files = chapters.getJSONObject(index).getJSONArray("files")
+                for (slot in 0 until files.length()) {
+                    val file = files.getJSONObject(slot)
+                    val name = file.getString("name")
+                    if (name.endsWith(".cbz", true) || name.endsWith(".zip", true)) {
+                        largestArchive = maxOf(largestArchive, sizes[file.getInt("slot")])
+                    }
+                }
+            }
+            manifest.put("scratchBytes", largestArchive)
+        }
         val key = ByteArray(32).also(random::nextBytes).toHexString()
         val id = MessageDigest.getInstance("SHA-256").digest(key.encodeToByteArray()).toHexString().take(32)
         val job = CompanionBook(base, id, key, 0, "", false)
@@ -146,7 +169,7 @@ class CompanionBookClient(
             check(created.getString("id") == id) { "Invalid Companion book identifier" }
             onUpload(0, sources.size)
             sources.forEachIndexed { index, uri ->
-                upload(job, index, uri)
+                upload(job, index, uri, sizes[index])
                 onUpload(index + 1, sources.size)
             }
             execute(request(job).url(jobUrl(job, "/run")).post(EMPTY).build()) { }
@@ -160,7 +183,10 @@ class CompanionBookClient(
                         completed = true
                         return job.copy(bytes = bytes, sha256 = sha256, skippedCrop = status.optBoolean("skippedCrop"))
                     }
-                    "failed" -> throw IOException(status.optString("error", "Companion book processing failed"))
+                    "failed" -> {
+                        if (status.optString("errorCode") == "insufficient_storage") throw CompanionBookStorageFull()
+                        throw IOException(status.optString("error", "Companion book processing failed"))
+                    }
                     else -> {
                         onProgress(status.optInt("current"), status.optInt("total"))
                         delay(1_000)
@@ -172,9 +198,8 @@ class CompanionBookClient(
         }
     }
 
-    private suspend fun upload(job: CompanionBook, index: Int, uri: Uri) {
+    private suspend fun upload(job: CompanionBook, index: Int, uri: Uri, size: Long) {
         val caller = currentCoroutineContext()
-        val size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1
         val temporary = if (size <= 0) File.createTempFile("companion-input-", ".tmp", app.cacheDir) else null
         try {
             temporary?.let { file ->
@@ -202,7 +227,7 @@ class CompanionBookClient(
                     execute(upload) { check(it.json().getLong("bytes") == length) }
                     break
                 } catch (e: IOException) {
-                    if (e is CompanionBookHttpError || attempt == 2) throw e
+                    if (e is CompanionBookHttpError || e is CompanionBookStorageFull || attempt == 2) throw e
                     delay(1000L * (attempt + 1))
                 }
             }
@@ -238,6 +263,7 @@ class CompanionBookClient(
                     checkActive = caller::ensureActive,
                     onProgress = onProgress,
                     destinationIsNew = destinationIsNew,
+                    checkDestinationSpace = { resolver.requireBookDestinationSpace(destination, it) },
                 )
             } finally {
                 response?.close()
@@ -289,6 +315,7 @@ class CompanionBookClient(
         }
 
     private fun requireSuccessful(response: Response) {
+        if (response.code == 507) throw CompanionBookStorageFull()
         if (!response.isSuccessful) throw CompanionBookHttpError(response.code, response.body?.string().orEmpty())
     }
 

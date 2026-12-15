@@ -18,10 +18,16 @@ import eu.kanade.tachiyomi.data.coil.MangaImageDecoding
 import eu.kanade.tachiyomi.data.download.ai.AiOutput
 import eu.kanade.tachiyomi.data.download.ai.LocalAiScale
 import eu.kanade.tachiyomi.data.download.ai.copyToChecked
+import eu.kanade.tachiyomi.ui.export.AndroidBookStorageFull
 import eu.kanade.tachiyomi.ui.export.CompanionBook
 import eu.kanade.tachiyomi.ui.export.CompanionBookClient
+import eu.kanade.tachiyomi.ui.export.CompanionBookStorageFull
 import eu.kanade.tachiyomi.ui.export.CompanionBookUnavailable
+import eu.kanade.tachiyomi.ui.export.asAndroidBookStorageFailure
+import eu.kanade.tachiyomi.ui.export.bookSourceSize
+import eu.kanade.tachiyomi.ui.export.requireBookWorkspaceSpace
 import eu.kanade.tachiyomi.ui.export.safeExportTitle
+import eu.kanade.tachiyomi.ui.export.savePreparedExport
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.upscale.ReaderPageUpscaler
 import kotlinx.coroutines.CancellationException
@@ -281,9 +287,11 @@ class FileConverter(
             throw e
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "Companion file conversion failed" }
-            val issue = when (e) {
-                is ConversionException -> e.issue
+            val issue = when (val failure = e.asAndroidBookStorageFailure()) {
+                is ConversionException -> failure.issue
                 is CompanionBookUnavailable -> ConversionIssue.COMPANION
+                is CompanionBookStorageFull -> ConversionIssue.PC_STORAGE_FULL
+                is AndroidBookStorageFull -> ConversionIssue.ANDROID_STORAGE_FULL
                 else -> if (preferences.contains(key)) ConversionIssue.PC_SAVE else ConversionIssue.FAILED
             }
             return ConverterResult(input.name, issue = issue)
@@ -303,6 +311,7 @@ class FileConverter(
         val title = safeExportTitle(input.name.substringBeforeLast('.'))
         try {
             if (!hasFolderPermission(folder.uri)) throw ConversionException(ConversionIssue.FOLDER)
+            requireBookWorkspaceSpace(app.cacheDir, maxOf(resolver.bookSourceSize(input.uri), 1L))
             check(work.mkdir())
             val source = File(work, "source")
             val output = File(work, "converted.epub")
@@ -337,9 +346,7 @@ class FileConverter(
             job.ensureActive()
             mutableState.update { it.copy(progress = it.progress?.copy(saving = true)) }
             writtenDocument = createDestination(folder, title)
-            val stream =
-                resolver.openOutputStream(writtenDocument, "w") ?: throw ConversionException(ConversionIssue.FOLDER)
-            stream.use { data -> output.inputStream().use { it.copyToChecked(data, job::ensureActive) } }
+            savePreparedExport(app, output, writtenDocument, destinationIsNew = true) {}
             val name = resolver.converterDocumentName(writtenDocument) ?: "$title - IA.epub"
             writtenDocument = null
             return ConverterResult(input.name, output = name)
@@ -347,7 +354,11 @@ class FileConverter(
             throw e
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "File conversion failed" }
-            val issue = (e as? ConversionException)?.issue ?: ConversionIssue.FAILED
+            val issue = when (val failure = e.asAndroidBookStorageFailure()) {
+                is AndroidBookStorageFull -> ConversionIssue.ANDROID_STORAGE_FULL
+                is ConversionException -> failure.issue
+                else -> ConversionIssue.FAILED
+            }
             return ConverterResult(input.name, issue = issue)
         } finally {
             writtenDocument?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }

@@ -10,6 +10,10 @@ No Grimório IA, marque **Processar no PC** na exportação ou selecione **Compa
 
 O recorte, o redimensionamento e a montagem dos livros usam o processador do PC. No Conversor IA, o aprimoramento usa o mesmo motor de GPU do Companion. A preparação mantém os originais no celular e usa espaço temporário no PC. A velocidade depende do processamento, do disco e do Wi-Fi.
 
+Na janela do Companion Windows, digite **pasta** e pressione **Enter**. Escolha uma pasta em qualquer disco e o Companion cria ali a subpasta `Grimorio-book-jobs`, mostra o espaço livre e salva a preferência. A mudança vale para os próximos trabalhos. Resultados já prontos continuam disponíveis no disco original. Também é possível abrir o seletor na inicialização com `--choose-book-storage`, ou informar o caminho diretamente com `--book-storage-dir` ou `book_storage_dir` em `reader_ai_server.json`.
+
+O Companion confere se o disco comporta os arquivos de entrada e o espaço temporário conhecido antes da transferência. O Android verifica o tamanho final antes de salvar quando o armazenamento informa o espaço disponível. O tamanho de imagens convertidas depende do recorte, da resolução e do formato escolhidos.
+
 O motor desktop reutiliza os algoritmos de exportação do projeto e inclui o [Eclipse Temurin](https://adoptium.net/temurin/), o [Apache PDFBox](https://pdfbox.apache.org/) e o [TwelveMonkeys ImageIO](https://github.com/haraldk/TwelveMonkeys). Consulte os avisos nos JARs e na pasta `legal` do runtime distribuído com o Companion.
 
 ## What it does

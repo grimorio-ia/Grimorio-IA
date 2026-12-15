@@ -13,7 +13,17 @@ import java.util.zip.ZipOutputStream
 
 private const val MIMETYPE = "application/epub+zip"
 
-internal enum class ConversionIssue { UNSUPPORTED, NO_IMAGES, PROTECTED, FAILED, FOLDER, COMPANION, PC_SAVE }
+internal enum class ConversionIssue {
+    UNSUPPORTED,
+    NO_IMAGES,
+    PROTECTED,
+    FAILED,
+    FOLDER,
+    COMPANION,
+    PC_SAVE,
+    PC_STORAGE_FULL,
+    ANDROID_STORAGE_FULL,
+}
 
 internal class ConversionException(val issue: ConversionIssue) : Exception()
 

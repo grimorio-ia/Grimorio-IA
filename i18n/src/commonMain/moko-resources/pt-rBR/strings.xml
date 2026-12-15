@@ -1370,4 +1370,6 @@
     <string name="reader_export_companion_upload">Enviando arquivos ao Companion (%1$d de %2$d)</string>
     <string name="reader_export_companion_unavailable">Conecte-se a um Companion atualizado para processar o livro no PC.</string>
     <string name="file_converter_pc_save_retry">O livro está pronto no PC. Confira a conexão e a pasta de destino e tente novamente para salvar.</string>
+    <string name="reader_export_companion_storage_full">Falta espaço no disco do PC que roda o Companion. Libere espaço ou escolha uma pasta de trabalho em outro disco.</string>
+    <string name="reader_export_android_storage_full">Falta espaço neste aparelho. Libere espaço ou escolha uma pasta em outro armazenamento.</string>
 </resources>

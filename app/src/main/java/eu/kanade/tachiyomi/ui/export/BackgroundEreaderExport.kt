@@ -59,6 +59,8 @@ internal enum class BackgroundExportOutcome {
     CANCELLED,
     PREPARE_FAILED,
     COMPANION_UNAVAILABLE,
+    COMPANION_STORAGE_FULL,
+    ANDROID_STORAGE_FULL,
     FOLDER_FAILED,
     SAVE_FAILED,
     OCCUPIED,
@@ -71,6 +73,8 @@ internal enum class BackgroundExportOutcome {
         CANCELLED -> MR.strings.reader_export_save_cancelled
         PREPARE_FAILED -> MR.strings.reader_export_failed
         COMPANION_UNAVAILABLE -> MR.strings.reader_export_companion_unavailable
+        COMPANION_STORAGE_FULL -> MR.strings.reader_export_companion_storage_full
+        ANDROID_STORAGE_FULL -> MR.strings.reader_export_android_storage_full
         FOLDER_FAILED -> MR.strings.reader_export_save_folder_failed
         SAVE_FAILED -> MR.strings.reader_export_save_failed
         OCCUPIED -> MR.strings.reader_export_save_occupied
@@ -345,8 +349,10 @@ class BackgroundEreaderExport(
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Background e-reader export failed" }
-                val outcome = when (e) {
+                val outcome = when (e.asAndroidBookStorageFailure()) {
                     is CompanionBookUnavailable -> BackgroundExportOutcome.COMPANION_UNAVAILABLE
+                    is CompanionBookStorageFull -> BackgroundExportOutcome.COMPANION_STORAGE_FULL
+                    is AndroidBookStorageFull -> BackgroundExportOutcome.ANDROID_STORAGE_FULL
                     is ExportDestinationOccupied -> BackgroundExportOutcome.OCCUPIED
                     is ExportPartialFileRemains -> BackgroundExportOutcome.PARTIAL
                     else -> failure

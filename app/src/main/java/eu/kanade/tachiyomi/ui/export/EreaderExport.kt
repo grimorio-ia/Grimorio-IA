@@ -140,6 +140,7 @@ internal suspend fun saveDownloadedChapter(
 ) = withContext(Dispatchers.IO) {
     try {
         val file = checkNotNull(findChapterFile(context, manga, source, chapter, enhanced))
+        if (file.isFile) context.contentResolver.requireBookDestinationSpace(destination, file.length())
         val output = checkNotNull(context.contentResolver.openOutputStream(destination, "w"))
         writeNativeCbz(file, output.buffered()) { ensureActive() }
     } catch (e: Exception) {
@@ -168,6 +169,7 @@ internal suspend fun savePreparedExport(
                 checkActive = caller::ensureActive,
                 onProgress = onProgress,
                 destinationIsNew = destinationIsNew,
+                checkDestinationSpace = { resolver.requireBookDestinationSpace(destination, it) },
             )
         }
     }
@@ -281,6 +283,7 @@ internal suspend fun saveDownloadedSeries(
         val prefix = (index + 1).toString().padStart(digits, '0')
         val output = checkNotNull(folder.createFile("$prefix - ${safeExportTitle(chapter.name)}.cbz"))
         try {
+            if (file.isFile) context.contentResolver.requireBookDestinationSpace(output.uri, file.length())
             writeNativeCbz(file, output.openOutputStream().buffered()) { ensureActive() }
         } catch (e: Exception) {
             output.delete()
@@ -514,6 +517,20 @@ internal suspend fun createEreaderExport(
     } else {
         choice.resolved(requireNotNull(profile).id)
     }
+    val largestArchive = book.chapters.asSequence().flatMap { it.files.asSequence() }.filter { uri ->
+        val name = if (uri.scheme ==
+            ContentResolver.SCHEME_FILE
+        ) {
+            uri.lastPathSegment.orEmpty()
+        } else {
+            displayName(context, uri)
+        }
+        name.endsWith(".cbz", true) || name.endsWith(".zip", true)
+    }.maxOfOrNull { uri ->
+        ensureActive()
+        context.contentResolver.bookSourceSize(uri)
+    } ?: 0L
+    requireBookWorkspaceSpace(context.cacheDir, maxOf(largestArchive, 1L))
     val output = freshExportFile(context, book.metadata.title, format.extension)
     val workspace = checkNotNull(output.parentFile)
     try {
